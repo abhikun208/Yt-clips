@@ -64,7 +64,7 @@ const DEFAULTS = (rootDir: string): Config => {
     studio: { dailyLimit: 40, pollMs: 3000, baseUrl: 'https://api.muapi.ai' },
     capcut: { enabled: true, preview: false },
     resources: { ffmpegThreads: 2, minFreeDiskMb: 500, jobMaxAttempts: 4, renderConcurrency: 1 },
-    stt: { mode: 'auto', model: 'small', language: 'auto', engine: 'auto', prompt: 'Ye ek Hindi-English mix (Hinglish) video hai. Bhai, yaar, scene, clutch, squad, headshot, rank, boss, game, live, stream.' }, // primer: keeps Hindi words in simple Roman letters instead of garbled / Urdu-script output
+    stt: { mode: 'auto', model: 'small', language: 'auto', engine: 'auto' },
     youtube: { pollMinutes: 15, maxPerPoll: 3, maxDurationMin: 0, sectionMin: 60, maxHeight: 720 },
     analytics: { pollMinutes: 360 },
     storage: { remote: '', deleteLocal: false, purgeAfterDays: 0, localKeepDays: 3, autoCleanup: PHONE_LITE, sourceKeepDays: 7 },
