@@ -46,10 +46,12 @@ export const extra = (): string[] => { const ck = cookiesFile(); return [...(jsR
 export const YT_CLIENT_LADDER: string[][] = [[], ['--extractor-args', 'youtube:player_client=tv_simply,web_safari'], ['--extractor-args', 'youtube:player_client=android_vr'], ['--extractor-args', 'youtube:player_client=ios,mweb'], ['--force-ipv4', '--extractor-args', 'youtube:player_client=web_embedded']];
 export const RETRY_WITH_OTHER_CLIENT = /403|forbidden|not a bot|sign in|cookies|nsig|signature|player response|format is not available|requested format|unable to extract|po.?token/i;
 
-export interface Entry { id: string; title: string; duration: number | null }
+export interface Entry { id: string; title: string; duration: number | null; liveStatus?: string }
+/** A stream that is live / was live / is upcoming: yt-clips only CAPTURES live streams (live monitor), it never downloads the VOD. */
+export const isLiveStatus = (s: unknown): boolean => typeof s === 'string' && /^(is_live|was_live|post_live|is_upcoming)$/.test(s);
 export function parseEntries(stdout: string): Entry[] {
-  const j = JSON.parse(stdout) as { entries?: Array<{ id?: string; title?: string; duration?: number | null } | null> };
-  return (j.entries ?? []).filter((e): e is { id: string; title?: string; duration?: number | null } => !!e && typeof e.id === 'string' && /^[\w-]{6,20}$/.test(e.id)).map((e) => ({ id: e.id, title: e.title ?? e.id, duration: typeof e.duration === 'number' ? e.duration : null }));
+  const j = JSON.parse(stdout) as { entries?: Array<{ id?: string; title?: string; duration?: number | null; live_status?: string | null } | null> };
+  return (j.entries ?? []).filter((e): e is { id: string; title?: string; duration?: number | null; live_status?: string | null } => !!e && typeof e.id === 'string' && /^[\w-]{6,20}$/.test(e.id)).map((e) => ({ id: e.id, title: e.title ?? e.id, duration: typeof e.duration === 'number' ? e.duration : null, ...(e.live_status ? { liveStatus: e.live_status } : {}) }));
 }
 /** Readable label for a channel/video URL while the real channel name is not known yet: "@handle" / "UCxxxx" instead of the whole link. */
 export function prettySource(url: string): string {
@@ -76,6 +78,10 @@ export async function fetchSignals(url: string, base: string): Promise<{ chat: b
     if (r.code === 0) { const j = JSON.parse(r.stdout) as { heatmap?: unknown }; if (Array.isArray(j.heatmap) && j.heatmap.length >= 4) { writeFileSync(`${base}.heatmap.json`, JSON.stringify(j.heatmap)); res.heatmap = true; } }
   } catch { /* optional */ }
   return res;
+}
+/** One cheap metadata call: true when this video is/was a live stream (so the VOD is never downloaded). Unknown -> false. */
+export async function videoIsLive(url: string): Promise<boolean> {
+  try { const r = await run('yt-dlp', [...extra(), '--skip-download', '--no-playlist', '--no-warnings', '--print', '%(live_status)s', url], { timeoutMs: 45_000 }); return r.code === 0 && isLiveStatus(r.stdout.trim().split('\n')[0]); } catch { return false; }
 }
 export async function downloadVideo(url: string, dir: string, maxHeight: number, o: { strictH264?: boolean; name?: string; audioLang?: string; range?: { start: number; end: number } } = {}): Promise<string> {
   mkdirSync(dir, { recursive: true });
@@ -158,6 +164,7 @@ async function pollSourcesOnce(store: Store, cfg: Config): Promise<PollResult> {
       const add = (list: Entry[], fresh: boolean): number => { let n = 0; for (const e of list) {
         const url = `https://www.youtube.com/watch?v=${e.id}`;
         if (store.get('SELECT 1 FROM sources WHERE uri=?', url)) continue;
+        if (isLiveStatus(e.liveStatus)) continue; // live / ex-live stream: capture only, never download the VOD
         const tooLong = set.maxDurationMin > 0 && e.duration !== null && e.duration > set.maxDurationMin * 60; // 0 = no limit (long streams are fetched in sections instead)
         store.exec('INSERT INTO sources(kind, uri, title, authorized, status, meta_json, channel_id) VALUES (?,?,?,?,?,?,?)', 'youtube_video', url, e.title, 1, tooLong ? 'skipped' : 'pending', JSON.stringify({ videoId: e.id, channelSource: ch.id, duration: e.duration, tries: 0, fresh, ...(tooLong ? { reason: 'longer than maxDurationMin' } : {}) }), ch.channel_id);
         if (tooLong) res.skipped++; else { res.discovered++; n++; }
@@ -197,6 +204,7 @@ async function pollSourcesOnce(store: Store, cfg: Config): Promise<PollResult> {
     if (meta.duration === undefined && !meta.range) { const d = await probeDuration(v.uri); if (d !== undefined) { meta.duration = d; store.exec('UPDATE sources SET meta_json=? WHERE id=?', JSON.stringify(meta), v.id); } }
     const win = nextWindow(meta, cfg.youtube.sectionMin);
     const par = meta.channelSource ?? 0; const lim = par ? parentCfg(par).perPoll : cfg.youtube.maxPerPoll; if ((taken.get(par) ?? 0) >= lim) continue;
+    if (par && await videoIsLive(v.uri)) { store.exec(`UPDATE sources SET status='skipped', meta_json=? WHERE id=?`, JSON.stringify({ ...meta, reason: 'Live stream thi - sirf live capture hota hai, download nahi (storage bachane ke liye)' }), v.id); res.skipped++; continue; }
     let file: string | undefined;
     try {
       taken.set(par, (taken.get(par) ?? 0) + 1);

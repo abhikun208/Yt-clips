@@ -1,2 +1,102 @@
-<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>yt-clips</title>
-<body style="font:16px system-ui;background:#10131a;color:#e8ecf4;padding:24px"><h3>yt-clips</h3><p>Ye sirf login-relay ka ghar hai. Kuch karne ki zarurat nahi — yt-clips app me Connect dabao.</p>
+<!doctype html>
+<html lang="hi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>yt-clips</title>
+<style>
+:root{--bg:#0b0a14;--card:#14122a;--line:#2a2650;--tx:#ecebff;--mut:#9a98c4;--ac:#8b5cf6;--ac2:#facc15;--ok:#34d399}
+@media (prefers-color-scheme:light){:root:not([data-theme=dark]){--bg:#f6f5ff;--card:#fff;--line:#ddd9fb;--tx:#17142e;--mut:#5b5886;--ac2:#b45309}}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(900px 500px at 85% -10%,#4c1d9566,transparent),var(--bg);color:var(--tx);font:16px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+.w{max-width:1040px;margin:0 auto;padding:0 16px}
+nav{display:flex;justify-content:space-between;align-items:center;padding:18px 0}
+nav b{font-size:18px;letter-spacing:.2px}nav a{color:var(--mut);text-decoration:none;margin-left:16px;font-size:14px}
+.hero{display:grid;grid-template-columns:1.2fr .8fr;gap:28px;align-items:center;padding:28px 0 40px}
+h1{font-size:clamp(30px,6vw,52px);line-height:1.08;margin:0 0 12px}
+h1 em{font-style:normal;color:var(--ac2)}
+.sub{color:var(--mut);font-size:18px;margin:0 0 20px}
+.cta{display:flex;gap:10px;flex-wrap:wrap}
+.btn{display:inline-block;padding:11px 18px;border-radius:12px;background:var(--ac);color:#fff;text-decoration:none;font-weight:600}
+.btn.s{background:transparent;border:1px solid var(--line);color:var(--tx)}
+.phone{justify-self:center;width:210px;aspect-ratio:9/19;border-radius:30px;border:2px solid var(--ac);background:#000;padding:8px;box-shadow:0 0 50px #8b5cf655;display:flex;flex-direction:column;gap:6px}
+.phone .cam{flex:1;border-radius:18px;background:linear-gradient(160deg,#6d28d9,#1e1b4b);display:grid;place-items:center;font-size:44px}
+.phone .game{flex:1.2;border-radius:18px;background:linear-gradient(160deg,#0ea5e9,#14532d);display:grid;place-items:end center;padding:10px}
+.phone .cap{background:#000a;border-radius:8px;padding:3px 10px;font-weight:800;color:var(--ac2);font-size:15px}
+h2{font-size:26px;margin:44px 0 6px}
+.lead{color:var(--mut);margin:0 0 18px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
+.c{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px}
+.c b{display:block;margin-bottom:4px}.c span{color:var(--mut);font-size:14px}
+.flow{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.flow .c{flex:1 1 150px;text-align:center}.flow i{color:var(--ac);font-style:normal;font-size:22px}
+.lay{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px}
+.lay div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px;text-align:center;font-size:13px;color:var(--mut)}
+.lay .m{height:110px;border-radius:10px;margin-bottom:6px;display:flex;flex-direction:column;gap:3px;overflow:hidden}
+.lay .m>*{flex:1;background:linear-gradient(160deg,#7c3aed,#312e81)}.lay .m>*:nth-child(2){background:linear-gradient(160deg,#0ea5e9,#065f46)}.lay .m>*:nth-child(3){background:linear-gradient(160deg,#f59e0b,#7c2d12)}
+.note{border:1px solid #facc1566;background:#facc1514;border-radius:14px;padding:12px 14px;color:var(--tx)}
+.tag{display:inline-block;font-size:12px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--mut);margin-right:6px}
+code{background:#8b5cf622;padding:1px 6px;border-radius:6px}
+ol{padding-left:20px}li{margin:6px 0}
+footer{color:var(--mut);font-size:13px;padding:36px 0 50px}
+@media(max-width:720px){.hero{grid-template-columns:1fr}.phone{width:170px}}
+</style>
+</head>
+<body>
+<div class="w">
+<nav><b>▶ yt-clips</b><span><a href="https://github.com/abhikun208/Yt-clips">GitHub</a><a href="#setup">Setup</a><a href="oauth-relay.html">Login relay</a></span></nav>
+
+<section class="hero">
+<div>
+<h1>Lambi video ya live se <em>viral Shorts</em> — apne aap.</h1>
+<p class="sub">Best moments dhoondta hai, 9:16 me edit karta hai, captions lagata hai, aur YouTube / Instagram / Facebook par post karta hai. Free, self-hosted, phone par bhi.</p>
+<div class="cta"><a class="btn" href="#setup">Shuru karo</a><a class="btn s" href="https://github.com/abhikun208/Yt-clips">Code dekho</a></div>
+</div>
+<div class="phone" aria-hidden="true"><div class="cam">😮</div><div class="game"><span class="cap">Epic Comeback!</span></div></div>
+</section>
+
+<h2>Kaise kaam karta hai</h2>
+<p class="lead">Live par sirf capture hota hai, poori stream download nahi — storage bachta hai.</p>
+<div class="flow">
+<div class="c"><b>1 · Source</b><span>Channel, video ya live URL</span></div><i>→</i>
+<div class="c"><b>2 · Moments</b><span>Awaaz + scene + transcript se score</span></div><i>→</i>
+<div class="c"><b>3 · Edit</b><span>9:16, captions, zoom, layout</span></div><i>→</i>
+<div class="c"><b>4 · Publish</b><span>Unlisted → check → schedule → public</span></div>
+</div>
+
+<h2>Layouts</h2>
+<p class="lead">Content ke hisaab se apne aap chunta hai (face-follow, gameplay + facecam, 2–3 log).</p>
+<div class="lay">
+<div><div class="m"><i></i></div>Full</div>
+<div><div class="m"><i></i><i></i></div>Split</div>
+<div><div class="m"><i></i><i></i><i></i></div>Trio</div>
+<div><div class="m"><i></i><i></i></div>Gameplay + Facecam</div>
+<div><div class="m"><i></i></div>Fit (blur)</div>
+</div>
+
+<h2>Kya milta hai</h2>
+<div class="grid">
+<div class="c"><b>🎯 Smart moments</b><span>Sirf shor wale nahi — setup → payoff pattern.</span></div>
+<div class="c"><b>🔤 Captions</b><span>72 styles, Hindi / Hinglish, galat shabd LLM se theek.</span></div>
+<div class="c"><b>📅 Schedule</b><span>Har channel ka apna slot aur daily limit — burst nahi.</span></div>
+<div class="c"><b>👥 Kai accounts</b><span>Har source → kaunse channel / platform par, aap chunte ho.</span></div>
+<div class="c"><b>💬 Safe replies</b><span>Draft → approve. Rate-limit, no links, no duplicates.</span></div>
+<div class="c"><b>📱 Low-end friendly</b><span>Android 10+, Termux, lite mode, Full HD output.</span></div>
+</div>
+
+<h2 id="setup">Setup (2 minute)</h2>
+<ol>
+<li>Node ≥ 22.18 + ffmpeg chahiye.</li>
+<li><code>git clone https://github.com/abhikun208/Yt-clips &amp;&amp; cd Yt-clips</code></li>
+<li><code>sh setup.sh</code> phir <code>npm start</code> → <code>http://127.0.0.1:8080</code></li>
+<li>Asli posting ke liye <code>.env</code> me <code>PUBLISH_MODE=PUBLIC</code> aur <code>AUTO_APPROVE=true</code>.</li>
+</ol>
+
+<h2>Sach</h2>
+<div class="note"><span class="tag">UNVERIFIED</span> Pipeline ke tests (real ffmpeg + fake servers) pass hain. Asli YouTube / Instagram / Facebook par posting abhi owner ne verify nahi ki — pehli run aapko karni hai.</div>
+
+<footer>Ye page sirf info + login-relay ke liye hai (<a href="oauth-relay.html" style="color:var(--mut)">oauth-relay.html</a>). Sirf apna ya authorized content use karo. Views ki koi guarantee nahi.</footer>
+</div>
+</body>
+</html>
