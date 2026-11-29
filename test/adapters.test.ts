@@ -45,6 +45,7 @@ test('channel polling with a fake yt-dlp: discovers new+backlog, bounded per pol
   const entries = join(bin, 'entries.json');
   writeFileSync(entries, JSON.stringify({ entries: [{ id: 'newVIDEO001', title: 'New upload', duration: 30 }, { id: 'oldVIDEO002', title: 'Old backlog', duration: 40 }, { id: 'hugeVIDEO03', title: 'Too long', duration: 99999 }] }));
   writeFileSync(join(bin, 'yt-dlp'), `#!/bin/sh
+case "$*" in *live_status*) echo not_live; exit 0;; esac
 case "$*" in *--dump-single-json*) cat "${entries}"; exit 0;; esac
 [ -n "$FAKE_FAIL" ] && { echo "ERROR: boom" >&2; exit 1; }
 for a in "$@"; do last="$a"; done; id="\${last##*v=}"; dir=""; prev=""
@@ -91,7 +92,7 @@ test('STT JSON parsing: validates, drops garbage, keeps real word timing', () =>
 
 test('STT adapter end-to-end with a fake engine: sidecar written, word-timed captions rendered, manifest says measured; failures are non-fatal', { timeout: 200_000 }, async () => {
   const d = tmpDir(); const eng = join(d, 'fake-stt.sh');
-  writeFileSync(eng, `#!/bin/sh\ncat <<'EOF'\n{"language":"hinglish","segments":[{"start":5,"end":9,"text":"ye secret ka raaz hai","words":[{"start":5,"end":5.6,"word":"ye"},{"start":5.7,"end":6.4,"word":"secret"},{"start":6.5,"end":7,"word":"ka"},{"start":7.1,"end":7.8,"word":"raaz"},{"start":7.9,"end":8.5,"word":"hai"}]}]}\nEOF\n`); chmodSync(eng, 0o755);
+  writeFileSync(eng, `#!/bin/sh\ncase "$*" in *live_status*) echo not_live; exit 0;; esac\ncat <<'EOF'\n{"language":"hinglish","segments":[{"start":5,"end":9,"text":"ye secret ka raaz hai","words":[{"start":5,"end":5.6,"word":"ye"},{"start":5.7,"end":6.4,"word":"secret"},{"start":6.5,"end":7,"word":"ka"},{"start":7.1,"end":7.8,"word":"raaz"},{"start":7.9,"end":8.5,"word":"hai"}]}]}\nEOF\n`); chmodSync(eng, 0o755);
   await withEnv({ YT_CLIPS_STT_CMD: eng }, async () => {
     const cfg = testConfig(small); const s = new Store(cfg.dbPath); const src = join(d, 'v.mp4'); await makeFixture(src, 24);
     const r = await ingestLocal(s, cfg, src); await analyzeVideo(s, cfg, r.videoId);
@@ -104,7 +105,7 @@ test('STT adapter end-to-end with a fake engine: sidecar written, word-timed cap
     s.close();
   });
   // failing engines never break the pipeline
-  for (const script of ['#!/bin/sh\necho not-json\n', '#!/bin/sh\nexit 3\n', '#!/bin/sh\necho \'{"error":"model_download_failed"}\'; exit 4\n']) {
+  for (const script of ['#!/bin/sh\ncase "$*" in *live_status*) echo not_live; exit 0;; esac\necho not-json\n', '#!/bin/sh\ncase "$*" in *live_status*) echo not_live; exit 0;; esac\nexit 3\n', '#!/bin/sh\ncase "$*" in *live_status*) echo not_live; exit 0;; esac\necho \'{"error":"model_download_failed"}\'; exit 4\n']) {
     writeFileSync(eng, script); await withEnv({ YT_CLIPS_STT_CMD: eng }, async () => {
       const cfg = testConfig(small); const src = join(d, 'w.mp4'); await makeFixture(src, 8);
       const t = await transcribeVideo(cfg, src); assert.equal(t.status, 'failed'); assert.ok(!existsSync(join(d, 'w.json')));
@@ -115,6 +116,7 @@ test('STT adapter end-to-end with a fake engine: sidecar written, word-timed cap
 
 test('offline: a DNS failure keeps the source pending without using up an attempt and stops the pass; two simultaneous polls never download the same video twice', { timeout: 60_000 }, async () => {
   const bin = tmpDir(); writeFileSync(join(bin, 'yt-dlp'), `#!/bin/sh
+case "$*" in *live_status*) echo not_live; exit 0;; esac
 case "$*" in *--dump-single-json*) echo '{"entries":[]}'; exit 0;; esac
 echo "ERROR: [download] Got error: [Errno 7] No address associated with hostname. Giving up after 5 retries" >&2; exit 1
 `); chmodSync(join(bin, 'yt-dlp'), 0o755);

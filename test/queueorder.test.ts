@@ -80,7 +80,7 @@ test('time range + audio language: parsed, validated, stored on the source and h
   // fake yt-dlp records its arguments
   const { mkdtempSync, writeFileSync, chmodSync, readFileSync } = await import('node:fs'); const { tmpdir } = await import('node:os'); const { join } = await import('node:path');
   const d = mkdtempSync(join(tmpdir(), 'yd-')); const bin = join(d, 'yt-dlp'); const out = join(d, 'args.txt');
-  writeFileSync(bin, `#!/bin/sh\necho "$@" > ${out}\necho ${join(d, 'v.mp4')}\ntouch ${join(d, 'v.mp4')}\n`); chmodSync(bin, 0o755);
+  writeFileSync(bin, `#!/bin/sh\ncase "$*" in *live_status*) echo not_live; exit 0;; esac\necho "$@" > ${out}\necho ${join(d, 'v.mp4')}\ntouch ${join(d, 'v.mp4')}\n`); chmodSync(bin, 0o755);
   const old = process.env.PATH; process.env.PATH = `${d}:${old}`;
   try { await downloadVideo('https://www.youtube.com/watch?v=dQw4w9WgXcQ', join(d, 'dl'), 720, { audioLang: 'hi', range: { start: 60, end: 120 } }); } finally { process.env.PATH = old; }
   const args = readFileSync(out, 'utf8'); assert.match(args, /--download-sections \*60-120/); assert.match(args, /ba\[language\^=hi\]/); assert.match(args, /--force-keyframes-at-cuts/);

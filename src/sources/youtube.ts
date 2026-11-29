@@ -79,11 +79,29 @@ export async function fetchSignals(url: string, base: string): Promise<{ chat: b
   } catch { /* optional */ }
   return res;
 }
-/** One cheap metadata call: true when this video is/was a live stream (so the VOD is never downloaded). Unknown -> false. */
-export async function videoIsLive(url: string): Promise<boolean> {
-  try { const r = await run('yt-dlp', [...extra(), '--skip-download', '--no-playlist', '--no-warnings', '--print', '%(live_status)s', url], { timeoutMs: 45_000 }); return r.code === 0 && isLiveStatus(r.stdout.trim().split('\n')[0]); } catch { return false; }
+/**
+ * Live guard (fail-CLOSED). One cheap metadata call before ANY VOD download:
+ *  'vod'  = yt-dlp says live_status is exactly not_live -> safe to download.
+ *  'live' = is_live / was_live / post_live / is_upcoming -> never downloaded (live streams are only CAPTURED by the live monitor).
+ *  'unknown' = metadata failed / unreadable -> NOT downloaded either (retry later); an unsafe download fallback would pull a whole live VOD.
+ */
+export async function liveGuardDetail(url: string): Promise<{ state: 'vod' | 'live' | 'unknown'; err: string }> {
+  const isYt = /youtu\.?be/i.test(url); const ladder = isYt && !/extractor-args/.test(process.env.YT_DLP_EXTRA_ARGS ?? '') ? YT_CLIENT_LADDER : [[]]; let err = '';
+  for (const lad of ladder) { // same player-client ladder as the downloader: a 403 / bot-check on one client must not make the video look "unknown"
+    try {
+      const r = await run('yt-dlp', [...extra(), ...lad, '--skip-download', '--no-playlist', '--no-warnings', '--print', '%(live_status)s', url], { timeoutMs: 60_000 });
+      const st = r.stdout.trim().split('\n')[0]?.trim() ?? ''; err = r.stderr.trim().slice(-400);
+      if (r.code === 0 && st === 'not_live') return { state: 'vod', err };
+      if (isLiveStatus(st) || /live event will begin|is live|premiere/i.test(r.stderr)) return { state: 'live', err };
+      if (r.code !== 0 && !RETRY_WITH_OTHER_CLIENT.test(err)) break;
+    } catch (e) { err = (e as Error).message; break; }
+  }
+  return { state: 'unknown', err };
 }
+export const liveGuard = async (url: string): Promise<'vod' | 'live' | 'unknown'> => (await liveGuardDetail(url)).state;
+export class LiveStreamError extends Error { kind: 'live' | 'unknown'; constructor(kind: 'live' | 'unknown', url: string) { super(kind === 'live' ? `LIVE_STREAM: ${url} live/upcoming/ended stream hai - sirf live capture hota hai, download nahi` : `LIVE_CHECK_FAILED: ${url} ka live-status pata nahi chala - safe side par download nahi kiya, baad me dobara koshish hogi`); this.kind = kind; } }
 export async function downloadVideo(url: string, dir: string, maxHeight: number, o: { strictH264?: boolean; name?: string; audioLang?: string; range?: { start: number; end: number } } = {}): Promise<string> {
+  { const g = await liveGuardDetail(url); if (g.state === 'live') throw new LiveStreamError('live', url); if (g.state === 'unknown') { if (g.err) throw new Error(`yt-dlp download failed: ${g.err}`); throw new LiveStreamError('unknown', url); } } // metadata errors (DNS / private / members-only / bot-check) keep their normal handling; an UNREADABLE answer never falls back to downloading
   mkdirSync(dir, { recursive: true });
   const fmt0 = o.strictH264 ? `bv*[height<=${maxHeight}][vcodec^=avc1]+ba[ext=m4a]/bv*[height<=${maxHeight}][vcodec!^=av01][vcodec!^=vp09]+ba/b[height<=${maxHeight}][vcodec^=avc1]` : `bv*[height<=${maxHeight}][vcodec!^=av01]+ba/bv*[height<=${maxHeight}]+ba/b[height<=${maxHeight}]/b`;
   const lang = o.audioLang && /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/.test(o.audioLang) ? o.audioLang : null; const fmt = lang ? `${fmt0.replace(/\+ba(\[ext=m4a\])?/g, `+ba[language^=${lang}]`)}/${fmt0}` : fmt0; // preferred audio track (e.g. the Hindi dub of a YouTube video), plain best audio if that track does not exist
@@ -204,7 +222,6 @@ async function pollSourcesOnce(store: Store, cfg: Config): Promise<PollResult> {
     if (meta.duration === undefined && !meta.range) { const d = await probeDuration(v.uri); if (d !== undefined) { meta.duration = d; store.exec('UPDATE sources SET meta_json=? WHERE id=?', JSON.stringify(meta), v.id); } }
     const win = nextWindow(meta, cfg.youtube.sectionMin);
     const par = meta.channelSource ?? 0; const lim = par ? parentCfg(par).perPoll : cfg.youtube.maxPerPoll; if ((taken.get(par) ?? 0) >= lim) continue;
-    if (par && await videoIsLive(v.uri)) { store.exec(`UPDATE sources SET status='skipped', meta_json=? WHERE id=?`, JSON.stringify({ ...meta, reason: 'Live stream thi - sirf live capture hota hai, download nahi (storage bachane ke liye)' }), v.id); res.skipped++; continue; }
     let file: string | undefined;
     try {
       taken.set(par, (taken.get(par) ?? 0) + 1);
@@ -219,6 +236,7 @@ async function pollSourcesOnce(store: Store, cfg: Config): Promise<PollResult> {
       if (isOffline(msg)) { // no internet is not this video's fault: keep it pending, do not use up an attempt, do not hammer the other videos
         warn('internet nahi hai - download baad me dobara try hoga (koi attempt kharch nahi hua)', { uri: v.uri }); res.error = 'offline'; break;
       }
+      if (e instanceof LiveStreamError) { taken.set(par, (taken.get(par) ?? 1) - 1); if (e.kind === 'live') { store.exec(`UPDATE sources SET status='skipped', meta_json=? WHERE id=?`, JSON.stringify({ ...meta, reason: 'Live/upcoming/ended stream - sirf live capture hota hai, download nahi (storage bachane ke liye)' }), v.id); res.skipped++; } else store.exec(`UPDATE sources SET meta_json=? WHERE id=?`, JSON.stringify({ ...meta, retryAfter: Date.now() + 30 * 60_000, reason: 'live-status check fail - 30 min baad dobara (unsafe download nahi kiya)' }), v.id); warn('download roka (live guard)', { uri: v.uri, kind: e.kind }); continue; }
       const perm = permanentReason(msg); // members-only / private / removed: retrying can never work -> skip with a reason, the queue moves on
       if (perm) { taken.set(par, (taken.get(par) ?? 1) - 1); store.exec(`UPDATE sources SET status='skipped', meta_json=? WHERE id=?`, JSON.stringify({ ...meta, reason: perm }), v.id); res.skipped++; warn('video skip', { uri: v.uri, why: perm }); continue; }
       if (notYet(msg)) { taken.set(par, (taken.get(par) ?? 1) - 1); store.exec(`UPDATE sources SET meta_json=? WHERE id=?`, JSON.stringify({ ...meta, retryAfter: Date.now() + 6 * 3600_000, reason: 'premiere/live abhi shuru nahi hui - 6 ghante baad dobara' }), v.id); warn('video abhi live/premiere nahi hui', { uri: v.uri }); continue; }

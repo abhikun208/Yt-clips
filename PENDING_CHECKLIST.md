@@ -165,3 +165,9 @@
 - [ ] (2026-11-25) OWNER: `.env` me PUBLISH_MODE=PUBLIC + AUTO_APPROVE=true, restart, Home 'Publishing audit' card me BLOCKED/PUBLIC READY dekho; lal lines ka fix wahin likha hai.
 - [ ] (2026-11-25) OWNER: Dubbing ke liye edge-tts + LLM key (Groq/Gemini) .env me; ek English clip par check karo (kv dub:<clip>); awaaz ki quality UNVERIFIED.
 - [ ] (2026-11-25) Phone: ek real Hindi gaming clip par moment engine (Home 'Moments' card) + live seam bridge UNVERIFIED; tier thresholds real footage par tune honge.
+
+- [x] (2026-11-29) Live/upcoming/ended streams never go through the VOD downloader; metadata failure = no download (fail-closed). Tests: test/live_guard.test.ts.
+- [x] (2026-11-29) Per-platform schedule override per account (hours/cap/gap/timezone) + UI + tests.
+- [ ] (2026-11-29) OWNER/PHONE: run `yt-dlp --print %(live_status)s <live url>` on a real live, an upcoming and an ended stream once and confirm is_live / is_upcoming / was_live (sandbox cannot reach YouTube). Code treats only exactly `not_live` as downloadable.
+- [ ] (2026-11-29) Accounts tab is still long and mixes channel cards with platform logins; a split into sub-tabs (Channels | Logins) is the next UI batch.
+- [ ] (2026-11-29) Live-chat/Heatmap sidecars call yt-dlp again after the guard (one extra metadata call per download); cache the guard result if quota/latency matters on low-end phones.

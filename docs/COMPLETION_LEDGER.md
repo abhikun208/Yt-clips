@@ -49,3 +49,6 @@ Scope source: MASTER_RUN_PROMPT.md. Locked: `src/edit/filters.ts` was NOT modifi
 | Publishing audit (API + Home card) | DONE |
 | Owner `.env` switches PUBLISH_MODE / AUTO_APPROVE | DONE |
 | Real-upload blockers (hashtag cap, vanished video, YT limit, IG tunnel) | FIXED in code; real accounts UNVERIFIED |
+| Live guard fail-closed (no VOD of live/upcoming/ended) | DONE in code + fake-yt-dlp tests; real YouTube UNVERIFIED |
+| Per-platform schedule per account | DONE + tests (IST exact) |
+| Settings AI key clarity + masking | DONE |

@@ -61,7 +61,7 @@ test('parseWhisperCppJson: ms offsets -> seconds, drops [BLANK_AUDIO] markers', 
 });
 test('local STT with stand-in whisper.cpp + whisper CLI binaries: detected, run, cues written to the sidecar (no API anywhere)', async () => {
   const d = tmpDir(); const bin = join(d, 'bin'); mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, 'whisper-cli'), '#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in -of) of="$2";; esac; shift; done\necho \'{"result":{"language":"en"},"transcription":[{"offsets":{"from":1000,"to":3000},"text":" clutch time "}]}\' > "$of.json"\n'); chmodSync(join(bin, 'whisper-cli'), 0o755);
+  writeFileSync(join(bin, 'whisper-cli'), '#!/bin/sh\ncase "$*" in *live_status*) echo not_live; exit 0;; esac\nwhile [ $# -gt 0 ]; do case "$1" in -of) of="$2";; esac; shift; done\necho \'{"result":{"language":"en"},"transcription":[{"offsets":{"from":1000,"to":3000},"text":" clutch time "}]}\' > "$of.json"\n'); chmodSync(join(bin, 'whisper-cli'), 0o755);
   writeFileSync(join(d, 'ggml-small.bin'), 'x');
   const old = process.env.PATH; process.env.PATH = `${bin}:${old}`; const oldCmd = process.env.YT_CLIPS_STT_CMD; delete process.env.YT_CLIPS_STT_CMD;
   try {
@@ -70,7 +70,7 @@ test('local STT with stand-in whisper.cpp + whisper CLI binaries: detected, run,
     const t = await testLocal(cfg, 'whisper-cpp'); assert.equal(t.ok, true, t.text);
     const v = join(d, 'v.mp4'); await makeFixture(v, 3); const r = await transcribeVideo(cfg, v); assert.equal(r.status, 'ok', JSON.stringify(r)); assert.equal(r.engine, 'whisper-cpp'); assert.equal(r.cues[0]!.text, 'clutch time'); assert.ok(existsSync(join(d, 'v.json')));
     assert.equal((await transcribeVideo(testConfig({ stt: { engine: 'api' } }), v)).status, 'unavailable');
-    writeFileSync(join(bin, 'whisper'), '#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in --output_dir) od="$2";; esac; shift; done\necho \'{"language":"en","segments":[{"start":0,"end":1.5,"text":" hi","words":[{"word":" hi","start":0,"end":1.5}]}]}\' > "$od/a.json"\n'); chmodSync(join(bin, 'whisper'), 0o755);
+    writeFileSync(join(bin, 'whisper'), '#!/bin/sh\ncase "$*" in *live_status*) echo not_live; exit 0;; esac\nwhile [ $# -gt 0 ]; do case "$1" in --output_dir) od="$2";; esac; shift; done\necho \'{"language":"en","segments":[{"start":0,"end":1.5,"text":" hi","words":[{"word":" hi","start":0,"end":1.5}]}]}\' > "$od/a.json"\n'); chmodSync(join(bin, 'whisper'), 0o755);
     const w = join(d, 'a.wav'); writeFileSync(w, 'x'); const c = await runLocalCli(cfg, 'whisper-cli', w, 'auto'); assert.equal(c.cues[0]!.words![0]!.text, 'hi');
   } finally { process.env.PATH = old; if (oldCmd !== undefined) process.env.YT_CLIPS_STT_CMD = oldCmd; }
 });
@@ -138,7 +138,7 @@ test('channel polling: new uploads discovered, result recorded for the UI, failu
   const { pollSources, explainYtdlp, addYoutubeSource } = await import('../src/sources/youtube.ts'); const { Store } = await import('../src/db.ts');
   assert.match(explainYtdlp("ERROR: Sign in to confirm you're not a bot"), /YT_DLP_COOKIES/); assert.match(explainYtdlp('ERROR: HTTP Error 404'), /link galat/);
   const d = tmpDir(); const bin = join(d, 'bin'); mkdirSync(bin, { recursive: true });
-  writeFileSync(join(bin, 'yt-dlp'), '#!/bin/sh\ncase "$*" in *--help*) echo "  --js-runtimes RUNTIME";; *--flat-playlist*) echo \'{"entries":[{"id":"abcdefghijk","title":"Old stream","duration":99999},{"id":"lmnopqrstuv","title":"Live 2","duration":99999}]}\';; esac\n'); chmodSync(join(bin, 'yt-dlp'), 0o755);
+  writeFileSync(join(bin, 'yt-dlp'), '#!/bin/sh\ncase "$*" in *live_status*) echo not_live; exit 0;; esac\ncase "$*" in *--help*) echo "  --js-runtimes RUNTIME";; *--flat-playlist*) echo \'{"entries":[{"id":"abcdefghijk","title":"Old stream","duration":99999},{"id":"lmnopqrstuv","title":"Live 2","duration":99999}]}\';; esac\n'); chmodSync(join(bin, 'yt-dlp'), 0o755);
   const old = process.env.PATH; process.env.PATH = `${bin}:${old}`;
   try {
     const cfg = testConfig({ youtube: { maxDurationMin: 360 } }); const store = new Store(join(cfg.dataDir, 'x.db')); addYoutubeSource(store, 'https://www.youtube.com/@teamunknown', true); // owner-chosen limit still works (default is now 0 = unlimited, see longvideo.test)
@@ -150,7 +150,7 @@ test('channel polling: new uploads discovered, result recorded for the UI, failu
 test('cloud storage (rclone stand-in): finished source is copied + size-verified, local original deleted, restored on demand, purged after N days; unfinished sources untouched', async () => {
   const { storageTick, ensureLocal, testRemote, finishedVideos } = await import('../src/storage/cloud.ts'); const { Store } = await import('../src/db.ts'); const { existsSync: ex, mkdirSync: mk, writeFileSync: wf, readFileSync: rf } = await import('node:fs');
   const d = tmpDir(); const bin = join(d, 'bin'); const root = join(d, 'cloud'); mk(bin, { recursive: true }); mk(root, { recursive: true });
-  wf(join(bin, 'rclone'), `#!/bin/sh\nR="${root}"\nmap() { echo "$1" | sed "s#^fake:#$R/#"; }\ncase "$1" in\n listremotes) echo "fake:";;\n copyto) mkdir -p "$(dirname "$(map "$3")")"; cp "$(map "$2")" "$(map "$3")" 2>/dev/null || exit 1;;\n lsjson) f="$(map "$2")"; [ -f "$f" ] && echo "[{\\"Name\\":\\"$(basename "$f")\\",\\"Size\\":$(wc -c < "$f")}]" || echo "[]";;\n purge) rm -rf "$(map "$2")";;\nesac\n`); chmodSync(join(bin, 'rclone'), 0o755);
+  wf(join(bin, 'rclone'), `#!/bin/sh\ncase "$*" in *live_status*) echo not_live; exit 0;; esac\nR="${root}"\nmap() { echo "$1" | sed "s#^fake:#$R/#"; }\ncase "$1" in\n listremotes) echo "fake:";;\n copyto) mkdir -p "$(dirname "$(map "$3")")"; cp "$(map "$2")" "$(map "$3")" 2>/dev/null || exit 1;;\n lsjson) f="$(map "$2")"; [ -f "$f" ] && echo "[{\\"Name\\":\\"$(basename "$f")\\",\\"Size\\":$(wc -c < "$f")}]" || echo "[]";;\n purge) rm -rf "$(map "$2")";;\nesac\n`); chmodSync(join(bin, 'rclone'), 0o755);
   const old = process.env.PATH; process.env.PATH = `${bin}:${old}`;
   try {
     const cfg = testConfig({ storage: { remote: 'fake:studio', deleteLocal: true, purgeAfterDays: 1 } }); const store = new Store(join(cfg.dataDir, 'c.db')); assert.equal((await testRemote(cfg)).ok, true);

@@ -7,7 +7,7 @@ import { isContentProfile, type ContentProfile } from './content-profile.ts';
 export interface ChannelConfig {
   /** test channel: uploads get a '[TEST] ' title prefix, stay UNLISTED and are never published/scheduled public (QA of the real API path with zero audience) */
   sandbox?: boolean;
-  captionPreset?: string; schedule?: Partial<SchedConfig>; platforms?: string[]; links?: { label: string; url: string }[]; hashtags?: string[]; liveUrl?: string; language?: string;
+  captionPreset?: string; schedule?: ScheduleOverride; platforms?: string[]; links?: { label: string; url: string }[]; hashtags?: string[]; liveUrl?: string; language?: string;
   aspect?: '9:16' | '1:1' | '16:9';
   /** channel automation: preferred clip length bucket, clips per video (0 = unlimited), how often to look for new uploads, and the 0-100 viral score an auto-queued clip needs */ clipLength?: 'u30' | '30-60' | '60-90' | '90-180'; maxClips?: number; checkEveryHours?: 6 | 12 | 24 | 168; minViral?: number;
   facecam?: { x: number; y: number; w: number; h: number }; killfeed?: true | { x: number; y: number; w: number; h: number }; translateTo?: 'en' | 'hi' | 'hinglish' | 'auto' | 'original'; /** English speech -> natural Hindi voice-over (neural TTS) on the finished clip: auto (default) | off | hi */ dubTo?: 'auto' | 'off' | 'hi'; dubVoice?: string; cta?: string; disclaimer?: string; narration?: boolean; vocabulary?: string[]; effects?: 'clean' | 'full'; layout?: 'auto' | 'gamer_stack' | 'facecam_top' | 'split_gameplay';
@@ -15,6 +15,8 @@ export interface ChannelConfig {
 }
 export interface Channel { id: number; slug: string; name: string; profile: 'general' | 'gaming'; config: ChannelConfig; archived: boolean }
 export const MAIN_SLUG = 'main';
+/** an account's schedule overrides; `platforms` lets each platform of the account have its OWN hours / daily cap / gap */
+export type ScheduleOverride = Partial<SchedConfig> & { platforms?: Record<string, Partial<SchedConfig>> };
 export const ALLOWED_PLATFORMS = ['youtube_shorts', 'instagram_reels', 'facebook_reels', 'tiktok', 'telegram', 'discord', 'mastodon', 'x', 'linkedin', 'pinterest', 'snapchat', 'threads', 'bluesky', 'reddit'] as const;
 interface Row { id: number; slug: string; name: string; profile: string; config_json: string; archived: number }
 const toChannel = (r: Row): Channel => ({ id: r.id, slug: r.slug, name: r.name, profile: r.profile === 'gaming' ? 'gaming' : 'general', config: JSON.parse(r.config_json || '{}') as ChannelConfig, archived: !!r.archived });
@@ -58,10 +60,10 @@ export function cleanConfig(c: unknown, presetOk: (id: string) => boolean): Chan
   if (i.dubTo !== undefined) { if (!['auto', 'off', 'hi'].includes(i.dubTo as string)) throw new Error('invalid: dubTo must be auto, off or hi'); o.dubTo = i.dubTo as NonNullable<ChannelConfig['dubTo']>; }
   if (i.dubVoice !== undefined) { if (typeof i.dubVoice !== 'string' || !/^[A-Za-z]{2,3}-[A-Za-z]{2,4}-[A-Za-z]{3,30}Neural$/.test(i.dubVoice)) throw new Error('invalid: dubVoice must look like hi-IN-MadhurNeural'); o.dubVoice = i.dubVoice; }
   if (i.translateTo !== undefined) { if (!['en', 'hi', 'hinglish', 'auto', 'original'].includes(i.translateTo as string)) throw new Error('invalid: translateTo must be hinglish, hi, en, auto or original'); o.translateTo = i.translateTo as NonNullable<ChannelConfig['translateTo']>; }
-  if (i.schedule !== undefined) {
-    const s = i.schedule as Record<string, unknown>; const out: Partial<SchedConfig> = {};
+  const parseSched = (s: Record<string, unknown>, top: boolean): ScheduleOverride => {
+    const out: ScheduleOverride = {};
     const int = (v: unknown, lo: number, hi: number, name: string) => { const n = Number(v); if (!Number.isInteger(n) || n < lo || n > hi) throw new Error(`invalid: schedule.${name} must be ${lo}-${hi}`); return n; };
-    for (const k of Object.keys(s)) if (!['perDayCap', 'minGapMinutes', 'quietHours', 'baselineHours', 'jitterMinutes', 'staggerMinutes', 'timezone'].includes(k)) throw new Error(`invalid: unknown schedule setting ${k}`);
+    for (const k of Object.keys(s)) if (!['perDayCap', 'minGapMinutes', 'quietHours', 'baselineHours', 'jitterMinutes', 'staggerMinutes', 'timezone', ...(top ? ['platforms'] : [])].includes(k)) throw new Error(`invalid: unknown schedule setting ${k}`);
     if (s.timezone !== undefined) { const tz = String(s.timezone); try { new Intl.DateTimeFormat('en', { timeZone: tz }); } catch { throw new Error('invalid: timezone (IANA naam jaise Asia/Kolkata)'); } out.timezone = tz; }
     if (s.perDayCap !== undefined) out.perDayCap = int(s.perDayCap, 1, 20, 'perDayCap');
     if (s.minGapMinutes !== undefined) out.minGapMinutes = int(s.minGapMinutes, 15, 24 * 60, 'minGapMinutes');
@@ -69,8 +71,13 @@ export function cleanConfig(c: unknown, presetOk: (id: string) => boolean): Chan
     if (s.jitterMinutes !== undefined) out.jitterMinutes = int(s.jitterMinutes, 0, 120, 'jitterMinutes');
     if (s.quietHours !== undefined) { if (!Array.isArray(s.quietHours) || s.quietHours.length !== 2) throw new Error('invalid: schedule.quietHours [from,to]'); out.quietHours = [int(s.quietHours[0], 0, 23, 'quietHours'), int(s.quietHours[1], 0, 23, 'quietHours')]; }
     if (s.baselineHours !== undefined) { if (!Array.isArray(s.baselineHours) || !s.baselineHours.length || s.baselineHours.length > 12) throw new Error('invalid: schedule.baselineHours'); out.baselineHours = [...new Set(s.baselineHours.map((h) => int(h, 0, 23, 'baselineHours')))].sort((a, b) => a - b); }
-    o.schedule = out;
-  }
+    if (top && s.platforms !== undefined) { // per-platform schedule of this account: { instagram_reels: { perDayCap: 2, baselineHours: [19] }, ... }
+      const pl = s.platforms as Record<string, unknown>; if (!pl || typeof pl !== 'object' || Array.isArray(pl)) throw new Error('invalid: schedule.platforms');
+      out.platforms = {}; for (const [k, v] of Object.entries(pl)) { if (!(ALLOWED_PLATFORMS as readonly string[]).includes(k)) throw new Error(`invalid: schedule.platforms.${k} (unknown platform)`); out.platforms[k] = parseSched(v as Record<string, unknown>, false); }
+    }
+    return out;
+  };
+  if (i.schedule !== undefined) o.schedule = parseSched(i.schedule as Record<string, unknown>, true);
   return o;
 }
 
@@ -102,6 +109,6 @@ export function channelOfClip(store: Store, clipId: number): Channel {
   return r ? channelOfVideo(store, r.video_id) : mainChannel(store);
 }
 /** The channel's effective schedule policy = global config overlaid with the channel's own settings. */
-export const scheduleFor = (cfg: Config, ch: Channel): SchedConfig => ({ ...cfg.schedule, ...(ch.config.schedule ?? {}) });
+export const scheduleFor = (cfg: Config, ch: Channel, platform?: string): SchedConfig => { const { platforms, ...own } = ch.config.schedule ?? {}; return { ...cfg.schedule, ...own, ...(platform ? (platforms?.[platform] ?? {}) : {}) }; };
 /** Secret-store name for a channel's YouTube token. `main` keeps the legacy name `youtube` (existing connections keep working). */
 export const ytSecretName = (ch: Pick<Channel, 'slug'>) => (ch.slug === MAIN_SLUG ? 'youtube' : `youtube-${ch.slug}`);

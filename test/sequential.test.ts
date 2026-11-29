@@ -31,7 +31,7 @@ test('sequential lock: channel with unfinished clips is BUSY, becomes IDLE when 
 test('poll: busy channel A downloads nothing (logged), idle channel B still downloads; A resumes once its clips are done', { timeout: 200_000 }, async () => {
   const bin = tmpDir(); const fx = join(bin, 'f.mp4'); await makeFixture(fx, 20); const ent = join(bin, 'e.json');
   writeFileSync(ent, JSON.stringify({ entries: [{ id: 'vidAAAAAAA1', title: 'A1', duration: 30 }] }));
-  writeFileSync(join(bin, 'yt-dlp'), `#!/bin/sh\ncase "$*" in *--dump-single-json*) cat "${ent}"; exit 0;; esac\ndir=""; prev=""; for a in "$@"; do [ "$prev" = "-o" ] && dir="\${a%/*}"; prev="$a"; last="$a"; done; id="\${last##*v=}"\nmkdir -p "$dir"; cp "${fx}" "$dir/$id.mp4"; echo "$dir/$id.mp4"\n`); chmodSync(join(bin, 'yt-dlp'), 0o755);
+  writeFileSync(join(bin, 'yt-dlp'), `#!/bin/sh\ncase "$*" in *live_status*) echo not_live; exit 0;; esac\ncase "$*" in *--dump-single-json*) cat "${ent}"; exit 0;; esac\ndir=""; prev=""; for a in "$@"; do [ "$prev" = "-o" ] && dir="\${a%/*}"; prev="$a"; last="$a"; done; id="\${last##*v=}"\nmkdir -p "$dir"; cp "${fx}" "$dir/$id.mp4"; echo "$dir/$id.mp4"\n`); chmodSync(join(bin, 'yt-dlp'), 0o755);
   const old = process.env.PATH; process.env.PATH = `${bin}:${old}`;
   try {
     const cfg = testConfig({ youtube: { maxPerPoll: 1, maxDurationMin: 180 } }); const s = new Store(cfg.dbPath);

@@ -42,7 +42,7 @@ test('autoCleanup: a clip stuck in review for sourceKeepDays no longer holds the
 
 test('refetch: a cleaned-up YouTube source is downloaded again to the same path; wrong-length file is rejected; uploads cannot be re-fetched', async () => {
   const bin = tmpDir(); const good = join(bin, 'g.mp4'); await makeFixture(good, 20); const bad = join(bin, 'b.mp4'); await makeFixture(bad, 30);
-  writeFileSync(join(bin, 'yt-dlp'), `#!/bin/sh\nfor a in "$@"; do last="$a"; done; dir=""; prev=""; out=""; for a in "$@"; do [ "$prev" = "-o" ] && out="$a"; prev="$a"; done\ndir="\${out%/*}"; mkdir -p "$dir"; f="$dir/$(basename "$out" | sed 's/%(ext)s/mp4/')"; if [ -f "${bin}/use_bad" ]; then cp "${bad}" "$f"; else cp "${good}" "$f"; fi; echo "$f"\n`); chmodSync(join(bin, 'yt-dlp'), 0o755);
+  writeFileSync(join(bin, 'yt-dlp'), `#!/bin/sh\ncase "$*" in *live_status*) echo not_live; exit 0;; esac\nfor a in "$@"; do last="$a"; done; dir=""; prev=""; out=""; for a in "$@"; do [ "$prev" = "-o" ] && out="$a"; prev="$a"; done\ndir="\${out%/*}"; mkdir -p "$dir"; f="$dir/$(basename "$out" | sed 's/%(ext)s/mp4/')"; if [ -f "${bin}/use_bad" ]; then cp "${bad}" "$f"; else cp "${good}" "$f"; fi; echo "$f"\n`); chmodSync(join(bin, 'yt-dlp'), 0o755);
   const old = process.env.PATH; process.env.PATH = `${bin}:${old}`;
   try {
     const cfg = testConfig(); const s = new Store(cfg.dbPath); mkdirSync(cfg.dirs.sources, { recursive: true }); const p = join(cfg.dirs.sources, 'x.mp4');

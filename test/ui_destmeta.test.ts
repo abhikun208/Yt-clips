@@ -25,7 +25,9 @@ test('click-through: per-destination metadata policy (title prefix/suffix + extr
     await page.waitForSelector('[data-smpre]', { timeout: 15000 });
     await page.fill('[data-smpre]', '🔥'); await page.press('[data-smpre]', 'Tab'); await page.waitForTimeout(500);
     await page.fill('[data-smtg]', '#gaming, clips'); await page.press('[data-smtg]', 'Tab'); await page.waitForTimeout(500);
-    const r = await (await fetch(`${base}/api/sources/${sid}/destinations`, { headers: h })).json() as { mappings: { metadata: { titlePrefix?: string; titleSuffix?: string; tags?: string[] } }[] };
+    type R = { mappings: { metadata: { titlePrefix?: string; titleSuffix?: string; tags?: string[] } }[] };
+    const get = async (): Promise<R> => (await (await fetch(`${base}/api/sources/${sid}/destinations`, { headers: h })).json()) as R;
+    let r = await get(); for (let i = 0; i < 40 && !(r.mappings[0]?.metadata.titlePrefix === '🔥' && r.mappings[0]?.metadata.tags?.length === 2); i++) { await new Promise((x) => setTimeout(x, 250)); r = await get(); } // saves are async: poll (a loaded machine made the fixed 500 ms wait flaky)
     assert.equal(r.mappings[0]!.metadata.titlePrefix, '🔥'); assert.deepEqual(r.mappings[0]!.metadata.tags, ['gaming', 'clips']);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); await app.stop?.(); }

@@ -22,6 +22,7 @@ test('poll: members-only video is skipped at once (never blocks the queue); per-
   const entries = join(bin, 'e.json');
   writeFileSync(entries, JSON.stringify({ entries: [{ id: 'memberVID001', title: 'Members', duration: 30 }, { id: 'goodVIDEO002', title: 'Good A', duration: 30 }, { id: 'goodVIDEO003', title: 'Good B', duration: 30 }, { id: 'goodVIDEO004', title: 'Good C', duration: 30 }] }));
   writeFileSync(join(bin, 'yt-dlp'), `#!/bin/sh
+case "$*" in *live_status*) echo not_live; exit 0;; esac
 case "$*" in *--dump-single-json*) cat "${entries}"; exit 0;; esac
 for a in "$@"; do last="$a"; done; id="\${last##*v=}"
 [ "$id" = "memberVID001" ] && { echo "ERROR: [youtube] $id: Join this channel to get access to members-only content like this video" >&2; exit 1; }
