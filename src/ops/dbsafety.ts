@@ -3,12 +3,12 @@ import { join } from 'node:path';
 import type { Store } from '../db.ts';
 import { info, warn } from '../util/log.ts';
 
-/** Database safety net: (1) a daily automatic snapshot (last 7 kept, in backups/auto/ - never mixed with manual ones), (2) a quick integrity check so silent corruption is noticed on the same day. Secrets/tokens are never copied. */
+/** Database safety net: (1) a daily automatic snapshot (last 7 kept, in backups-auto/ - never mixed with manual ones), (2) a quick integrity check so silent corruption is noticed on the same day. Secrets/tokens are never copied. */
 export function integrity(store: Store): { ok: boolean; detail: string } {
   try { const rows = store.all<Record<string, string>>('PRAGMA quick_check'); const first = String(Object.values(rows[0] ?? {})[0] ?? 'no answer'); return { ok: first === 'ok', detail: first }; } catch (e) { return { ok: false, detail: (e as Error).message.slice(0, 120) }; }
 }
 export function autoBackup(store: Store, dataDir: string, now = new Date(), keep = 7): { made: string | null; kept: number; integrity: { ok: boolean; detail: string } } {
-  const day = now.toISOString().slice(0, 10); const dir = join(dataDir, 'backups', 'auto'); mkdirSync(dir, { recursive: true });
+  const day = now.toISOString().slice(0, 10); const dir = join(dataDir, 'backups-auto'); mkdirSync(dir, { recursive: true });
   const chk = integrity(store); let made: string | null = null;
   const last = store.get<{ v: string }>(`SELECT v FROM kv WHERE k='backup:auto:last'`)?.v;
   if (last !== day) {

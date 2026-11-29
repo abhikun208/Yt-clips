@@ -60,6 +60,7 @@ test('settings API: save key (not echoed), oauth app creds, status; callback is 
     const r0 = await (await fetch(`${base}/api/settings`, { headers: h })).json() as any; assert.equal(r0.ai.stt.ready, false);
     assert.equal((await fetch(`${base}/api/settings/ai`, { method: 'POST', headers: h, body: JSON.stringify({ kind: 'stt', apiKey: 'gsk_abcdefgh123' }) })).status, 200);
     const r1 = await (await fetch(`${base}/api/settings`, { headers: h })).json() as any; assert.equal(r1.ai.stt.ready, true); assert.ok(!JSON.stringify(r1).includes('gsk_abcdefgh123')); assert.match(r1.callbackBase, /^http:\/\/127\.0\.0\.1:\d+$/);
+    process.env.GRAPH_API_BASE = 'http://127.0.0.1:1'; // never hit real Meta from tests (fake creds would be rejected as 'bad')
     assert.equal((await fetch(`${base}/api/oauth/facebook/start`, { headers: h })).status, 400, 'no app creds yet');
     assert.equal((await fetch(`${base}/api/settings/oauth-app`, { method: 'POST', headers: h, body: JSON.stringify({ app: 'facebook', clientId: 'APPID1234', clientSecret: 'secretsecret1' }) })).status, 200);
     const st = await (await fetch(`${base}/api/oauth/facebook/start`, { headers: h })).json() as any; const u = new URL(st.authUrl); assert.equal(u.searchParams.get('client_id'), 'APPID1234'); assert.equal(u.searchParams.get('redirect_uri'), `${base}/api/oauth/facebook/callback`); assert.match(u.searchParams.get('scope')!, /instagram_manage_insights/);

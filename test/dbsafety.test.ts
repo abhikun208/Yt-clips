@@ -11,6 +11,6 @@ test('daily auto backup: one per day, last 7 kept, manual backups untouched, int
   const day = (n: number) => new Date(Date.UTC(2026, 10, n, 12));
   assert.equal(autoBackup(s, d, day(1)).made, 'auto-2026-11-01.db'); assert.equal(autoBackup(s, d, day(1)).made, null, 'same day: no second snapshot');
   for (let n = 2; n <= 10; n++) autoBackup(s, d, day(n));
-  const files = readdirSync(join(d, 'backups', 'auto')).sort(); assert.equal(files.length, 7); assert.equal(files[0], 'auto-2026-11-04.db'); assert.ok(existsSync(join(d, 'backups', 'auto', 'auto-2026-11-10.db')));
-  const copy = new Store(join(d, 'backups', 'auto', 'auto-2026-11-10.db')); assert.equal(integrity(copy).ok, true);
+  const files = readdirSync(join(d, 'backups-auto')).sort(); assert.equal(files.length, 7); assert.equal(files[0], 'auto-2026-11-04.db'); assert.ok(existsSync(join(d, 'backups-auto', 'auto-2026-11-10.db')));
+  const copy = new Store(join(d, 'backups-auto', 'auto-2026-11-10.db')); assert.equal(integrity(copy).ok, true);
 });
