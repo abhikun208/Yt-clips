@@ -105,6 +105,7 @@ export async function transcribeVideo(cfg: Config, videoPath: string, hint: { la
     const vd = await run('ffmpeg', ['-hide_banner', '-nostats', '-t', '120', '-i', videoPath, '-vn', '-af', 'volumedetect', '-f', 'null', '-'], { timeoutMs: 60_000 }).catch(() => null); const mean = Number(/mean_volume:\s*(-?[\d.]+) dB/.exec(vd?.stderr ?? '')?.[1] ?? NaN);
     if (Number.isFinite(mean) && mean > -38) { info('no speech heard but the audio is not silent - trying Gemini audio', { meanDb: mean, engine: r.engine }); const g = await geminiAudio(cfg, videoPath, hint, `local engine heard no speech, audio level ${mean} dB`); if (g) { writeFileSync(videoPath.replace(/\.[^.]+$/, '') + '.json', JSON.stringify(g.cues)); return g; } }
   }
+  if (r.status === 'ok' && !process.env.NODE_TEST_CONTEXT && cfg.stt.fixWords !== false) { try { const { fixCaptionWords } = await import('./fixwords.ts'); const f = await fixCaptionWords(cfg, r.cues); if (f.fixed) { info('captions: galat sune shabd LLM se theek kiye', { fixed: f.fixed }); r = { ...r, cues: f.cues }; try { writeFileSync(videoPath.replace(/\.[^.]+$/, '') + '.json', JSON.stringify(r.cues)); } catch { /* cache only */ } } } catch { /* optional */ } }
   if (r.status === 'ok') {
     const { checkTranscript } = await import('./sanity.ts'); const q = checkTranscript(r.cues);
     if (q.removed) { info('transcript cleaned: repeated decoder-loop cues removed', { removed: q.removed }); r = { ...r, cues: q.cues }; }

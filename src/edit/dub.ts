@@ -73,7 +73,7 @@ export function realDubDeps(cfg: Config, voiceCfg?: string): DubDeps {
 export async function dubClip(store: Store, cfg: Config, clipId: number, deps?: DubDeps, o: { force?: boolean } = {}): Promise<DubResult> {
   const row = store.get<{ edited_path: string | null; qc_pass: number | null }>('SELECT edited_path, qc_pass FROM clips WHERE id=?', clipId);
   if (!row?.edited_path || !existsSync(row.edited_path)) return { status: 'skipped', reason: 'clip file nahi mili' };
-  const ch = channelOfClip(store, clipId); const mode = ch.config.dubTo ?? 'auto';
+  const ch = channelOfClip(store, clipId); const mode = ch.config.dubTo ?? 'off';
   if (mode === 'off') return { status: 'skipped', reason: 'dubbing off for this channel' };
   const done = store.get<{ v: string }>('SELECT v FROM kv WHERE k=?', `dub:${clipId}`); if (done && !o.force && JSON.parse(done.v).status === 'dubbed') return { status: 'skipped', reason: 'already dubbed' };
   const d = deps ?? realDubDeps(cfg, ch.config.dubVoice); const file = row.edited_path;

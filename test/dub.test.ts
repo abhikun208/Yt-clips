@@ -28,7 +28,7 @@ test('pure helpers: grouping, English detection, graph', () => {
 });
 
 test('real ffmpeg dub: English clip gets a replaced audio track, same video/duration, QC re-measured, original backed up; TTS+LLM are FAKE here', { timeout: 180_000 }, async () => {
-  const { cfg, store, f } = await mk(); const dir = tmpDir(); const before = await probe(f);
+  const { cfg, store, f } = await mk(); store.exec(`UPDATE channels SET config_json=json_set(COALESCE(config_json,'{}'),'$.dubTo','auto')`); const dir = tmpDir(); const before = await probe(f);
   const r = await dubClip(store, cfg, 1, fakeDeps(dir)); assert.equal(r.status, 'dubbed', JSON.stringify(r)); assert.equal(r.sentences, 2);
   const after = await probe(f); assert.ok(Math.abs(after.duration - before.duration) < 0.4); assert.equal(after.width, 1080); assert.ok(after.hasAudio);
   const v = await run('ffmpeg', ['-hide_banner', '-nostats', '-i', f, '-af', 'volumedetect', '-f', 'null', '-'], { timeoutMs: 60000 }); assert.ok(/mean_volume/.test(v.stderr));
@@ -36,7 +36,7 @@ test('real ffmpeg dub: English clip gets a replaced audio track, same video/dura
 });
 
 test('honest skips: Hindi speech, no LLM, no TTS, channel off — the clip is left untouched and the reason stored', { timeout: 120_000 }, async () => {
-  const { cfg, store, f } = await mk(); const dir = tmpDir(); const size = () => (probe(f));
+  const { cfg, store, f } = await mk(); store.exec(`UPDATE channels SET config_json=json_set(COALESCE(config_json,'{}'),'$.dubTo','auto')`); const dir = tmpDir(); const size = () => (probe(f));
   const b = await size();
   assert.match((await dubClip(store, cfg, 1, fakeDeps(dir, { transcribe: async () => ({ cues: [{ start: 0, end: 3, text: 'bhai ye kya hai yaar tum kaise ho aur kya kar raha hai toh' }], ok: true }) }))).reason!, /English nahi/);
   assert.match((await dubClip(store, cfg, 1, fakeDeps(dir, { translate: async (c) => ({ cues: c, used: null, note: 'no LLM configured' }) }))).reason!, /no LLM/);
