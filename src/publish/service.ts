@@ -6,6 +6,7 @@ import { sweepSources } from '../sources/sequential.ts';
 import { liveBudget, LIVE_VIDEO_SQL } from '../watcher/live-monitor.ts';
 import { metaForClip } from '../seo/clipmeta.ts';
 import { buildAccountKit, type AccountKit } from '../seo/account.ts';
+import { getPause, setUploadLimitPause, rescheduleAfterPause, fmtIST } from './pause.ts';
 import { join } from 'node:path';
 import type { Store } from '../db.ts';
 import { livePriorityOff } from '../db.ts';
@@ -88,6 +89,10 @@ export async function advance(store: Store, cfg: Config, uploadId: number, o: { 
   try { stampUpload(store, cfg, uploadId, dch.slug, u.platform); } catch { /* history label only */ }
   const off = (() => { try { return u.destination_id ? destinationBlockById(store, cfg, u.destination_id) : destinationBlock(store, cfg, dch.slug, u.platform); } catch { return null; } })(); if (off) return { state: u.state, blocked: off };
   { const up = store.get<{ channel_id: number | null }>('SELECT channel_id FROM uploads WHERE id=?', uploadId); const v = sourceAllows(store, sourceOfClip(store, u.clip_id), up?.channel_id ?? null, u.platform, !!u.destination_id); if (!v.ok) { store.exec(`UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, `SOURCE_POLICY: ${v.reason}`.slice(0, 400), uploadId); return { state: u.state, blocked: 'SOURCE_POLICY' }; } } // owner's per-source channel permission: no path may bypass it
+  if (['QC_PASSED', 'UPLOAD_PENDING', 'UPLOADING'].includes(u.state)) { // account is paused (upload limit): do not touch the API, keep state, tell the owner when it resumes
+    const ch0 = channelByUpload(store, uploadId); const pz = getPause(store, ch0.id, u.platform);
+    if (pz) { store.exec(`UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, `Upload quota reached. ${pz.channelName} paused until ${fmtIST(pz.until, cfg.timezone)} IST. Pending clips rescheduled.`.slice(0, 400), uploadId); return { state: u.state, blocked: `QUOTA_PAUSED: ${pz.channelName} ${fmtIST(pz.until, cfg.timezone)} IST tak` }; }
+  }
   if (['QC_PASSED', 'UPLOAD_PENDING'].includes(u.state) && !o.approve) { // pacing: a channel never holds more than its daily cap of clips at once (waiting unlisted + published in the last 24h) - no burst of uploads
     const cap = Math.max(1, scheduleFor(cfg, dch, u.platform).perDayCap ?? 3);
     const busy = store.get<{ n: number }>(`SELECT COUNT(*) n FROM uploads WHERE COALESCE(channel_id,0)=COALESCE((SELECT channel_id FROM uploads WHERE id=?),0) AND platform=? AND id<>? AND (state IN ('UPLOADING','UPLOAD_VERIFYING','UNLISTED_VERIFIED','SCHEDULED_OR_APPROVED') OR (state='PUBLISHED' AND updated_at >= datetime('now','-1 day')))`, uploadId, u.platform, uploadId)!.n;
@@ -95,7 +100,12 @@ export async function advance(store: Store, cfg: Config, uploadId: number, o: { 
   }
   let facts: ClipFacts; try { facts = await factsForClip(store, u.clip_id); } catch (e) { if (/^NOT_READY/.test((e as Error).message)) store.exec(`UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, (e as Error).message.slice(0, 400), uploadId); throw e; } // visible in the Queue tab instead of silently looping
   try { return { state: await advanceUpload(store, cfg, adapterFor(store, cfg, u.platform, channelByUpload(store, uploadId), u.destination_id), uploadId, { facts, ...o }) }; }
-  catch (e) { const m = (e as Error).message; if (/^QUOTA_EXCEEDED/.test(m)) void notify(store, cfg, `quota-hit:${quotaDay(new Date())}`, '⏸ YouTube ka daily quota khatam. Uploads kal (midnight Pacific ke baad) apne aap resume honge; video banti rahegi.'); if (/^(PUBLISH_DISABLED|PUBLIC_DISABLED|NEEDS_APPROVAL|NOT_READY|QUOTA_EXCEEDED|AUTH_|WAIT_SCHEDULE|MANUAL_POST_REQUIRED|UNLISTED_BUFFER|HELD_RESTRICTED)/.test(m)) return { state: store.get<{ state: string }>('SELECT state FROM uploads WHERE id=?', uploadId)!.state, blocked: m }; throw e; }
+  catch (e) { const m = (e as Error).message;
+    if (/^QUOTA_EXCEEDED: UPLOAD_LIMIT/.test(m)) { // per-account pause: keep state + media, re-plan this account's pending uploads after the resume time, alert once with the real account name
+      const ch = channelByUpload(store, uploadId); const p = setUploadLimitPause(store, cfg, ch, u.platform, m); const moved = rescheduleAfterPause(store, cfg, ch, u.platform, p.until);
+      store.exec(`UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, `Upload quota reached. ${ch.name} paused until ${fmtIST(p.until, cfg.timezone)} IST. Pending clips rescheduled.`.slice(0, 400), uploadId);
+      void notify(store, cfg, `uplimit:${ch.id}:${u.platform}:${Math.floor(p.at / 3600_000)}`, `⏸ ${ch.name} (${u.platform}): YouTube upload limit reached. Account paused until ${fmtIST(p.until, cfg.timezone)} IST; ${moved} pending clip(s) rescheduled, nothing lost. Action: koi nahi (auto resume). Limit badhani ho to channel phone-verify karo.`);
+    } else if (/^QUOTA_EXCEEDED/.test(m)) void notify(store, cfg, `quota-hit:${quotaDay(new Date())}`, '⏸ YouTube ka daily quota khatam. Uploads kal (midnight Pacific ke baad) apne aap resume honge; video banti rahegi.'); if (/^(PUBLISH_DISABLED|PUBLIC_DISABLED|NEEDS_APPROVAL|NOT_READY|QUOTA_EXCEEDED|AUTH_|WAIT_SCHEDULE|MANUAL_POST_REQUIRED|UNLISTED_BUFFER|HELD_RESTRICTED)/.test(m)) return { state: store.get<{ state: string }>('SELECT state FROM uploads WHERE id=?', uploadId)!.state, blocked: m }; throw e; }
 }
 
 export { queueUpload };
@@ -213,9 +223,9 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
         }
         if (cur === 'SCHEDULED_OR_APPROVED' && (cfg.automation.missedJob?.policy ?? 'reschedule') === 'reschedule') { // missed slot: never dump all overdue jobs at once after a restart — re-plan through the account's own caps/gaps
           const row = store.get<{ scheduled_at: string | null }>('SELECT scheduled_at FROM uploads WHERE id=?', u.id); const late = row?.scheduled_at ? now.getTime() - new Date(row.scheduled_at).getTime() : 0;
-          if (late > (cfg.automation.missedJob?.graceMinutes ?? 30) * 60_000) { const ch = channelByUpload(store, u.id); const slot = planFromStore(store, { n: 1, tz: scheduleFor(cfg, ch, u.platform).timezone ?? cfg.timezone, cfg: scheduleFor(cfg, ch, u.platform), from: now, platform: u.platform, channelId: ch.id }).slots[0]?.at ?? null; if (!slot) { r.blocked.NO_SLOT = (r.blocked.NO_SLOT ?? 0) + 1; break; } at = slot; store.logState('upload', u.id, 'SCHEDULED_OR_APPROVED', 'SCHEDULED_OR_APPROVED', `missed slot (${row?.scheduled_at}) → rescheduled ${slot.toISOString()}`); }
+          if (late > (cfg.automation.missedJob?.graceMinutes ?? 30) * 60_000) { const ch = channelByUpload(store, u.id); const slot = planFromStore(store, { n: 1, tz: scheduleFor(cfg, ch, u.platform).timezone ?? cfg.timezone, cfg: scheduleFor(cfg, ch, u.platform), from: new Date(Math.max(now.getTime(), getPause(store, ch.id, u.platform, now.getTime())?.until ?? 0)), platform: u.platform, channelId: ch.id }).slots[0]?.at ?? null; if (!slot) { r.blocked.NO_SLOT = (r.blocked.NO_SLOT ?? 0) + 1; break; } at = slot; store.logState('upload', u.id, 'SCHEDULED_OR_APPROVED', 'SCHEDULED_OR_APPROVED', `missed slot (${row?.scheduled_at}) → rescheduled ${slot.toISOString()}`); }
         }
-        if (cur === 'UNLISTED_VERIFIED' && !policyGo) { const ch = channelByUpload(store, u.id); at = planFromStore(store, { n: 1, tz: scheduleFor(cfg, ch, u.platform).timezone ?? cfg.timezone, cfg: scheduleFor(cfg, ch, u.platform), from: now, platform: u.platform, channelId: ch.id }).slots[0]?.at ?? null; if (!at) { r.blocked.NO_SLOT = (r.blocked.NO_SLOT ?? 0) + 1; break; } }
+        if (cur === 'UNLISTED_VERIFIED' && !policyGo) { const ch = channelByUpload(store, u.id); at = planFromStore(store, { n: 1, tz: scheduleFor(cfg, ch, u.platform).timezone ?? cfg.timezone, cfg: scheduleFor(cfg, ch, u.platform), from: new Date(Math.max(now.getTime(), getPause(store, ch.id, u.platform, now.getTime())?.until ?? 0)), platform: u.platform, channelId: ch.id }).slots[0]?.at ?? null; if (!at) { r.blocked.NO_SLOT = (r.blocked.NO_SLOT ?? 0) + 1; break; } }
         const res = await advance(store, cfg, u.id, at ? { scheduledAt: at } : policyGo ? { approve: true } : {});
         if ('blocked' in res) { const k = /^[A-Z_]+/.exec(res.blocked)?.[0] ?? 'BLOCKED'; if (k === 'HELD_RESTRICTED') void notify(store, cfg, `held:${u.id}`, `Upload #${u.id} held: ${res.blocked.slice(0, 200)}`); if (k === 'MANUAL_POST_REQUIRED') void notify(store, cfg, `manual:${u.id}`, `Post this clip now on ${u.platform} (task #${u.id}). Dashboard → Publish → Manual post tasks.`); r.blocked[k] = (r.blocked[k] ?? 0) + 1; break; }
         r.advanced++; if (res.state === 'PUBLISHED') { r.published++; void notify(store, cfg, `pub:${u.id}`, `Published on ${u.platform} (upload #${u.id}).`); break; } if (res.state === 'QC_FAILED' || res.state === 'FAILED') break;
