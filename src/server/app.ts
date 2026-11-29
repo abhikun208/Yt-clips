@@ -48,6 +48,8 @@ import { resumeStudio, type Deps as StudioDeps } from '../studio/service.ts';
 import { isPace } from '../edit/pace.ts';
 import { thumbCandidates } from '../review/review.ts';
 import { listDestinations, setDestinationEnabled, disconnectDestination, dedupeDestination, testDestination, listSourceMappings, setSourceMapping } from '../accounts/destinations.ts';
+import { YouTubeAdapter } from '../publish/youtube.ts';
+import { tokenFor } from '../publish/service.ts';
 import { startWebAuth, finishWebAuth, finishPaste, identityOf } from '../publish/webauth.ts';
 import { metaCanPublish, metaPerms, isPublicBase } from '../publish/meta.ts';
 import { storageTick, storageStatus, testRemote, listRemotes, rcloneAvailable, validRemote } from '../storage/cloud.ts';
@@ -572,7 +574,7 @@ const publicBase = (req: IncomingMessage) => resolveBase({ proto: String(req.hea
         const b = JSON.parse((await readBody(req, 16 * 1024)).toString('utf8') || '{}') as { name?: string; profile?: string; config?: unknown };
         return json(res, 200, { ok: true, channel: createChannel(store, { name: String(b.name ?? ''), profile: b.profile, config: b.config }, (id) => !!getPreset(id)) });
       }
-      const chm = /^\/api\/channels\/([\w-]{1,40})(?:\/(youtube\/connect\/poll|youtube\/connect|youtube\/web|youtube\/paste|youtube\/client|youtube|plan|optimize|videos))?$/.exec(p);
+      const chm = /^\/api\/channels\/([\w-]{1,40})(?:\/(youtube\/connect\/poll|youtube\/connect|youtube\/web|youtube\/paste|youtube\/identity|youtube\/client|youtube|plan|optimize|videos))?$/.exec(p);
       if (chm) {
         const ch = getChannel(store, chm[1]!);
         if (!chm[2] && m === 'POST') { const b = JSON.parse((await readBody(req, 16 * 1024)).toString('utf8') || '{}') as { name?: string; profile?: string; config?: unknown; archived?: boolean }; return json(res, 200, { ok: true, channel: updateChannel(store, ch.id, b, (id) => !!getPreset(id)) }); }
@@ -582,6 +584,7 @@ const publicBase = (req: IncomingMessage) => resolveBase({ proto: String(req.hea
         if (chm[2] === 'videos' && m === 'GET') { try { return json(res, 200, await channelVideos(store, cfg, ch)); } catch (e) { return json(res, 400, { error: (e as Error).message }); } }
         if (chm[2] === 'optimize' && m === 'GET') return json(res, 200, storedAccountKit(store, ch.slug) ?? { kit: null });
         if (chm[2] === 'optimize' && m === 'POST') { const b = JSON.parse((await readBody(req, 1024)).toString('utf8') || '{}') as { apply?: boolean; playlists?: boolean; confirm?: boolean }; if (b.apply && b.confirm !== true) return json(res, 400, { error: 'apply ke liye confirm:true bhejo' }); try { return json(res, 200, { ok: true, ...(await optimizeAccount(store, cfg, ch, { apply: b.apply === true, playlists: b.playlists === true })) }); } catch (e) { return json(res, 400, { error: (e as Error).message }); } }
+        if (chm[2] === 'youtube/identity' && m === 'POST') { try { const w = await new YouTubeAdapter(store, tokenFor(cfg, ch)).whoami(); if (!w) return json(res, 200, { identity: null, error: 'Is Google account par YouTube channel nahi mila' }); const identity = { channelId: w.id, title: w.title, at: new Date().toISOString(), ...(w.thumb ? { thumb: w.thumb } : {}) }; store.exec(`INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, `ytinfo:${ch.slug}`, JSON.stringify(identity)); return json(res, 200, { identity }); } catch (e) { return json(res, 200, { identity: null, error: (e as Error).message.slice(0, 160) }); } } // profile card for an account connected before identities were stored
         if (chm[2] === 'youtube' && m === 'GET') { const sc = secretsFor(cfg); const lc = loginClient(sc, ytSecretName(ch)); let own = false; try { own = !!sc.read<{ client_id?: string }>(`${ytSecretName(ch)}-client`)?.client_id; } catch { /* none */ } return json(res, 200, { ...youtubeStatus(store, cfg, ch), identity: identityOf(store, ch.slug), client: { own, idTail: lc ? lc.clientId.slice(0, 8) + '…' + lc.clientId.slice(-22) : null } }); }
         if (chm[2] === 'youtube/client' && m === 'POST') { // per-channel Google client (e.g. channel owned by another Google account/project). Empty = back to the global client. Secret is never echoed.
           const b = JSON.parse((await readBody(req, 4096)).toString('utf8') || '{}') as { clientId?: string; clientSecret?: string }; const id = String(b.clientId ?? '').replace(/\s+/g, ''), sec = String(b.clientSecret ?? '').replace(/\s+/g, ''); const name = `${ytSecretName(ch)}-client`;

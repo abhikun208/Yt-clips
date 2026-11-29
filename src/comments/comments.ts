@@ -45,6 +45,11 @@ export async function postApprovedReply(store: Store, cfg: Config, commentId: nu
   if (c.status !== 'approved') throw new Error('Reply not approved by owner');
   const today = store.get<{ n: number }>(`SELECT count(*) n FROM comments WHERE status='posted' AND posted_at >= datetime('now','-1 day')`)!.n;
   if (today >= cfg.comments.maxRepliesPerDay) throw new Error(`QUOTA_EXCEEDED: ${today} replies in the last 24h (cap ${cfg.comments.maxRepliesPerDay})`);
+  // anti-ban: never two replies back-to-back (platforms flag bursts), never the same text twice in a day, never a link
+  const last = store.get<{ s: number | null }>(`SELECT CAST(strftime('%s','now') AS INTEGER) - CAST(strftime('%s', max(posted_at)) AS INTEGER) s FROM comments WHERE status='posted'`)?.s;
+  const gap = cfg.comments.minGapSec ?? 60; if (last != null && last < gap) throw new Error(`TOO_FAST: pichla reply ${last}s pehle gaya tha - ${gap}s ruko (spam se bachne ke liye)`);
+  if (/https?:\/\/|www\./i.test(c.draft)) throw new Error('LINK_IN_REPLY: reply me link nahi jaana chahiye (spam flag hota hai)');
+  if (store.get(`SELECT 1 FROM comments WHERE status='posted' AND draft=? AND posted_at >= datetime('now','-1 day')`, c.draft)) throw new Error('DUPLICATE_REPLY: yehi text aaj pehle bhej chuke ho - badal ke bhejo');
   await poster(c.platform, c.remote_id, c.draft);
   store.exec(`UPDATE comments SET status='posted', posted_at=datetime('now') WHERE id=?`, commentId);
 }

@@ -110,6 +110,7 @@ export function addYoutubeSource(store: Store, rawUrl: string, authorized: boole
   if (ex) { if (ex.status === 'removed') store.exec(`UPDATE sources SET status=?, meta_json=?, channel_id=COALESCE(?, channel_id) WHERE id=?`, p.kind === 'video' ? 'pending' : 'active', JSON.stringify(p.kind === 'video' ? { videoId: p.videoId, tries: 0, ...(opt.audioLang ? { audioLang: opt.audioLang } : {}), ...(opt.range ? { range: opt.range } : {}) } : {}), channelId ?? null, ex.id); return { id: ex.id, kind: p.kind, duplicate: ex.status !== 'removed' }; } // a removed link added again is switched back on
   const chId = channelId ?? store.get<{ id: number }>(`SELECT id FROM channels WHERE slug='main'`)!.id;
   const r = store.exec('INSERT INTO sources(kind, uri, title, authorized, status, meta_json, channel_id) VALUES (?,?,?,?,?,?,?)', kind, p.url, prettySource(p.url), 1, p.kind === 'video' ? 'pending' : 'active', JSON.stringify(p.kind === 'video' ? { videoId: p.videoId, tries: 0, ...(opt.audioLang ? { audioLang: opt.audioLang } : {}), ...(opt.range ? { range: opt.range } : {}) } : {}), chId);
+  if (p.kind === 'channel' && process.env.YT_CLIPS_NEW_SOURCE_OPEN !== '1') { const m = JSON.parse(store.get<{ meta_json: string }>('SELECT meta_json FROM sources WHERE id=?', r.lastId)!.meta_json || '{}'); m.uploadPolicy = { mode: 'open', skipOwn: true }; store.exec('UPDATE sources SET meta_json=? WHERE id=?', JSON.stringify(m), r.lastId); } // explicit mapping first: nothing auto-uploads to the default channel
   return { id: r.lastId, kind: p.kind, duplicate: false };
 }
 
@@ -187,6 +188,10 @@ async function pollSourcesOnce(store: Store, cfg: Config): Promise<PollResult> {
       let b = busyOf.get(x.m.channelSource); if (b === undefined) { const r = channelBusy(store, x.m.channelSource, cfg.automation.maxActiveVideosPerChannel ?? 1); b = r.busy; busyOf.set(x.m.channelSource, b); if (b) { info('Channel busy: nayi video download nahi hogi', { source: x.m.channelSource, why: r.reason }); res.busy = (res.busy ?? 0) + 1; } }
       if (b) continue; }
     pending.push(x.v); }
+  { // fair order: one video per channel in turn (A,B,C,A,B,C…) so a channel with a long backlog can never starve the others
+    const q = new Map<number, typeof pending>(); for (const v of pending) { const c = (JSON.parse(v.meta_json || '{}') as { channelSource?: number }).channelSource ?? 0; (q.get(c) ?? q.set(c, []).get(c)!).push(v); }
+    const lists = [...q.values()]; pending.length = 0; for (let i = 0; lists.some((l) => i < l.length); i++) for (const l of lists) if (i < l.length) pending.push(l[i]!);
+  }
   for (const v of pending) {
     const meta = JSON.parse(v.meta_json || '{}') as { tries?: number; channelSource?: number; audioLang?: string; range?: { start: number; end: number }; duration?: number | null; nextStart?: number; part?: number };
     if (meta.duration === undefined && !meta.range) { const d = await probeDuration(v.uri); if (d !== undefined) { meta.duration = d; store.exec('UPDATE sources SET meta_json=? WHERE id=?', JSON.stringify(meta), v.id); } }

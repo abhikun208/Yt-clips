@@ -30,14 +30,14 @@ test('comments: collect (own comment dropped, spam flagged), approval flow, link
     const dataDir = tmpDir(); const secrets = new SecretStore(join(dataDir, 'secrets'), undefined); secrets.write('youtube', { refresh_token: 'REFRESH-TOKEN-XYZ' }); // device-flow style: no force-ssl
     const store = new Store(':memory:'); store.exec(`INSERT INTO videos(id,path,fingerprint) VALUES (1,'/x','f')`); store.exec(`INSERT INTO candidates(id,video_id,start_sec,end_sec,score,fingerprint) VALUES (1,1,0,5,.5,'c')`); store.exec(`INSERT INTO clips(id,candidate_id,output_id) VALUES (1,1,'o')`);
     store.exec(`INSERT INTO uploads(clip_id,platform,state,idempotency_key,remote_id) VALUES (1,'youtube_shorts','PUBLISHED','k','vid1')`);
-    const cfgOff = loadConfig(process.cwd(), { dataDir, overrides: { comments: { maxRepliesPerDay: 2 } } });
+    const cfgOff = loadConfig(process.cwd(), { dataDir, overrides: { comments: { maxRepliesPerDay: 2, minGapSec: 0 } } });
     const r = await collectYoutubeComments(store, cfgOff); assert.equal(r.newComments, 3, JSON.stringify(r)); assert.equal((await collectYoutubeComments(store, cfgOff)).newComments, 0, 'idempotent');
     const rows = store.all<any>('SELECT remote_id, class, status, draft FROM comments ORDER BY remote_id'); assert.deepEqual(rows.map((x) => x.remote_id), ['c1', 'c3', 'c4']);
     assert.equal(rows[0].class, 'question'); assert.equal(rows[1].status, 'flagged'); assert.equal(rows[1].draft, null); assert.equal(rows[2].class, 'praise');
     const id = (rid: string) => store.get<{ id: number }>('SELECT id FROM comments WHERE remote_id=?', rid)!.id;
     assert.throws(() => setCommentStatus(store, id('c3'), 'approve'), /nothing to approve/); assert.throws(() => setCommentStatus(store, id('c1'), 'edit', 'visit http://x.com'), /links/);
     setCommentStatus(store, id('c1'), 'edit', 'Tutorial jaldi aayega 🙏'); await assert.rejects(postComment(store, cfgOff, id('c1')), /COMMENTS_DISABLED/);
-    const on = loadConfig(process.cwd(), { dataDir, overrides: { gates: { commentsAutoPost: true }, comments: { maxRepliesPerDay: 2 } } });
+    const on = loadConfig(process.cwd(), { dataDir, overrides: { gates: { commentsAutoPost: true }, comments: { maxRepliesPerDay: 2, minGapSec: 0 } } });
     await assert.rejects(postComment(store, on, id('c1')), /not approved/); setCommentStatus(store, id('c1'), 'approve');
     const before = f.log.length; await assert.rejects(postComment(store, on, id('c1')), /AUTH_SCOPE/); assert.equal(f.log.length, before, 'scope checked locally, no request sent');
     secrets.write('youtube', { refresh_token: 'REFRESH-TOKEN-XYZ', scope: YT_FORCE_SSL_SCOPE });

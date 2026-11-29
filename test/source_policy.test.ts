@@ -30,8 +30,14 @@ test('policy rules: open / own_only / skipOwn / explicit distribute', () => {
   assert.equal(sourceAllows(store, 1, main.id, 'youtube_shorts').ok, true); assert.equal(sourceAllows(store, 1, b.id, 'youtube_shorts', true).ok, false, 'exclusive: even an explicit Distribute is refused');
   assert.equal(sourceAllows(store, null, b.id, 'x').ok, true, 'no source = nothing to restrict');
 });
-test('skipOwn needs at least one mapped channel (clips must not vanish)', () => {
-  const { store } = setup(); assert.throws(() => setSourcePolicy(store, 1, { skipOwn: true }), /DOOSRA channel/);
+test('nothing chosen yet = nothing uploads, with a clear reason (explicit mapping first)', () => {
+  const { store } = setup(); setSourcePolicy(store, 1, { skipOwn: true });
+  const v = sourceAllows(store, 1, null, 'youtube_shorts'); assert.equal(v.ok, false); assert.match(v.reason!, /channel tick karo/);
+});
+test('a video found by a watched channel inherits that channel-source permission', () => {
+  const { store, b } = setup(); setSourcePolicy(store, 1, { skipOwn: true });
+  const r = store.exec(`INSERT INTO sources(kind, uri, title, authorized, status, meta_json) VALUES ('youtube_video','https://youtu.be/x','t',1,'done',?)`, JSON.stringify({ channelSource: 1 }));
+  assert.equal(sourceAllows(store, r.lastId, b.id, 'youtube_shorts').ok, false);
 });
 test('own_only: the auto loop never queues to a mapped channel and advance() blocks a job that sneaked in; open mapping still queues', async () => {
   const { dataDir, store, b } = setup(); const cfg = loadConfig(process.cwd(), { dataDir, overrides: { automation: { autoQueue: true, platforms: ['youtube_shorts'], blockGenericMetadata: false, unlistedBufferMin: 0 }, gates: { publishEnabled: false } } });

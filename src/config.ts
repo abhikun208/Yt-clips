@@ -36,7 +36,7 @@ export interface Config {
   storage: { /** delete our source copy right after its last clip is rendered (default off: re-render needs it) */ freeAfterRender?: boolean; /** delete our source copy after the video is fully published/finished (default: on for Termux/phone, off elsewhere); re-render re-downloads it */ autoCleanup?: boolean; sourceKeepDays?: number; remote: string; deleteLocal: boolean; purgeAfterDays: number; /** days after the LAST upload of a video was published, its local original + raw cuts are deleted (0 = keep forever); skipped when a cloud copy handles it */ localKeepDays: number };
   /** screen-description hint for titles; `enabled:false` (or env YT_CLIPS_VISION=0) turns it off, e.g. on a phone */
   vision?: { enabled?: boolean };
-  comments: { pollMinutes: number; maxRepliesPerDay: number; /** opt-in: send the reply to PRAISE comments by itself (needs gates.commentsAutoPost too); everything else stays a draft */ autoReply?: boolean };
+  comments: { pollMinutes: number; maxRepliesPerDay: number; /** min seconds between two posted replies (anti-spam), default 60 */ minGapSec?: number; /** opt-in: send the reply to PRAISE comments by itself (needs gates.commentsAutoPost too); everything else stays a draft */ autoReply?: boolean };
   /** Autonomous publish loop. OFF by default; owner-only (data/config.json). autoApprove = owner pre-approves scheduling of QC-passed, verified-unlisted clips. */
   automation: { autoQueue: boolean; platforms: string[]; autoApprove: boolean; maxAdvancePerCycle: number; requireReview: boolean; titleTest: boolean; titleTestHours: number; funnelComment: boolean; blockGenericMetadata?: boolean; /** round-robin: at most one clip per source per round (default on) */ fairShare?: boolean; /** one active video per watched channel (default on) */ sequentialLock?: boolean; /** how many videos of ONE channel may be in progress at once (default 1) */ maxActiveVideosPerChannel?: number; liveCheckSeconds?: number; liveChunkSeconds?: number; liveBridge?: boolean; liveMaxUploadsPerHour?: number; /** rolling live buffer: max MB of raw chunks kept on disk */ liveMaxBufferMB?: number; /** raw chunks without a selected highlight are dropped after this many hours */ liveRetainHours?: number; fairRetryHours?: number; fairMaxQueued?: number; unlistedBufferMin?: number; /** explicit marker that uploads go UNLISTED first (always true in the state machine) */ unlistedFirst?: boolean; /** after the unlisted upload is verified, go public after a random delay in [minMin,maxMin] — only when QC + restriction checks pass; needs autoApprove */ autoPublic?: { enabled: boolean; minMin: number; maxMin: number }; /** what to do with a job whose planned time already passed (after downtime / blocked): re-plan into the next free slot (default) or publish right away */ missedJob?: { policy: 'reschedule' | 'publish_now'; graceMinutes: number }; maxBlockedRegions?: number; quotaPausePct?: number };
 }
@@ -64,7 +64,7 @@ const DEFAULTS = (rootDir: string): Config => {
     studio: { dailyLimit: 40, pollMs: 3000, baseUrl: 'https://api.muapi.ai' },
     capcut: { enabled: true, preview: false },
     resources: { ffmpegThreads: 2, minFreeDiskMb: 500, jobMaxAttempts: 4, renderConcurrency: 1 },
-    stt: { mode: 'auto', model: 'small', language: 'auto', engine: 'auto' },
+    stt: { mode: 'auto', model: 'small', language: 'auto', engine: 'auto', prompt: 'Ye ek Hindi-English mix (Hinglish) video hai. Bhai, yaar, scene, clutch, squad, headshot, rank, boss, game, live, stream.' }, // primer: keeps Hindi words in simple Roman letters instead of garbled / Urdu-script output
     youtube: { pollMinutes: 15, maxPerPoll: 3, maxDurationMin: 0, sectionMin: 60, maxHeight: 720 },
     analytics: { pollMinutes: 360 },
     storage: { remote: '', deleteLocal: false, purgeAfterDays: 0, localKeepDays: 3, autoCleanup: PHONE_LITE, sourceKeepDays: 7 },
@@ -104,6 +104,7 @@ export function loadConfig(rootDir = resolve(process.cwd()), opts: { dataDir?: s
     catch (e) { throw new Error(`Invalid ${file}: ${(e as Error).message}`); }
   }
   cfg = deepMerge(cfg, ownerEnvPatch(process.env)); // the owner's own .env (PUBLISH_MODE / AUTO_APPROVE) is the latest explicit decision: it wins over data/config.json
+  if (cfg.edit.width < 1080 || cfg.edit.height < 1920) cfg = deepMerge(cfg, { edit: { width: Math.max(1080, cfg.edit.width), height: Math.max(1920, cfg.edit.height) } }); // every upload is Full HD (1080x1920) at minimum, whatever lite mode or config.json says
   if (opts.overrides) cfg = deepMerge(cfg, opts.overrides);
   if (cfg.edit.quality === '2k') { cfg.edit.width = 1440; cfg.edit.height = 2560; cfg.edit.crf = Math.min(cfg.edit.crf, 19); }
   if (opts.mkdirs !== false) {
