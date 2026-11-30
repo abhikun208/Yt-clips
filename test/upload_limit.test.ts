@@ -8,7 +8,7 @@ import { tmpDir } from './helpers.ts';
 
 const mk = () => {
   const cfg = loadConfig(process.cwd(), { dataDir: tmpDir() }); const store = new Store(':memory:');
-  const a = createChannel(store, { name: 'Alpha', config: { platforms: ['youtube_shorts'] } }); const b = createChannel(store, { name: 'Beta', config: { platforms: ['youtube_shorts'] } });
+  const a = createChannel(store, { name: 'Alpha', config: { platforms: ['youtube_shorts'] } }, () => true); const b = createChannel(store, { name: 'Beta', config: { platforms: ['youtube_shorts'] } }, () => true);
   store.exec(`INSERT INTO videos(id, path, fingerprint) VALUES (1,'/x','f')`); store.exec(`INSERT INTO candidates(id, video_id, start_sec, end_sec, score, fingerprint) VALUES (1,1,0,6,.5,'c')`);
   let n = 0; const up = (ch: { id: number }, at: Date, state = 'SCHEDULED_OR_APPROVED') => { n++; store.exec(`INSERT INTO clips(id, candidate_id, output_id, qc_pass) VALUES (?,1,?,1)`, n, `o${n}`); store.exec(`INSERT INTO uploads(clip_id, platform, state, scheduled_at, channel_id, idempotency_key, visibility) VALUES (?,?,?,?,?,?,'private')`, n, 'youtube_shorts', state, at.toISOString(), ch.id, `k${n}`); return n; };
   return { cfg, store, a, b, up };

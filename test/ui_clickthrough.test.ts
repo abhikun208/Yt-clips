@@ -22,8 +22,8 @@ test('click-through: every visible button on every tab runs without JS errors or
     page.on('response', (r: { url(): string; status(): number; request(): { method(): string } }) => { const u = new URL(r.url()); if (!u.pathname.startsWith('/api/')) return; if (r.status() >= 500) errors.push(`[${current}] ${r.request().method()} ${u.pathname} -> ${r.status()}`); else if (r.status() >= 400) fourxx.set(u.pathname, (fourxx.get(u.pathname) ?? 0) + 1); });
     await page.goto(base + '/'); await page.waitForSelector('nav button[data-tab="home"]', { timeout: 15000 });
     const tabs: string[] = await page.$$eval('nav button[data-tab]', (b: Element[]) => b.map((x) => (x as HTMLElement).dataset.tab!));
-    for (const t of tabs) {
-      await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => (d as HTMLDialogElement).close())); await page.click(`nav button[data-tab="${t}"]`, { timeout: 5000 }); await page.waitForTimeout(500);
+    for (const [t, sp] of tabs.flatMap((x) => (x === 'accounts' ? [[x, 'lg'], [x, 'ch']] : [[x, '']])) as [string, string][]) { // Accounts has two panes (Channels | Logins): both are clicked through (Logins first: its "add account" buttons create the channel cards the Channels pass then clicks)
+      await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => (d as HTMLDialogElement).close())); await page.click(`nav button[data-tab="${t}"]`, { timeout: 5000 }); await page.waitForTimeout(500); if (sp) await page.click(`[data-sp="${sp}"]`);
       const n: number = await page.$$eval('.tab.on button', (b: Element[]) => b.length);
       for (let i = 0; i < n; i++) {
         const h = (await page.$$('.tab.on button'))[i]; if (!h) break;
@@ -31,7 +31,8 @@ test('click-through: every visible button on every tab runs without JS errors or
         if (!info.vis) continue; current = `${t}:${info.label}`;
         try { await h.click({ timeout: 1500 }); clicked++; } catch { /* covered by an overlay/scrolled away: not a bug */ }
         await page.waitForTimeout(40); await page.evaluate(() => document.querySelectorAll('dialog[open]').forEach((d) => (d as HTMLDialogElement).close()));
-        const still: string = await page.$eval('nav button.on', (b: Element) => (b as HTMLElement).dataset.tab!).catch(() => t); if (still !== t) await page.click(`nav button[data-tab="${t}"]`).catch(() => {});
+        if (sp) await page.click(`[data-sp="${sp}"]`).catch(() => {}); // the pane switch buttons themselves are in the button list: stay on this pane
+        const still: string = await page.$eval('nav button.on', (b: Element) => (b as HTMLElement).dataset.tab!).catch(() => t); if (still !== t) { await page.click(`nav button[data-tab="${t}"]`).catch(() => {}); if (sp) await page.click(`[data-sp="${sp}"]`).catch(() => {}); }
       }
     }
     await page.waitForTimeout(1500);

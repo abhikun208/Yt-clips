@@ -44,7 +44,7 @@ import { setUploadLimitPause } from '../src/publish/pause.ts';
 test('API: ready-but-held clips show "Queued for <slot>" per account (projected after the pause), other account unaffected, no NULL slots', async () => {
   const dataDir = tmpDir(); const cfg = loadConfig(process.cwd(), { dataDir }); const app = createApp({ host: '127.0.0.1', port: 0, token: T, dataDir, autoRun: false }); const base = `http://127.0.0.1:${await app.start()}`;
   try {
-    const s = new Store(cfg.dbPath); const a = createChannel(s, { name: 'Alpha', config: { platforms: ['youtube_shorts'] } }); const b = createChannel(s, { name: 'Beta', config: { platforms: ['youtube_shorts'] } });
+    const s = new Store(cfg.dbPath); const a = createChannel(s, { name: 'Alpha', config: { platforms: ['youtube_shorts'] } }, () => true); const b = createChannel(s, { name: 'Beta', config: { platforms: ['youtube_shorts'] } }, () => true);
     s.exec(`INSERT INTO videos(id, path, fingerprint) VALUES (1,'/x','f')`); s.exec(`INSERT INTO candidates(id, video_id, start_sec, end_sec, score, fingerprint) VALUES (1,1,0,6,.5,'c')`);
     let n = 0; for (const ch of [a, a, b]) { n++; s.exec(`INSERT INTO clips(id, candidate_id, output_id, qc_pass) VALUES (?,1,?,1)`, n, `o${n}`); s.exec(`INSERT INTO uploads(clip_id, platform, state, channel_id, idempotency_key, visibility) VALUES (?,?,?,?,?,'private')`, n, 'youtube_shorts', 'QC_PASSED', ch.id, `k${n}`); }
     const p = setUploadLimitPause(s, cfg, a, 'youtube_shorts', 'uploadLimitExceeded');

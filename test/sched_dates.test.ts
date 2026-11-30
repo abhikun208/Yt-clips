@@ -24,7 +24,7 @@ test('UTC stored, IST shown: 19:00 IST == 13:30Z, and the IST label round-trips'
 });
 test('schedule + pause survive a restart (file DB reopened): same slots, same pause, uploads keep id/clip/state', () => {
   const dir = tmpDir(); const file = join(dir, 'r.db'); const cfg = loadConfig(process.cwd(), { dataDir: dir });
-  let s = new Store(file); const ch = createChannel(s, { name: 'Alpha', config: { platforms: ['youtube_shorts'] } });
+  let s = new Store(file); const ch = createChannel(s, { name: 'Alpha', config: { platforms: ['youtube_shorts'] } }, () => true);
   s.exec(`INSERT INTO videos(id, path, fingerprint) VALUES (1,'/x','f')`); s.exec(`INSERT INTO candidates(id, video_id, start_sec, end_sec, score, fingerprint) VALUES (1,1,0,6,.5,'c')`);
   const T0 = Date.now(); for (let i = 1; i <= 3; i++) { s.exec(`INSERT INTO clips(id, candidate_id, output_id, qc_pass) VALUES (?,1,?,1)`, i, `o${i}`); s.exec(`INSERT INTO uploads(clip_id, platform, state, scheduled_at, channel_id, idempotency_key, visibility) VALUES (?,?,?,?,?,?,'private')`, i, 'youtube_shorts', 'SCHEDULED_OR_APPROVED', new Date(T0 + i * 3600e3) as unknown as string, ch.id, `k${i}`); }
   const p = setUploadLimitPause(s, cfg, ch, 'youtube_shorts', 'uploadLimitExceeded', T0); assert.equal(rescheduleAfterPause(s, cfg, ch, 'youtube_shorts', p.until), 3);
