@@ -17,7 +17,7 @@ export interface Channel { id: number; slug: string; name: string; profile: 'gen
 export const MAIN_SLUG = 'main';
 /** an account's schedule overrides; `platforms` lets each platform of the account have its OWN hours / daily cap / gap */
 export type ScheduleOverride = Partial<SchedConfig> & { platforms?: Record<string, Partial<SchedConfig>> };
-export const ALLOWED_PLATFORMS = ['youtube_shorts', 'instagram_reels', 'facebook_reels', 'tiktok', 'telegram', 'discord', 'mastodon', 'x', 'linkedin', 'pinterest', 'snapchat', 'threads', 'bluesky', 'reddit'] as const;
+export const ALLOWED_PLATFORMS = ['youtube_shorts', 'instagram_reels', 'facebook_reels', 'tiktok', 'telegram', 'discord', 'mastodon', 'x', 'linkedin', 'pinterest', 'snapchat', 'threads', 'bluesky', 'reddit', 'kick'] as const;
 interface Row { id: number; slug: string; name: string; profile: string; config_json: string; archived: number }
 const toChannel = (r: Row): Channel => ({ id: r.id, slug: r.slug, name: r.name, profile: r.profile === 'gaming' ? 'gaming' : 'general', config: JSON.parse(r.config_json || '{}') as ChannelConfig, archived: !!r.archived });
 

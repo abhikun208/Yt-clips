@@ -6,7 +6,7 @@ export interface DistJob { uploadId: number; platform: string; channelSlug: stri
 export interface Distribution { clipId: number; title: string; status: DistStatus; done: number; total: number; jobs: DistJob[] }
 
 const DONE = new Set(['PUBLISHED', 'ANALYTICS_WAIT', 'ANALYZING', 'LEARNING', 'NEXT_CYCLE']);
-const BLOCK = /^(NETWORK_ERROR|PUBLISH_DISABLED|PUBLIC_DISABLED|NEEDS_APPROVAL|NOT_READY|QUOTA_EXCEEDED|AUTH_|WAIT_SCHEDULE|WAIT_PUBLIC_DELAY|MANUAL_POST_REQUIRED|UNLISTED_BUFFER|HELD_RESTRICTED|SANDBOX_HOLD|DESTINATION_DISABLED)/;
+const BLOCK = /^(NETWORK_ERROR|PUBLISH_DISABLED|PUBLIC_DISABLED|NEEDS_APPROVAL|NOT_READY|QUOTA_EXCEEDED|AUTH_|WAIT_SCHEDULE|WAIT_PUBLIC_DELAY|MANUAL_POST_REQUIRED|PUBLIC_URL_REQUIRED|UNLISTED_BUFFER|HELD_RESTRICTED|SANDBOX_HOLD|DESTINATION_DISABLED)/;
 
 export function statusOf(jobs: Pick<DistJob, 'state' | 'error'>[]): DistStatus {
   const done = jobs.filter((j) => DONE.has(j.state)).length, open = jobs.filter((j) => !DONE.has(j.state) && j.state !== 'FAILED' && j.state !== 'QC_FAILED');

@@ -176,3 +176,5 @@
 - [ ] (2026-11-30) OWNER: Accounts -> Logins -> Facebook "Connect (upload ke saath)", assign the Page to each channel, then watch Queue for facebook_reels/instagram_reels jobs. Instagram needs PUBLIC_URL (https) or a running tunnel.
 - [ ] (2026-12-01) OWNER: new build on phone; existing FB/IG/other jobs with old pushed-out times self-heal on the next tick (slot saved once, then goes out when due). Pinterest/TikTok/X/etc. = manual "post it yourself" tasks (no API); Instagram still needs PUBLIC_URL/tunnel; Meta needs "Connect (upload ke saath)" + Page mapping.
 - [ ] (2026-12-01) NEXT (not done): Publishing Audit per-blocker "historical vs current / retry safe" fields; IG HTTPS tunnel helper; Kick live platform; Pinterest API adapter (needs owner's app approval).
+- [ ] (2026-12-01) OWNER: Kick: Setup -> Platforms -> Kick: paste rtmps URL + stream key, tick "kick" on the channel. First real stream test is on you (UNVERIFIED). Real-time capture->edit->live pipeline NOT built.
+- [ ] (2026-12-01) OCR rights gate (rightscheck.ts, from remote) runs tesseract per candidate: measure cost on the phone; skips silently if tesseract missing.

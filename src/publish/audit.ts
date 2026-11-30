@@ -71,7 +71,7 @@ export function publishAudit(store: Store, cfg: Config, now = new Date()): Publi
   const stuck = store.all<{ id: number; clip_id: number; platform: string; state: string; error: string | null; updated_at: string; scheduled_at: string | null; slug: string | null }>(
     `SELECT u.id, u.clip_id, u.platform, u.state, u.error, u.updated_at, u.scheduled_at, ch.slug FROM uploads u LEFT JOIN channels ch ON ch.id=u.channel_id WHERE u.state NOT IN ('PUBLISHED','CANCELLED') ORDER BY u.updated_at ASC LIMIT 60`)
     .map((u) => { const h = hint(u.error); const ageH = Math.round((now.getTime() - new Date(u.updated_at.replace(' ', 'T') + (u.updated_at.includes('Z') ? '' : 'Z')).getTime()) / 36e5);
-      const retrySafe = !/QUOTA_EXCEEDED|AUTH_|PUBLIC_URL_REQUIRED|INVALID_PUBLISH/.test(u.error ?? '');
+      const retrySafe = !/QUOTA_EXCEEDED|AUTH_|INVALID_PUBLISH/.test(u.error ?? '');
       const historical = ageH >= 24;
       return { id: u.id, clipId: u.clip_id, channel: u.slug ?? 'main', platform: u.platform, state: u.state, ageH: Math.max(0, ageH), why: u.state === 'SCHEDULED_OR_APPROVED' && u.scheduled_at && new Date(u.scheduled_at) > now ? `schedule: ${u.scheduled_at} par jayega` : h.why, ...(h.fix ? { fix: h.fix } : {}), retrySafe, historical }; });
   const errs: Record<string, number> = {}; for (const s of stuck) if (s.ageH >= 1 && !/schedule:/.test(s.why)) errs[s.why] = (errs[s.why] ?? 0) + 1;

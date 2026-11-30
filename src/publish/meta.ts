@@ -83,19 +83,19 @@ export class InstagramReelsAdapter extends StagedAdapter {
   protected async send(s: Staged): Promise<string> {
     const { ig_user_id: ig, page_token, access_token } = this.cred as { ig_user_id?: string; page_token?: string; access_token?: string }; const tok = page_token ?? access_token; if (!ig || !tok) throw new Error('AUTH_NOT_CONNECTED: Instagram login missing');
     const base = process.env.PUBLIC_URL ?? getTunnelUrl() ?? undefined; const viaUrl = isPublicBase(base) || process.env.META_ALLOW_HTTP_URL === '1'; // an https tunnel the server opened itself counts as a public base
-    if (!viaUrl) {
-      // No public URL: Instagram resumable upload requires Facebook Login for Business app type.
-      // Fail early with a clear, actionable message instead of attempting and getting a confusing error.
-      throw new Error('PUBLIC_URL_REQUIRED: Instagram needs a public HTTPS video URL. Set PUBLIC_URL=https://your-server in .env, or start a tunnel (YT_CLIPS_TUNNEL=1 or npm run cli -- tunnel). Without it, Instagram resumable upload only works for Facebook Login for Business apps.');
-    }
+    const NEED = 'Set PUBLIC_URL=https://your-server in .env, or start a tunnel (YT_CLIPS_TUNNEL=1 or npm run cli -- tunnel): Instagram resumable upload only works for some Meta app types.';
     const body: Record<string, string> = { media_type: 'REELS', caption: caption(s), access_token: tok };
-    body.video_url = publicClipLink(this.store, s.file, base!);
+    if (viaUrl) body.video_url = publicClipLink(this.store, s.file, base!); else body.upload_type = 'resumable'; // no public link: try Meta's resumable upload first; if Meta refuses it, the job is BLOCKED (not FAILED) until a public URL exists
     const c = await call(`${graph()}/${ig}/media`, { method: 'POST', body: form(body) }); const id = c.j?.id;
     if (!id) {
-      // HTTP 400 invalidPublish or container creation failure: provide specific guidance
       const errCode = c.j?.error?.code; const errMsg = String(c.j?.error?.message ?? '').slice(0, 120);
       if (errCode === 10 || errCode === 200) throw new Error(`AUTH_META: Instagram container creation failed (code ${errCode}): ${errMsg}. Check: (1) Page is assigned to channel, (2) app has instagram_basic + pages_show_list scopes, (3) IG account is professional (Creator/Business).`);
+      if (!viaUrl) throw new Error(`PUBLIC_URL_REQUIRED: Meta refused the resumable container (${errMsg}). ${NEED}`);
       throw fail('container', c);
+    }
+    if (!viaUrl) {
+      const size = (await stat(s.file)).size; const up = await call(`${rupload()}/ig-api-upload/${VER}/${id}`, { method: 'POST', headers: { authorization: `OAuth ${tok}`, offset: '0', file_size: String(size) }, body: await readFile(s.file), timeoutMs: 600_000 });
+      if (!up.j?.success) throw new Error(`PUBLIC_URL_REQUIRED: ${fail('resumable upload', up).message}. ${NEED}`);
     }
     for (let i = 0; i < 20; i++) { // docs: poll about once a minute for up to 5 minutes
       const g = await call(`${graph()}/${id}?${form({ fields: 'status_code,status', access_token: tok })}`); const sc = g.j?.status_code;

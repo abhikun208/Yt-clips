@@ -25,7 +25,7 @@ import { tiktokAccessToken } from './socialOauth.ts';
 import { sourceAllows, sourceOfClip } from '../accounts/sourcepolicy.ts';
 import { editorialQc } from '../analysis/moments-store.ts';
 import { FacebookReelsAdapter, InstagramReelsAdapter, metaCanPublish, metaDestCred } from './meta.ts';
-import { TelegramAdapter, DiscordAdapter, MastodonAdapter, BlueskyAdapter, ManualAdapter, isManual, platformInfo } from './direct.ts';
+import { TelegramAdapter, DiscordAdapter, MastodonAdapter, BlueskyAdapter, KickAdapter, ManualAdapter, isManual, platformInfo } from './direct.ts';
 import { notify } from '../notify.ts';
 import { planFromStore } from '../schedule/analytics.ts';
 import { publicAtFor } from '../autopilot/engine.ts';
@@ -77,7 +77,7 @@ export function adapterFor(store: Store, cfg: Config, platform: string, ch?: Cha
   if (info?.kind === 'direct' && info.secret) {
     const sec = secretsFor(cfg); const cred = (ch && sec.read<Record<string, string>>(`${info.secret}-${ch.slug}`)) || sec.read<Record<string, string>>(info.secret);
     if (!cred) throw new Error(`AUTH_NOT_CONNECTED: save the ${info.label} credentials first (Setup -> Platforms)`);
-    return platform === 'telegram' ? new TelegramAdapter(store, cred) : platform === 'discord' ? new DiscordAdapter(store, cred) : platform === 'bluesky' ? new BlueskyAdapter(store, cred) : new MastodonAdapter(store, cred);
+    return platform === 'telegram' ? new TelegramAdapter(store, cred) : platform === 'discord' ? new DiscordAdapter(store, cred) : platform === 'bluesky' ? new BlueskyAdapter(store, cred) : platform === 'kick' ? new KickAdapter(store, cred) : new MastodonAdapter(store, cred);
   }
   throw new Error(`AUTH_NOT_CONNECTED: no adapter for platform "${platform}" (only youtube_shorts has a real adapter; others need owner credentials)`);
 }
@@ -109,7 +109,7 @@ export async function advance(store: Store, cfg: Config, uploadId: number, o: { 
       const ch = channelByUpload(store, uploadId); const p = setUploadLimitPause(store, cfg, ch, u.platform, m); const moved = rescheduleAfterPause(store, cfg, ch, u.platform, p.until);
       store.exec(`UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, `Upload quota reached. ${ch.name} paused until ${fmtIST(p.until, cfg.timezone)} IST. Pending clips rescheduled.`.slice(0, 400), uploadId);
       void notify(store, cfg, `uplimit:${ch.id}:${u.platform}:${Math.floor(p.at / 3600_000)}`, `⏸ ${ch.name} (${u.platform}): YouTube upload limit reached. Account paused until ${fmtIST(p.until, cfg.timezone)} IST; ${moved} pending clip(s) rescheduled, nothing lost. Action: koi nahi (auto resume). Limit badhani ho to channel phone-verify karo.`);
-    } else if (/^QUOTA_EXCEEDED/.test(m)) void notify(store, cfg, `quota-hit:${quotaDay(new Date())}`, '⏸ YouTube ka daily quota khatam. Uploads kal (midnight Pacific ke baad) apne aap resume honge; video banti rahegi.'); if (/^(PUBLISH_DISABLED|PUBLIC_DISABLED|NEEDS_APPROVAL|NOT_READY|QUOTA_EXCEEDED|AUTH_|WAIT_SCHEDULE|MANUAL_POST_REQUIRED|UNLISTED_BUFFER|HELD_RESTRICTED)/.test(m)) return { state: store.get<{ state: string }>('SELECT state FROM uploads WHERE id=?', uploadId)!.state, blocked: m }; throw e; }
+    } else if (/^QUOTA_EXCEEDED/.test(m)) void notify(store, cfg, `quota-hit:${quotaDay(new Date())}`, '⏸ YouTube ka daily quota khatam. Uploads kal (midnight Pacific ke baad) apne aap resume honge; video banti rahegi.'); if (/^(PUBLISH_DISABLED|PUBLIC_DISABLED|NEEDS_APPROVAL|NOT_READY|QUOTA_EXCEEDED|AUTH_|WAIT_SCHEDULE|MANUAL_POST_REQUIRED|PUBLIC_URL_REQUIRED|UNLISTED_BUFFER|HELD_RESTRICTED)/.test(m)) return { state: store.get<{ state: string }>('SELECT state FROM uploads WHERE id=?', uploadId)!.state, blocked: m }; throw e; }
 }
 
 export { queueUpload };

@@ -213,7 +213,7 @@ export async function advanceUpload(store: Store, cfg: Config, adapter: Adapter,
   } catch (e) {
     const msg = (e as Error).message;
     // Gate / approval / not-ready / quota / auth blocks are NOT failures: state stays so it resumes later.
-    if (/^(NETWORK_ERROR|PUBLISH_DISABLED|PUBLIC_DISABLED|NEEDS_APPROVAL|NOT_READY|QUOTA_EXCEEDED|AUTH_|WAIT_SCHEDULE|MANUAL_POST_REQUIRED|UNLISTED_BUFFER|HELD_RESTRICTED|SANDBOX_HOLD)/.test(msg)) { store.exec(/^(UNLISTED_BUFFER|HELD_RESTRICTED|SANDBOX_HOLD)/.test(msg) ? `UPDATE uploads SET error=? WHERE id=?` : `UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, msg, u.id); throw e; } // the buffer clock must not restart on each blocked attempt
+    if (/^(NETWORK_ERROR|PUBLISH_DISABLED|PUBLIC_DISABLED|NEEDS_APPROVAL|NOT_READY|QUOTA_EXCEEDED|AUTH_|WAIT_SCHEDULE|MANUAL_POST_REQUIRED|PUBLIC_URL_REQUIRED|UNLISTED_BUFFER|HELD_RESTRICTED|SANDBOX_HOLD)/.test(msg)) { store.exec(/^(UNLISTED_BUFFER|HELD_RESTRICTED|SANDBOX_HOLD)/.test(msg) ? `UPDATE uploads SET error=? WHERE id=?` : `UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, msg, u.id); throw e; } // the buffer clock must not restart on each blocked attempt
     setState(store, u.id, from, 'FAILED', { err: msg.slice(0, 500) });
     // keep a retry pointer: FAILED re-enters via READY_FOR_QC which re-validates, upload key is idempotent
     throw e;

@@ -28,6 +28,7 @@ export const PLATFORMS: PlatformInfo[] = [
   { id: 'snapchat', openUrl: 'https://www.snapchat.com/', label: 'Snapchat Spotlight', kind: 'manual', note: 'Manual task.' },
   { id: 'threads', openUrl: 'https://www.threads.net/', label: 'Threads', kind: 'manual', note: 'Manual task.' },
   { id: 'bluesky', openUrl: 'https://bsky.app/', label: 'Bluesky', kind: 'direct', secret: 'bluesky', fields: [{ name: 'handle', label: 'Handle (name.bsky.social)' }, { name: 'appPassword', label: 'App password (Settings > Privacy and security > App passwords; NOT your main password)', secret: true }], note: 'Official AT Protocol login with an app password (revocable, limited). Video up to ~60s / 50MB. Fake-tested only, never run against real Bluesky.' },
+  { id: 'kick', openUrl: 'https://kick.com/dashboard/settings/stream', label: 'Kick (live stream)', kind: 'direct', secret: 'kick', fields: [{ name: 'rtmpUrl', label: 'RTMPS URL (Kick Dashboard > Settings > Stream URL, rtmps://...)' }, { name: 'streamKey', label: 'Stream key (Kick Dashboard > Settings > Stream Key)', secret: true }], note: 'Plays the finished (edited) clip LIVE on your Kick channel through ffmpeg RTMP: no re-edit, no re-render. Needs ffmpeg + your own stream key. Tested only against a local sink, never against real Kick.' },
   { id: 'reddit', openUrl: 'https://www.reddit.com/submit', label: 'Reddit', kind: 'manual', note: 'Manual task.' },
 ];
 export const platformInfo = (id: string) => PLATFORMS.find((p) => p.id === id);
@@ -48,6 +49,7 @@ export function saveCredentials(secrets: SecretStore, platform: string, v: Recor
   let out: Record<string, unknown>;
   if (platform === 'telegram' || platform === 'notify') { const botToken = s('botToken', 200), chatId = s('chatId', 100); if (!/^\d{5,}:[\w-]{20,}$/.test(botToken)) throw new Error('invalid: botToken format'); if (!/^(-?\d{5,20}|@[\w]{4,64})$/.test(chatId)) throw new Error('invalid: chatId format'); out = { botToken, chatId }; }
   else if (platform === 'discord') { const u = safeHttp(s('webhookUrl'), 'webhookUrl', /(^|\.)(discord|discordapp)\.com$/i); if (!/^\/api\/webhooks\/\d+\/[\w-]+/.test(u.pathname)) throw new Error('invalid: webhookUrl path'); out = { webhookUrl: u.toString() }; }
+  else if (platform === 'kick') { const url = s('rtmpUrl', 300); if (!/^rtmps?:\/\/[^\s/]+\/.*/i.test(url) && !/^rtmps?:\/\/[^\s/]+\/?$/i.test(url)) throw new Error('invalid: rtmpUrl must start with rtmps:// (Kick Dashboard > Settings > Stream URL)'); const streamKey = s('streamKey', 300); if (/\s/.test(streamKey)) throw new Error('invalid: streamKey has spaces'); out = { rtmpUrl: url.replace(/\/+$/, ''), streamKey }; }
   else if (platform === 'bluesky') { const handle = s('handle', 100).replace(/^@/, ''); if (!/^[a-z0-9][a-z0-9.-]*\.[a-z]{2,}$/i.test(handle)) throw new Error('invalid: handle format (name.bsky.social)'); const appPassword = s('appPassword', 40); if (!/^[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}-[a-z0-9]{4}$/i.test(appPassword)) throw new Error('invalid: appPassword format (xxxx-xxxx-xxxx-xxxx; make one in Bluesky Settings > App passwords)'); out = { handle, appPassword }; }
   else { const u = safeHttp(s('instance'), 'instance'); out = { instance: u.origin, accessToken: s('accessToken', 400) }; }
   secrets.write(name ?? info.secret, out);
@@ -161,6 +163,22 @@ export class BlueskyAdapter extends StagedAdapter {
     if (rec.status === 429) throw new Error('NOT_READY: bluesky rate limit');
     if (rec.status >= 300 || !rec.json?.uri) throw new Error(`bluesky post error ${rec.status}: ${String(rec.json?.message ?? '').slice(0, 120)}`);
     void id; return `bluesky:${rec.json.uri}`;
+  }
+}
+
+/** Kick (live): the already-edited clip is streamed over RTMP(S) with ffmpeg as rendered (no re-edit; re-encoded only to live-safe H.264 3.5 Mbps + AAC, which Kick ingest needs). One run = one clip going live for its duration. Idempotent via the staged `sent:` key. */
+export function kickArgs(file: string, target: string): string[] {
+  return ['-hide_banner', '-loglevel', 'error', '-re', '-i', file, '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', '3500k', '-maxrate', '3500k', '-bufsize', '7000k', '-g', '60', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', '128k', '-ar', '44100', '-f', 'flv', target];
+}
+export class KickAdapter extends StagedAdapter {
+  readonly name = 'kick';
+  protected async send(s: { file: string; title: string; description: string }) {
+    const { run } = await import('../util/proc.ts'); await stat(s.file);
+    const sink = process.env.KICK_TEST_SINK; // tests only: write the FLV to a local file instead of the network
+    const target = sink ?? `${this.cred.rtmpUrl!.replace(/\/+$/, '')}/${this.cred.streamKey}`;
+    const r = await run('ffmpeg', ['-y', ...kickArgs(s.file, target)], { timeoutMs: 10 * 60_000 });
+    if (r.code !== 0) { const e = r.stderr.replace(this.cred.streamKey ?? '\u0000', '***').slice(0, 200); if (/401|403|Unauthorized|Forbidden|denied|Invalid stream key/i.test(e)) throw new Error('AUTH_KICK: stream key rejected - Kick Dashboard me nayi key copy karo'); throw new Error(`NOT_READY: kick stream failed (${e.replace(/\s+/g, ' ')})`); }
+    return `kick:${basename(s.file)}:${Date.now()}`;
   }
 }
 

@@ -142,8 +142,8 @@ export async function checkCommentary(
   }
 
   // Parse silencedetect output
-  const silenceStarts = [...r.stderr.matchAll(/silence_start: ([\d.]+)/g)].map(m => parseFloat(m[1]));
-  const silenceEnds = [...r.stderr.matchAll(/silence_end: ([\d.]+)/g)].map(m => parseFloat(m[1]));
+  const silenceStarts = [...r.stderr.matchAll(/silence_start: ([\d.]+)/g)].map(m => parseFloat(m[1]!));
+  const silenceEnds = [...r.stderr.matchAll(/silence_end: ([\d.]+)/g)].map(m => parseFloat(m[1]!));
 
   // Calculate speech segments (non-silent)
   const totalDuration = end - start;
@@ -190,14 +190,14 @@ export function logRightsDecision(
     )
   `);
 
-  store.run(`
+  store.exec(`
     INSERT INTO rights_decisions (
       video_id, decision, reason,
       watermark_detected, watermark_confidence, watermark_text,
       commentary_present, commentary_confidence,
       checked_at, owner_override
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `, [
+  `, ...[
     videoId,
     decision.decision,
     decision.reason,
@@ -219,7 +219,7 @@ export function getRightsDecisions(store: Store, videoId: string): RightsDecisio
     SELECT * FROM rights_decisions
     WHERE video_id = ?
     ORDER BY checked_at DESC
-  `, [videoId]) as any[];
+  `, videoId) as any[];
 
   return rows.map(row => ({
     decision: row.decision,
