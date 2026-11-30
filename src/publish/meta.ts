@@ -26,7 +26,7 @@ async function call(url: string, init: RequestInit & { timeoutMs?: number } = {}
   const r = await fetch(url, { ...init, signal: AbortSignal.timeout(init.timeoutMs ?? 120_000) }); let j: any = null; try { j = await r.json(); } catch { /* empty */ }
   const code = j?.error?.code;
   if (r.status === 401 || code === 190 || code === 102) throw new Error('AUTH_META: access token rejected/expired — Publish → Facebook/Instagram → Connect again');
-  if ([4, 17, 32, 613].includes(code) || r.status === 429) throw new Error('QUOTA_EXCEEDED: Meta rate limit (Reels: 30/day per Page, 100/day per IG account)');
+  if ([4, 17, 32, 613].includes(code) || r.status === 429) throw new Error('QUOTA_EXCEEDED: Meta rate limit (Reels: 30/day per Page, 100/day per IG account). This is NOT YouTube quota — it resets at midnight PT. No retry needed until then.');
   if (code === 10 || code === 200 || code === 283) throw new Error(`AUTH_META: permission missing (${String(j?.error?.message ?? '').slice(0, 100)}). Add pages_manage_posts / instagram_content_publish in your Meta app and login again`);
   return { status: r.status, j };
 }
@@ -83,16 +83,32 @@ export class InstagramReelsAdapter extends StagedAdapter {
   protected async send(s: Staged): Promise<string> {
     const { ig_user_id: ig, page_token, access_token } = this.cred as { ig_user_id?: string; page_token?: string; access_token?: string }; const tok = page_token ?? access_token; if (!ig || !tok) throw new Error('AUTH_NOT_CONNECTED: Instagram login missing');
     const base = process.env.PUBLIC_URL ?? getTunnelUrl() ?? undefined; const viaUrl = isPublicBase(base) || process.env.META_ALLOW_HTTP_URL === '1'; // an https tunnel the server opened itself counts as a public base
-    const body: Record<string, string> = { media_type: 'REELS', caption: caption(s), access_token: tok };
-    if (viaUrl) body.video_url = publicClipLink(this.store, s.file, base!); else body.upload_type = 'resumable';
-    const c = await call(`${graph()}/${ig}/media`, { method: 'POST', body: form(body) }); const id = c.j?.id; if (!id) throw fail('container', c);
     if (!viaUrl) {
-      const size = (await stat(s.file)).size; const up = await call(`${rupload()}/ig-api-upload/${VER}/${id}`, { method: 'POST', headers: { authorization: `OAuth ${tok}`, offset: '0', file_size: String(size) }, body: await readFile(s.file), timeoutMs: 600_000 });
-      if (!up.j?.success) throw new Error(`${fail('resumable upload', up).message}. Meta allows resumable only for some apps: set PUBLIC_URL=https://your-server so Instagram can fetch the video instead`);
+      // No public URL: Instagram resumable upload requires Facebook Login for Business app type.
+      // Fail early with a clear, actionable message instead of attempting and getting a confusing error.
+      throw new Error('PUBLIC_URL_REQUIRED: Instagram needs a public HTTPS video URL. Set PUBLIC_URL=https://your-server in .env, or start a tunnel (YT_CLIPS_TUNNEL=1 or npm run cli -- tunnel). Without it, Instagram resumable upload only works for Facebook Login for Business apps.');
+    }
+    const body: Record<string, string> = { media_type: 'REELS', caption: caption(s), access_token: tok };
+    body.video_url = publicClipLink(this.store, s.file, base!);
+    const c = await call(`${graph()}/${ig}/media`, { method: 'POST', body: form(body) }); const id = c.j?.id;
+    if (!id) {
+      // HTTP 400 invalidPublish or container creation failure: provide specific guidance
+      const errCode = c.j?.error?.code; const errMsg = String(c.j?.error?.message ?? '').slice(0, 120);
+      if (errCode === 10 || errCode === 200) throw new Error(`AUTH_META: Instagram container creation failed (code ${errCode}): ${errMsg}. Check: (1) Page is assigned to channel, (2) app has instagram_basic + pages_show_list scopes, (3) IG account is professional (Creator/Business).`);
+      throw fail('container', c);
     }
     for (let i = 0; i < 20; i++) { // docs: poll about once a minute for up to 5 minutes
       const g = await call(`${graph()}/${id}?${form({ fields: 'status_code,status', access_token: tok })}`); const sc = g.j?.status_code;
-      if (sc === 'FINISHED') { const pub = await call(`${graph()}/${ig}/media_publish`, { method: 'POST', body: form({ creation_id: String(id), access_token: tok }) }); if (!pub.j?.id) throw fail('media_publish', pub); return `instagram:${pub.j.id}`; }
+      if (sc === 'FINISHED') {
+        const pub = await call(`${graph()}/${ig}/media_publish`, { method: 'POST', body: form({ creation_id: String(id), access_token: tok }) });
+        if (!pub.j?.id) {
+          // HTTP 400 invalidPublish: container was created but publishing failed
+          const pubCode = pub.j?.error?.code; const pubMsg = String(pub.j?.error?.message ?? '').slice(0, 120);
+          if (pubCode === 10 || pubCode === 200 || /invalidPublish/i.test(pubMsg)) throw new Error(`INVALID_PUBLISH: Instagram media_publish failed (code ${pubCode}): ${pubMsg}. The video URL may not be accessible to Meta, or the container expired. Verify PUBLIC_URL is reachable from the internet.`);
+          throw fail('media_publish', pub);
+        }
+        return `instagram:${pub.j.id}`;
+      }
       if (sc === 'ERROR' || sc === 'EXPIRED') throw new Error(`instagram container ${sc}: ${String(g.j?.status ?? '').slice(0, 120)}`);
       await sleep(pollMs());
     }

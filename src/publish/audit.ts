@@ -6,6 +6,7 @@ import { adapterFor, youtubeStatus } from './service.ts';
 import { autopilotPass } from '../autopilot/engine.ts';
 import { editorialQc } from '../analysis/moments-store.ts';
 import { sourceAllows, sourceOfClip } from '../accounts/sourcepolicy.ts';
+import { getTunnelUrl } from '../ops/tunnel.ts';
 
 /**
  * "Why is nothing public?" end to end, from REAL stored state only. Every line is a measured fact or a rule that is actually applied by the code;
@@ -15,7 +16,7 @@ export interface AuditLine { level: 'bad' | 'warn' | 'info' | 'ok'; text: string
 export interface AuditPlatform { channel: string; platform: string; delivery: 'REAL_API' | 'MANUAL_POST' | 'BROKEN'; detail: string }
 export interface PublishAudit {
   generatedAt: string; verdict: 'PUBLIC_READY' | 'BLOCKED'; gates: { publishMode: string; publishEnabled: boolean; publicVisibilityAllowed: boolean; autoQueue: boolean; autoApprove: boolean; autopilotRunning: boolean };
-  platforms: AuditPlatform[]; uploads: Record<string, number>; stuck: { id: number; clipId: number; channel: string; platform: string; state: string; ageH: number; why: string; fix?: string }[]; neverQueued: { count: number; reasons: Record<string, number> };
+  platforms: AuditPlatform[]; uploads: Record<string, number>; stuck: { id: number; clipId: number; channel: string; platform: string; state: string; ageH: number; why: string; fix?: string; retrySafe: boolean; historical: boolean }[]; neverQueued: { count: number; reasons: Record<string, number> };
   lines: AuditLine[];
 }
 
@@ -30,6 +31,10 @@ const HINTS: [RegExp, string, string][] = [
   [/editorial QC/i, 'Editorial QC hold (kamzor/adhura moment)', 'Clips tab me clip dekho; theek lage to Approve karo.'],
   [/WAIT_SCHEDULE/, 'Schedule ke time ka intezaar', 'Time aate hi apne aap jayega.'],
   [/NEEDS_APPROVAL|manual/i, 'Is platform par manual post flow hai (API permission nahi)', 'Clip file download karke khud post karo, ya API permission/connect poora karo.'],
+  [/PUBLIC_URL_REQUIRED/, 'Instagram: public HTTPS video URL chahiye', '`.env` me PUBLIC_URL=https://your-server set karo, ya `YT_CLIPS_TUNNEL=1 npm start` (cloudflared/openssh install karo). Bina iske Instagram upload nahi hoga.'],
+  [/INVALID_PUBLISH/, 'Instagram: media_publish fail hua', 'Video URL Meta se accessible hona chahiye. PUBLIC_URL check karo, container expire na ho.'],
+  [/QUOTA_EXCEEDED: Meta rate limit/, 'Meta rate limit (30/day Page, 100/day IG)', 'Midnight PT tak intezaar. Yeh YouTube quota nahi hai. Retry abhi safe nahi.'],
+  [/QUOTA_EXCEEDED: UPLOAD_LIMIT/, 'YouTube upload limit (quota exceeded)', 'Pacific midnight PT tak intezaar. Retry abhi safe nahi.'],
 ];
 const hint = (err: string | null): { why: string; fix?: string } => { if (!err) return { why: 'koi error nahi, agle loop ka intezaar' }; const h = HINTS.find((x) => x[0].test(err)); return h ? { why: h[1], fix: h[2] } : { why: err.slice(0, 160) }; };
 
@@ -54,16 +59,30 @@ export function publishAudit(store: Store, cfg: Config, now = new Date()): Publi
     catch (e) { const m = (e as Error).message; platforms.push({ channel: ch.slug, platform: pf, delivery: 'BROKEN', detail: m.slice(0, 140) }); add(/connect|login|token|configured|set nahi|nahi mila/i.test(m) && !/expire|revok|invalid_grant|AUTH_REVOKED/i.test(m) ? 'warn' : 'bad', `${ch.slug}/${pf}: ${hint(m).why}`, hint(m).fix); } // a platform that was simply never connected is a to-do (warn), not a failure
   }
   if (platforms.length && !platforms.some((x) => x.delivery === 'REAL_API')) add('bad', 'Kisi bhi channel/platform par asli API login nahi hai: kuch upload nahi ho sakta.', 'Accounts me kam se kam ek channel (YouTube ya Facebook) Connect karo.');
-  if (platforms.some((p) => p.platform === 'instagram_reels' && p.delivery === 'REAL_API') && !/^https:\/\//.test(process.env.PUBLIC_URL ?? '')) add('info', 'Instagram: video ko Meta ek public https link se uthata hai. PUBLIC_URL set nahi: server khud tunnel kholta hai (Termux: `pkg install cloudflared` ya `pkg install openssh`). Tunnel na chale to Instagram upload fail hoga (resumable Meta har app ko allow nahi karta).');
+  const igPlatform = platforms.find((p) => p.platform === 'instagram_reels' && p.delivery === 'REAL_API');
+  if (igPlatform && !/^https:\/\//.test(process.env.PUBLIC_URL ?? '')) {
+    const tunnelRunning = !!getTunnelUrl();
+    if (tunnelRunning) add('info', `Instagram: tunnel chal raha hai (${getTunnelUrl()}). Meta video fetch kar payega.`, undefined);
+    else add('bad', 'Instagram: PUBLIC_URL set nahi aur koi tunnel nahi chal raha. Meta video fetch nahi kar payega — Instagram upload FAIL hoga.', 'Termux: `pkg install cloudflared` phir `YT_CLIPS_TUNNEL=1 npm start` (ya `npm run cli -- tunnel`). Ya `.env` me PUBLIC_URL=https://your-public-server set karo.');
+  }
   if (!platforms.length) add('bad', 'Kisi channel par koi platform select nahi hai.', 'Channels → Platforms me tick karo.');
 
   const uploads: Record<string, number> = {}; for (const r of store.all<{ state: string; n: number }>('SELECT state, count(*) n FROM uploads GROUP BY state')) uploads[r.state] = r.n;
   const stuck = store.all<{ id: number; clip_id: number; platform: string; state: string; error: string | null; updated_at: string; scheduled_at: string | null; slug: string | null }>(
     `SELECT u.id, u.clip_id, u.platform, u.state, u.error, u.updated_at, u.scheduled_at, ch.slug FROM uploads u LEFT JOIN channels ch ON ch.id=u.channel_id WHERE u.state NOT IN ('PUBLISHED','CANCELLED') ORDER BY u.updated_at ASC LIMIT 60`)
     .map((u) => { const h = hint(u.error); const ageH = Math.round((now.getTime() - new Date(u.updated_at.replace(' ', 'T') + (u.updated_at.includes('Z') ? '' : 'Z')).getTime()) / 36e5);
-      return { id: u.id, clipId: u.clip_id, channel: u.slug ?? 'main', platform: u.platform, state: u.state, ageH: Math.max(0, ageH), why: u.state === 'SCHEDULED_OR_APPROVED' && u.scheduled_at && new Date(u.scheduled_at) > now ? `schedule: ${u.scheduled_at} par jayega` : h.why, ...(h.fix ? { fix: h.fix } : {}) }; });
+      const retrySafe = !/QUOTA_EXCEEDED|AUTH_|PUBLIC_URL_REQUIRED|INVALID_PUBLISH/.test(u.error ?? '');
+      const historical = ageH >= 24;
+      return { id: u.id, clipId: u.clip_id, channel: u.slug ?? 'main', platform: u.platform, state: u.state, ageH: Math.max(0, ageH), why: u.state === 'SCHEDULED_OR_APPROVED' && u.scheduled_at && new Date(u.scheduled_at) > now ? `schedule: ${u.scheduled_at} par jayega` : h.why, ...(h.fix ? { fix: h.fix } : {}), retrySafe, historical }; });
   const errs: Record<string, number> = {}; for (const s of stuck) if (s.ageH >= 1 && !/schedule:/.test(s.why)) errs[s.why] = (errs[s.why] ?? 0) + 1;
-  for (const [w, n] of Object.entries(errs).sort((a, b) => b[1] - a[1]).slice(0, 5)) add('bad', `${n} upload(s) atke: ${w}`, stuck.find((s) => s.why === w)?.fix);
+  const currentErrs = stuck.filter((s) => s.ageH >= 1 && !s.historical && !/schedule:/.test(s.why));
+  const historicalErrs = stuck.filter((s) => s.historical && !/schedule:/.test(s.why));
+  for (const [w, n] of Object.entries(errs).sort((a, b) => b[1] - a[1]).slice(0, 5)) {
+    const sample = stuck.find((s) => s.why === w);
+    const retryNote = sample?.retrySafe === false ? ' (retry abhi safe nahi)' : '';
+    const ageNote = sample?.historical ? ' [historical, 24h+ old]' : ' [current]';
+    add('bad', `${n} upload(s) atke: ${w}${retryNote}${ageNote}`, sample?.fix);
+  }
 
   const ready = store.all<{ id: number; review: string | null }>(`SELECT c.id, c.review FROM clips c WHERE c.qc_pass=1 AND c.edited_path IS NOT NULL AND COALESCE(c.review,'')<>'rejected' AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id)`);
   const reasons: Record<string, number> = {}; const bump = (k: string) => { reasons[k] = (reasons[k] ?? 0) + 1; };
