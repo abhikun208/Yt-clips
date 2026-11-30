@@ -4,7 +4,7 @@ import { pipeline } from 'node:stream/promises';
 import { timingSafeEqual, randomUUID, randomBytes, createHash } from 'node:crypto';
 import { join, basename, resolve, sep, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { autoBackup } from '../ops/dbsafety.ts';
+import { autoBackup, auditDb } from '../ops/dbsafety.ts';
 import { Store } from '../db.ts';
 import { loadConfig, updateOwnerConfig, publishMode, type Config } from '../config.ts';
 import { ingestLocal } from '../sources/local.ts';
@@ -36,7 +36,7 @@ import { recentLogs, logsSince, info, warn, error } from '../util/log.ts';
 import { loadTranscript, applyCueEdits, type CueEdit } from '../analysis/transcript.ts';
 import { setDefaultResultOrder } from 'node:dns';
 try { setDefaultResultOrder('ipv4first'); } catch { /* old node */ } // Termux/mobile networks: broken IPv6 makes every fetch to graph.facebook.com fail
-import { metaPages, assignMetaPage, setRelay, getRelay, DEFAULT_RELAY, startAuth, handleCallback, saveAppCreds, appCreds, checkAppCreds, getFbConfigId, setFbConfigId, type SocialApp } from '../publish/socialOauth.ts';
+import { redirectUri, metaPages, assignMetaPage, setRelay, getRelay, DEFAULT_RELAY, startAuth, handleCallback, saveAppCreds, appCreds, checkAppCreds, getFbConfigId, setFbConfigId, type SocialApp } from '../publish/socialOauth.ts';
 import { aiStatus, saveAi, sttCreds, llmChain, llmSlot, SLOT_LIST } from '../ai/settings.ts';
 import { which } from '../util/proc.ts';
 import { reviewClip, editClipMeta, setThumbnailFrame, exportPackage } from '../review/review.ts';
@@ -320,6 +320,7 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
         const waiting = wrows.map((w) => { try { const ch = w.channel_id ? listChannels(store, true).find((c) => c.id === w.channel_id) ?? mainChannel(store) : mainChannel(store); const pz = getPause(store, ch.id, w.platform); const sc = scheduleFor(cfg, ch, w.platform); const from = new Date(Math.max(Date.now(), pz?.until ?? 0)); const sl = planFromStore(store, { n: 1, tz: sc.timezone ?? cfg.timezone, cfg: sc, from, platform: w.platform, channelId: ch.id }).slots[0]; return { channel: ch.name, platform: w.platform, count: w.n, paused: !!pz, nextSlot: sl ? new Date(sl.at).toISOString() : null, nextSlotText: sl ? fmtIST(new Date(sl.at).getTime(), tz) : null }; } catch { return { channel: String(w.channel_id), platform: w.platform, count: w.n, paused: false, nextSlot: null, nextSlotText: null }; } });
         return json(res, 200, { tz, waiting, next: rows.slice(0, 5).map((r) => ({ ...r, whenText: fmtIST(new Date(r.scheduled_at).getTime(), tz) })), days, total: rows.length });
       }
+      if (p === '/api/db/audit' && req.method === 'GET') return json(res, 200, auditDb(store)); // read-only
       if (p === '/api/pauses' && req.method === 'GET') { const now = Date.now(); return json(res, 200, { now, pauses: listPauses(store, now).map((x) => ({ ...x, untilText: fmtIST(x.until, cfg.timezone), message: `Upload quota reached. ${x.channelName} paused until ${fmtIST(x.until, cfg.timezone)} IST. Pending clips have been rescheduled.` })) }); }
       if (p === '/api/pauses/clear' && req.method === 'POST') { const b = JSON.parse((await readBody(req, 1024)).toString('utf8') || '{}') as { channelId?: number; platform?: string }; if (!Number.isInteger(b.channelId) || typeof b.platform !== 'string') return json(res, 400, { error: 'channelId + platform chahiye' }); clearPause(store, b.channelId!, b.platform); return json(res, 200, { ok: true }); }
       if (p === '/api/status') return json(res, 200, { running, version: VERSION, gates: cfg.gates, captionPreset: cfg.edit.captionPreset,
@@ -518,7 +519,7 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
         if (cm[2] === 'post') { try { await postComment(store, cfg, id); } catch (e) { const msg = (e as Error).message; if (/^(COMMENTS_DISABLED|AUTH_|QUOTA_EXCEEDED)/.test(msg) || /not approved|No draft/.test(msg)) return json(res, 409, { error: msg.slice(0, 300) }); throw e; } return json(res, 200, { ok: true }); }
         setCommentStatus(store, id, cm[2] as 'approve' | 'reject' | 'edit', b.text); return json(res, 200, { ok: true });
       }
-      if (p === '/api/settings' && m === 'GET') return json(res, 200, { savedBase: getSavedBase(), relay: getRelay(), relayDefault: DEFAULT_RELAY, ai: aiStatus(cfg), apps: { facebook: !!appCreds(cfg, 'facebook'), tiktok: !!appCreds(cfg, 'tiktok') }, fbConfigId: getFbConfigId(store), platforms: platformStatus(store, cfg), oauthBadge: checkRedirect('facebook', publicBase(req)).badge + ' / TikTok: ' + checkRedirect('tiktok', publicBase(req)).badge, callbackBase: publicBase(req), ytBase: localBase(req) });
+      if (p === '/api/settings' && m === 'GET') return json(res, 200, { redirects: { facebook: redirectUri(publicBase(req), 'facebook'), tiktok: redirectUri(publicBase(req), 'tiktok'), youtube: `${publicBase(req)}/api/oauth/youtube/callback` }, /* the EXACT redirect_uri each login sends (relay page when a relay is on) - the one to register at the provider */ savedBase: getSavedBase(), relay: getRelay(), relayDefault: DEFAULT_RELAY, ai: aiStatus(cfg), apps: { facebook: !!appCreds(cfg, 'facebook'), tiktok: !!appCreds(cfg, 'tiktok') }, fbConfigId: getFbConfigId(store), platforms: platformStatus(store, cfg), oauthBadge: checkRedirect('facebook', publicBase(req)).badge + ' / TikTok: ' + checkRedirect('tiktok', publicBase(req)).badge, callbackBase: publicBase(req), ytBase: localBase(req) });
       if (p === '/api/settings/ai' && m === 'POST') { const b = JSON.parse((await readBody(req, 4096)).toString('utf8') || '{}') as { kind?: string; apiKey?: string; baseUrl?: string; model?: string; slot?: number }; if (b.kind !== 'stt' && b.kind !== 'llm') return json(res, 400, { error: 'invalid: kind must be stt or llm' }); saveAi(cfg, b.kind, b); const test = await testConnection(store, cfg, b.kind === 'stt' ? 'stt' : `llm:${b.slot ?? 1}`); return json(res, 200, { ok: true, ai: aiStatus(cfg), test }); }
       if (p === '/api/settings/oauth-app' && m === 'POST') { const b = JSON.parse((await readBody(req, 4096)).toString('utf8') || '{}') as { app?: string; clientId?: string; clientSecret?: string; configId?: string }; saveAppCreds(cfg, String(b.app), String(b.clientId ?? ''), String(b.clientSecret ?? '')); if (b.app === 'facebook' && b.configId !== undefined) setFbConfigId(store, String(b.configId)); const test = b.app === 'google' ? await testConnection(store, cfg, 'google-client') : null; const creds = b.app === 'facebook' ? await checkAppCreds(cfg, 'facebook') : null; return json(res, 200, { ok: true, test, creds }); }
       if (p === '/api/oauth/facebook/check' && m === 'GET') return json(res, 200, await checkAppCreds(cfg, 'facebook'));

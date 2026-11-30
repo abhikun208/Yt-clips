@@ -70,3 +70,5 @@ DONE: three scheduling defects fixed (see PROGRESS (54)); tests test/scheduled_d
 ## CURRENT_TASK (2026-11-29, round 4)
 P1-P5 of the owner's "CONTINUE EXISTING YT-CLIPS" prompt done in code (see PROGRESS (72)). Not pushed (owner said no push). Next: full-suite result below, then Channels/Logins UI split + dark redesign (not started).
 - Full suite (round 4, after all changes): 678 pass / 0 fail / 0 cancelled.
+- (2026-11-30) R5 work: see PROGRESS (73). Full-suite result recorded below after the run.
+- Full suite R5: 687 pass / 0 fail / 0 cancelled.

@@ -173,3 +173,4 @@
 - [ ] (2026-11-29) Live-chat/Heatmap sidecars call yt-dlp again after the guard (one extra metadata call per download); cache the guard result if quota/latency matters on low-end phones.
 - [ ] (2026-11-29) OWNER: real YouTube/Meta OAuth connect on the phone after this build (replay fix + identity check are CODE-VERIFIED only). If Facebook still fails, send Settings -> last login result (`oauth:last:facebook`).
 - [ ] (2026-11-29) OWNER: behind a reverse proxy/tunnel you started yourself, set `TRUST_PROXY=1` (otherwise forwarded host is ignored) or set `PUBLIC_URL=https://...`.
+- [ ] (2026-11-30) OWNER: Accounts -> Logins -> Facebook "Connect (upload ke saath)", assign the Page to each channel, then watch Queue for facebook_reels/instagram_reels jobs. Instagram needs PUBLIC_URL (https) or a running tunnel.

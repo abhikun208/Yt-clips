@@ -85,7 +85,20 @@ export async function fetchSignals(url: string, base: string): Promise<{ chat: b
  *  'live' = is_live / was_live / post_live / is_upcoming -> never downloaded (live streams are only CAPTURED by the live monitor).
  *  'unknown' = metadata failed / unreadable -> NOT downloaded either (retry later); an unsafe download fallback would pull a whole live VOD.
  */
-export async function liveGuardDetail(url: string): Promise<{ state: 'vod' | 'live' | 'unknown'; err: string }> {
+type LiveVerdict = { state: 'vod' | 'live' | 'unknown'; err: string };
+/** Short-TTL verdict cache so one poll/capture cycle does not ask yt-dlp about the same video 3 times (phone: each call is a 5-20 s network + CPU spike). It can only ever make the guard STRICTER or reuse a fresh answer:
+ *  'live' is remembered 120 s (still blocks), 'vod' (= a verified not_live) only 20 s, 'unknown' NEVER (fail-closed: always re-checked). Concurrent identical checks share one yt-dlp run. Off under `node --test` unless YT_CLIPS_LIVE_CACHE_SEC is set (tests re-use one URL with different fakes). */
+const liveCache = new Map<string, { v: LiveVerdict; at: number }>(); const liveInflight = new Map<string, Promise<LiveVerdict>>();
+export const clearLiveCache = (): void => { liveCache.clear(); liveInflight.clear(); };
+const vodTtlMs = (): number => { const e = process.env.YT_CLIPS_LIVE_CACHE_SEC; if (e !== undefined) { const n = Number(e); return Number.isFinite(n) && n >= 0 ? Math.min(n, 120) * 1000 : 20_000; } return process.env.NODE_TEST_CONTEXT ? 0 : 20_000; };
+export async function liveGuardDetail(url: string): Promise<LiveVerdict> {
+  const ttl = vodTtlMs(); if (!ttl) return liveGuardFresh(url);
+  const hit = liveCache.get(url); if (hit && Date.now() - hit.at < (hit.v.state === 'live' ? Math.max(ttl, 120_000) : ttl)) return hit.v;
+  const pend = liveInflight.get(url); if (pend) return pend;
+  const p = liveGuardFresh(url).then((v) => { if (v.state !== 'unknown') liveCache.set(url, { v, at: Date.now() }); else liveCache.delete(url); return v; }).finally(() => { liveInflight.delete(url); });
+  liveInflight.set(url, p); return p;
+}
+async function liveGuardFresh(url: string): Promise<LiveVerdict> {
   const isYt = /youtu\.?be/i.test(url); const ladder = isYt && !/extractor-args/.test(process.env.YT_DLP_EXTRA_ARGS ?? '') ? YT_CLIENT_LADDER : [[]]; let err = '';
   for (const lad of ladder) { // same player-client ladder as the downloader: a 403 / bot-check on one client must not make the video look "unknown"
     try {

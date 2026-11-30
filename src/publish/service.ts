@@ -35,6 +35,10 @@ import { getChannel, listChannels, scheduleFor, ytSecretName, mainChannel, type 
 export const secretsFor = (cfg: Config) => SecretStore.forData(cfg.dataDir);
 
 /** Real facts about a rendered clip: dimensions/duration are PROBED from the edited file, metadata from the stored SEO step. Never invents values. */
+/** A platform may auto-queue for a channel when the global list has it OR the channel itself lists it (the owner ticked it on that channel). Publish gates / login state still decide whether it really goes out. */
+export function platformAllowed(cfg: Config, ch: { config: { platforms?: string[] } } | undefined, platform: string): boolean {
+  return cfg.automation.platforms.includes(platform) || !!ch?.config.platforms?.includes(platform);
+}
 export async function factsForClip(store: Store, clipId: number): Promise<ClipFacts> {
   const c = store.get<{ metadata_json: string | null; qc_pass: number | null; thumbnail_path: string | null; candidate_id: number; edited_path: string | null }>('SELECT metadata_json, qc_pass, thumbnail_path, candidate_id, edited_path FROM clips WHERE id=?', clipId);
   const tx = store.get<{ transcript: string | null }>('SELECT transcript FROM candidates WHERE id=?', c?.candidate_id ?? -1)?.transcript ?? '';
@@ -186,9 +190,10 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
   if (cfg.automation.blockGenericMetadata !== false) await healGenericMetadata(store, cfg); // runs even when auto-queue is off: a title must come from the video itself, not from a button
   const queueOn = !!cfg.automation.autoQueue; // OFF: nothing new is queued, but jobs the OWNER already approved/scheduled (SCHEDULED_OR_APPROVED) must still go out at their time
   for (const ch of queueOn ? listChannels(store) : []) for (const platform of (ch.config.platforms?.length ? ch.config.platforms : cfg.automation.platforms)) {
-    if (!cfg.automation.platforms.includes(platform)) continue; // the global list is the owner's master switch
+    if (!platformAllowed(cfg, ch, platform)) continue; // global list = default for channels with no own list; a platform the owner explicitly ticked ON the channel is allowed too (it used to be silently ignored when the global list was only youtube_shorts: IG/FB never queued)
     let liveLeft = liveBudget(store, cfg); // live-captured clips: at most N uploads per hour
     const allRows = store.all<{ id: number; sid: number; la: string | null; lv: number }>(`SELECT c.id, COALESCE(v.source_id, 0) AS sid, c.last_attempt_at AS la, CASE WHEN ${LIVE_VIDEO_SQL} THEN 1 ELSE 0 END AS lv FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id LEFT JOIN sources s ON s.id=v.source_id WHERE COALESCE(s.channel_id, ?)=? AND c.qc_pass=1 AND c.metadata_json IS NOT NULL AND ${cfg.automation.blockGenericMetadata === false ? '1=1' : `NOT (${isGenericSql('c')})`} AND c.edited_path IS NOT NULL AND c.review<>'rejected' AND (?=0 OR c.review='approved') AND k.score*100 >= ? AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND u.platform=?) ORDER BY c.id`, mainChannel(store).id, ch.id, cfg.automation.requireReview ? 1 : 0, ch.config.minViral ?? 0, platform);
+    const fairAt = new Map(store.all<{ k: string; v: string }>(`SELECT k, v FROM kv WHERE k LIKE ?`, `fair:${platform}:%`).map((x) => [Number(x.k.split(':')[2]), x.v])); for (const x of allRows) x.la = fairAt.get(x.id) ?? (platform === 'youtube_shorts' ? x.la : null); // cool-down is per clip+PLATFORM (the clip-wide stamp only keeps guarding YouTube, its old meaning)
     const rows = allRows.filter((x) => sourceAllows(store, x.sid || null, ch.id, platform).ok).filter((x) => !x.lv || liveLeft-- > 0); // per-source permission first
     const prio = !livePriorityOff(store); const liveRows = prio ? rows.filter((x) => x.lv) : []; // Live Priority Mode: live-captured clips skip the fair-share queue and go first
     const fresh = liveRows.length ? [...liveRows.map((x) => ({ id: x.id })), ...fairPick(store, ch.id, platform, rows.filter((x) => !x.lv).map((x) => ({ clipId: x.id, sourceId: x.sid, lastAttemptAt: x.la })), { limit: Math.max(0, cfg.automation.maxAdvancePerCycle - liveRows.length), retryHours: cfg.automation.fairRetryHours, maxQueuedPerSource: cfg.automation.fairMaxQueued }).map((id) => ({ id }))] : cfg.automation.fairShare === false ? rows.slice(0, cfg.automation.maxAdvancePerCycle) : fairPick(store, ch.id, platform, rows.map((x) => ({ clipId: x.id, sourceId: x.sid, lastAttemptAt: x.la })), { limit: cfg.automation.maxAdvancePerCycle, retryHours: cfg.automation.fairRetryHours, maxQueuedPerSource: cfg.automation.fairMaxQueued }).map((id) => ({ id }));
@@ -196,7 +201,7 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
   }
   // source -> extra destinations: clips of a mapped source are ALSO queued for the mapped channel (own job, own idempotency key; the account gates still apply per job)
   const lastQueued = (sid: number): number => store.get<{ t: number | null }>(`SELECT MAX(u.id) t FROM uploads u JOIN clips c ON c.id=u.clip_id JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id WHERE v.source_id=?`, sid)?.t ?? 0; // source turn-taking: the source that uploaded longest ago goes first, one clip per source per round
-  for (const m of listSourceMappings(store).filter((x) => queueOn && x.enabled && cfg.automation.platforms.includes(x.platform)).sort((x, y) => lastQueued(x.sourceId) - lastQueued(y.sourceId))) {
+  const chById = new Map(listChannels(store).map((c) => [c.id, c])); for (const m of listSourceMappings(store).filter((x) => queueOn && x.enabled && platformAllowed(cfg, chById.get(x.channelId), x.platform)).sort((x, y) => lastQueued(x.sourceId) - lastQueued(y.sourceId))) {
     const rows = store.all<{ id: number }>(`SELECT c.id FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id WHERE v.source_id=? AND c.qc_pass=1 AND c.metadata_json IS NOT NULL AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND COALESCE(u.channel_id,0)=? AND u.platform=?) ORDER BY c.id LIMIT 1`, m.sourceId, m.channelId, m.platform);
     for (const c of rows) {
       if (!sourceAllows(store, m.sourceId, m.channelId, m.platform).ok) continue; // e.g. own_only source: mappings are ignored

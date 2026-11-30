@@ -37,3 +37,16 @@ test('live guard: not_live (a normal video) passes and downloads', async () => {
   const f = fake(`case "$*" in *live_status*) echo not_live; exit 0;; esac\nmkdir -p "${out}"; echo x > "${out}/v.mp4"; echo "${out}/v.mp4"`);
   try { assert.equal(await liveGuard('https://www.youtube.com/watch?v=abcdefghijk'), 'vod'); const p = await downloadVideo('https://www.youtube.com/watch?v=abcdefghijk', out, 720); assert.match(p, /v\.mp4$/); assert.equal(downloads(f.log), 1); } finally { f.restore(); }
 });
+
+test('live metadata cache: repeat checks inside the TTL cost ONE yt-dlp call, "unknown" is never cached (fail-closed), a live verdict keeps blocking, TTL 0 re-checks', async () => {
+  const { clearLiveCache } = await import('../src/sources/youtube.ts'); const old = process.env.YT_CLIPS_LIVE_CACHE_SEC; const calls = (log: string) => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').filter((l) => /live_status/.test(l)).length : 0);
+  const u = 'https://www.youtube.com/watch?v=cacheCache01';
+  try {
+    process.env.YT_CLIPS_LIVE_CACHE_SEC = '20'; clearLiveCache();
+    let f = fake('echo not_live'); try { const r = await Promise.all([liveGuard(u), liveGuard(u), liveGuard(u)]); assert.deepEqual(r, ['vod', 'vod', 'vod']); assert.equal(calls(f.log), 1, 'three concurrent checks share one run'); await liveGuard(u); assert.equal(calls(f.log), 1, 'cached inside TTL'); } finally { f.restore(); }
+    clearLiveCache(); f = fake('echo ERROR >&2; exit 1'); try { assert.equal(await liveGuard(u), 'unknown'); const n = calls(f.log); assert.equal(await liveGuard(u), 'unknown'); assert.ok(calls(f.log) > n, 'unknown is re-checked every time, never cached'); } finally { f.restore(); }
+    clearLiveCache(); f = fake('echo is_live'); try { assert.equal(await liveGuard(u), 'live'); } finally { f.restore(); }
+    f = fake('echo not_live'); try { assert.equal(await liveGuard(u), 'live', 'a cached live verdict is never relaxed by a quick not_live'); } finally { f.restore(); }
+    process.env.YT_CLIPS_LIVE_CACHE_SEC = '0'; clearLiveCache(); f = fake('echo not_live'); try { await liveGuard(u); await liveGuard(u); assert.equal(calls(f.log), 2, 'TTL 0 = always fresh'); } finally { f.restore(); }
+  } finally { if (old === undefined) delete process.env.YT_CLIPS_LIVE_CACHE_SEC; else process.env.YT_CLIPS_LIVE_CACHE_SEC = old; clearLiveCache(); }
+});

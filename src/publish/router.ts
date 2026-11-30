@@ -42,7 +42,7 @@ export function fairPick(store: Store, channelId: number, platform: string, rows
   const r = pickRound(usable, served, { retryHours: o.retryHours, now: o.now, limit: o.limit, last });
   if (!r.picks.length) { info('fair-share: nothing picked - all eligible clips were attempted recently', { channel: channelId, platform, retryHours: o.retryHours ?? 6 }); return []; }
   store.exec(`INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, updated_at=datetime('now')`, key(channelId, platform), JSON.stringify({ s: r.served, last: r.picks[r.picks.length - 1]!.sourceId }));
-  const picks = r.picks; for (const p of picks) store.exec(`UPDATE clips SET last_attempt_at=datetime('now') WHERE id=?`, p.clipId);
+  const picks = r.picks; for (const p of picks) { store.exec(`UPDATE clips SET last_attempt_at=datetime('now') WHERE id=?`, p.clipId); store.exec(`INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, updated_at=datetime('now')`, `fair:${platform}:${p.clipId}`, new Date().toISOString()); } // per-PLATFORM stamp: a YouTube pick must not hold the same clip back from Instagram/Facebook for the cool-down
   info('fair-share round', { channel: channelId, platform, picked: picks.map((p) => `${p.sourceId}:${p.clipId}`), newRound: r.newRound });
   return picks.map((p) => p.clipId);
 }

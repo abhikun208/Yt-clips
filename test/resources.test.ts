@@ -22,3 +22,21 @@ test('lite mode: Android/<=3GB/forced on, forced off, normal PC stays normal', a
   const { liteMode } = await import('../src/config.ts');
   assert.equal(liteMode({}, 8000, false), false); assert.equal(liteMode({}, 2500, false), true); assert.equal(liteMode({}, 8000, true), true); assert.equal(liteMode({ YT_CLIPS_LITE: '1' }, 8000, false), true); assert.equal(liteMode({ YT_CLIPS_LITE: '0' }, 2000, true), false);
 });
+
+test('limits scale with device RAM (not a flat 400 MB): 3 GB phone vs 12 GB phone', async () => {
+  const { limitsFor, assess } = await import('../src/util/resources.ts');
+  assert.deepEqual([limitsFor(3000).minFreeMemMB, limitsFor(3000).warnFreeMemMB], [150, 400]);
+  assert.deepEqual([limitsFor(12000).minFreeMemMB, limitsFor(12000).warnFreeMemMB], [350, 800]);
+  const phone = { memFreeMB: 300, memTotalMB: 12000, load1: 0.5, cpus: 8, rssMB: 100, diskFreeMB: 20000 };
+  assert.equal(assess(phone).level, 'critical', '300 MB free is critical on a 12 GB phone (4 % = 350 MB)');
+  assert.equal(assess({ ...phone, memTotalMB: 3000 }).level, 'warn', 'but only a warning on a 3 GB phone');
+});
+test('ResourceGuard hysteresis: critical -> stays held until WARN line is cleared; running state reported; no flapping', async () => {
+  const { ResourceGuard } = await import('../src/util/resources.ts');
+  const g = new ResourceGuard(); const base = { memFreeMB: 2000, memTotalMB: 4000, load1: 0.5, cpus: 8, rssMB: 100, diskFreeMB: 20000 };
+  assert.equal(g.check(base).allowHeavy, true);
+  const low = g.check({ ...base, memFreeMB: 100 }); assert.equal(low.allowHeavy, false); assert.equal(low.level, 'critical'); assert.equal(low.changed, true);
+  const hover = g.check({ ...base, memFreeMB: 200 }); assert.equal(hover.allowHeavy, false, '200 MB is above the 160 MB critical line but below the 400 MB restart line'); assert.match(hover.reasons.join(), /still recovering/);
+  const back = g.check({ ...base, memFreeMB: 450 }); assert.equal(back.allowHeavy, true); assert.equal(back.held, false);
+  const cpuOnly = g.check({ ...base, load1: 40 }); assert.equal(cpuOnly.allowHeavy, false); assert.equal(g.check(base).allowHeavy, true, 'CPU overload alone is not sticky (pipeline has its own 10-min valve)');
+});

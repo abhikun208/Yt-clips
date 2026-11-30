@@ -58,3 +58,12 @@ test('forwarded host/proto headers are ignored unless TRUST_PROXY=1 (a client ca
     process.env.TRUST_PROXY = '1'; assert.equal(await ru(), 'https://evil.example.com/api/oauth/facebook/callback', 'honoured only when the owner declared a trusted proxy');
   } finally { await app.stop(); process.env = old; }
 });
+
+test('Settings shows the canonical redirect URI per provider (the exact one the login sends)', async () => {
+  const old = { ...process.env }; delete process.env.OAUTH_PUBLIC_BASE_URL; delete process.env.PUBLIC_URL; delete process.env.TRUST_PROXY;
+  const T = 'test-token-0123456789'; const app = createApp({ host: '127.0.0.1', port: 0, token: T, dataDir: tmpDir(), autoRun: false }); const port = await app.start();
+  try {
+    const j = await (await fetch(`http://127.0.0.1:${port}/api/settings`, { headers: { authorization: `Bearer ${T}` } })).json() as { redirects: Record<string, string> };
+    assert.equal(j.redirects.facebook, `http://127.0.0.1:${port}/api/oauth/facebook/callback`); assert.equal(j.redirects.youtube, `http://127.0.0.1:${port}/api/oauth/youtube/callback`);
+  } finally { await app.stop(); process.env = old; }
+});

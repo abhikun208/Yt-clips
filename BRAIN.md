@@ -19,3 +19,6 @@ No destructive DB ops: migrations are CREATE IF NOT EXISTS only. Outputs never o
 - `PUBLIC_URL`/`OAUTH_PUBLIC_BASE_URL` are validated by `envBase()` (https origin; http only localhost; no creds/path). X-Forwarded-Host/Proto are honoured ONLY with `TRUST_PROXY=1`.
 - `Store.exec/get/all` convert JS Date to ISO-8601 UTC text and throw on an invalid Date (a Date used to bind as NULL).
 - `/api/next-uploads` also returns `waiting[]` = ready clips held by cap/pause with the projected next slot per account+platform.
+
+## Why IG/FB did not upload (2026-11-30)
+`automation.platforms` is the GLOBAL default list; a channel's own `config.platforms` must count too (`platformAllowed`). Fair-share cool-down (`fairRetryHours`) is per clip+platform. Meta posting needs the publish login (`?publish=1`, perms pages_manage_posts + instagram_content_publish) and the Page assigned to the channel; Instagram also needs a public https URL (PUBLIC_URL or tunnel). Real Meta publishing is UNVERIFIED.
