@@ -72,3 +72,5 @@ P1-P5 of the owner's "CONTINUE EXISTING YT-CLIPS" prompt done in code (see PROGR
 - Full suite (round 4, after all changes): 678 pass / 0 fail / 0 cancelled.
 - (2026-11-30) R5 work: see PROGRESS (73). Full-suite result recorded below after the run.
 - Full suite R5: 687 pass / 0 fail / 0 cancelled.
+- (2026-12-01) PROGRESS (74): missed-slot `scheduled_at` now persisted (was re-planned every tick = time grew forever on FB/IG/etc.). Test test/missed_slot_persist.test.ts. Full-suite result below after the run.
+- Full suite (2026-12-01 missed-slot fix): 688 pass / 0 fail / 0 cancelled of 689 (1 skipped, see log).

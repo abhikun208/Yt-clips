@@ -174,3 +174,5 @@
 - [ ] (2026-11-29) OWNER: real YouTube/Meta OAuth connect on the phone after this build (replay fix + identity check are CODE-VERIFIED only). If Facebook still fails, send Settings -> last login result (`oauth:last:facebook`).
 - [ ] (2026-11-29) OWNER: behind a reverse proxy/tunnel you started yourself, set `TRUST_PROXY=1` (otherwise forwarded host is ignored) or set `PUBLIC_URL=https://...`.
 - [ ] (2026-11-30) OWNER: Accounts -> Logins -> Facebook "Connect (upload ke saath)", assign the Page to each channel, then watch Queue for facebook_reels/instagram_reels jobs. Instagram needs PUBLIC_URL (https) or a running tunnel.
+- [ ] (2026-12-01) OWNER: new build on phone; existing FB/IG/other jobs with old pushed-out times self-heal on the next tick (slot saved once, then goes out when due). Pinterest/TikTok/X/etc. = manual "post it yourself" tasks (no API); Instagram still needs PUBLIC_URL/tunnel; Meta needs "Connect (upload ke saath)" + Page mapping.
+- [ ] (2026-12-01) NEXT (not done): Publishing Audit per-blocker "historical vs current / retry safe" fields; IG HTTPS tunnel helper; Kick live platform; Pinterest API adapter (needs owner's app approval).

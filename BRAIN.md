@@ -22,3 +22,6 @@ No destructive DB ops: migrations are CREATE IF NOT EXISTS only. Outputs never o
 
 ## Why IG/FB did not upload (2026-11-30)
 `automation.platforms` is the GLOBAL default list; a channel's own `config.platforms` must count too (`platformAllowed`). Fair-share cool-down (`fairRetryHours`) is per clip+platform. Meta posting needs the publish login (`?publish=1`, perms pages_manage_posts + instagram_content_publish) and the Page assigned to the channel; Instagram also needs a public https URL (PUBLIC_URL or tunnel). Real Meta publishing is UNVERIFIED.
+
+## Missed-slot re-plan must be persisted (2026-12-01)
+Non-native-scheduling adapters throw WAIT_SCHEDULE until the slot, so state stays SCHEDULED_OR_APPROVED. The tick's missed-slot branch must write the new `scheduled_at`; otherwise the stale past time makes every tick re-plan and the slot slides forever without any upload.
