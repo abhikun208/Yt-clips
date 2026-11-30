@@ -171,3 +171,5 @@
 - [ ] (2026-11-29) OWNER/PHONE: run `yt-dlp --print %(live_status)s <live url>` on a real live, an upcoming and an ended stream once and confirm is_live / is_upcoming / was_live (sandbox cannot reach YouTube). Code treats only exactly `not_live` as downloadable.
 - [ ] (2026-11-29) Accounts tab is still long and mixes channel cards with platform logins; a split into sub-tabs (Channels | Logins) is the next UI batch.
 - [ ] (2026-11-29) Live-chat/Heatmap sidecars call yt-dlp again after the guard (one extra metadata call per download); cache the guard result if quota/latency matters on low-end phones.
+- [ ] (2026-11-29) OWNER: real YouTube/Meta OAuth connect on the phone after this build (replay fix + identity check are CODE-VERIFIED only). If Facebook still fails, send Settings -> last login result (`oauth:last:facebook`).
+- [ ] (2026-11-29) OWNER: behind a reverse proxy/tunnel you started yourself, set `TRUST_PROXY=1` (otherwise forwarded host is ignored) or set `PUBLIC_URL=https://...`.

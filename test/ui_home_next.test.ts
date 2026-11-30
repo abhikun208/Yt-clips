@@ -35,3 +35,23 @@ test('UI: Home shows the Publishing-next card without page errors or horizontal 
     assert.deepEqual(errors, []);
   } finally { await browser.close(); await app.stop?.(); }
 });
+
+import { Store } from '../src/db.ts';
+import { loadConfig } from '../src/config.ts';
+import { createChannel, scheduleFor } from '../src/channels.ts';
+import { planFromStore } from '../src/schedule/analytics.ts';
+import { setUploadLimitPause } from '../src/publish/pause.ts';
+test('API: ready-but-held clips show "Queued for <slot>" per account (projected after the pause), other account unaffected, no NULL slots', async () => {
+  const dataDir = tmpDir(); const cfg = loadConfig(process.cwd(), { dataDir }); const app = createApp({ host: '127.0.0.1', port: 0, token: T, dataDir, autoRun: false }); const base = `http://127.0.0.1:${await app.start()}`;
+  try {
+    const s = new Store(cfg.dbPath); const a = createChannel(s, { name: 'Alpha', config: { platforms: ['youtube_shorts'] } }); const b = createChannel(s, { name: 'Beta', config: { platforms: ['youtube_shorts'] } });
+    s.exec(`INSERT INTO videos(id, path, fingerprint) VALUES (1,'/x','f')`); s.exec(`INSERT INTO candidates(id, video_id, start_sec, end_sec, score, fingerprint) VALUES (1,1,0,6,.5,'c')`);
+    let n = 0; for (const ch of [a, a, b]) { n++; s.exec(`INSERT INTO clips(id, candidate_id, output_id, qc_pass) VALUES (?,1,?,1)`, n, `o${n}`); s.exec(`INSERT INTO uploads(clip_id, platform, state, channel_id, idempotency_key, visibility) VALUES (?,?,?,?,?,'private')`, n, 'youtube_shorts', 'QC_PASSED', ch.id, `k${n}`); }
+    const p = setUploadLimitPause(s, cfg, a, 'youtube_shorts', 'uploadLimitExceeded');
+    const j = await (await fetch(base + '/api/next-uploads', { headers: h })).json() as { waiting: { channel: string; count: number; paused: boolean; nextSlot: string | null }[] };
+    const wa = j.waiting.find((w) => w.channel === 'Alpha')!, wb = j.waiting.find((w) => w.channel === 'Beta')!;
+    assert.equal(wa.count, 2); assert.equal(wa.paused, true); assert.ok(wa.nextSlot && new Date(wa.nextSlot).getTime() >= p.until, 'Alpha slot is after its resume time');
+    assert.equal(wb.count, 1); assert.equal(wb.paused, false); const exp = planFromStore(s, { n: 1, tz: cfg.timezone, cfg: scheduleFor(cfg, b, 'youtube_shorts'), from: new Date(), platform: 'youtube_shorts', channelId: b.id }).slots[0]!;
+    assert.ok(Math.abs(new Date(wb.nextSlot!).getTime() - new Date(exp.at).getTime()) <= 90 * 60_000, 'Beta gets the same slot window it would get with no pause anywhere (jitter only)');
+  } finally { await app.stop(); }
+});

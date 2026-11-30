@@ -25,9 +25,17 @@ export const providerHost = (h: string): boolean => /^(api|www|admin|docs|dash)\
 export const cleanBase = (v: string): string | null => { try { const u = new URL(v.trim()); return u.protocol === 'https:' && u.hostname.includes('.') && !providerHost(u.hostname) ? u.origin : null; } catch { return null; } };
 export function setSavedBase(v: string | null): void { savedBase = v ? cleanBase(v) : null; }
 export const getSavedBase = (): string | null => savedBase;
+/** PUBLIC_URL / OAUTH_PUBLIC_BASE_URL after validation: http(s) origin only, no credentials/path/query; plain http is accepted only for localhost (developer mode). Invalid values are ignored (logged once), never used. */
+let warnedBase = '';
+export function envBase(): string | null {
+  const raw = (process.env.OAUTH_PUBLIC_BASE_URL || process.env.PUBLIC_URL || '').trim(); if (!raw) return null;
+  try { const u = new URL(raw); const okProto = u.protocol === 'https:' || (u.protocol === 'http:' && isLocal(u.hostname)); if (okProto && !u.username && !u.password && !u.search && !u.hash && /^\/*$/.test(u.pathname)) return u.origin; } catch { /* fall through */ }
+  if (warnedBase !== raw) { warnedBase = raw; warn('PUBLIC_URL ignored: must be an https origin like https://clips.example.com (http only for localhost)', { value: raw.slice(0, 60).replace(/[\w.-]+@/, '***@') }); }
+  return null;
+}
 export function resolveBase(req: { proto?: string; host?: string; fwdHost?: string }): string {
   // zero-config: tunnel/proxy headers first (X-Forwarded-Proto/Host), the Host header next; .env is only an optional override
-  const env = process.env.OAUTH_PUBLIC_BASE_URL || process.env.PUBLIC_URL; if (env) return env.replace(/\/+$/, '');
+  const env = envBase(); if (env) return env;
   if (savedBase) return savedBase;
   const tun = getTunnelUrl(); if (tun) return tun; // cloudflared quick tunnel started by the server
   const host = (req.fwdHost || req.host || '127.0.0.1').split(',')[0]!.trim(); const proto = (req.proto || '').split(',')[0]!.trim() === 'https' ? 'https' : 'http';
@@ -69,6 +77,7 @@ export function handleOAuthCallback(platform: OAuthPlatform) {
   return async (store: Store, cfg: Config, q: { code?: string | null; state?: string | null; error?: string | null; error_description?: string | null }, req: { proto?: string; host?: string; fwdHost?: string }): Promise<{ ok: boolean; status: number; message: string }> => {
     const app = toApp(platform);
     try {
+      if (q.state) { const d = store.get<{ v: string }>('SELECT v FROM kv WHERE k=?', `oauth-done:${q.state}`)?.v; if (d) { try { return JSON.parse(d) as { ok: boolean; status: number; message: string }; } catch { /* ignore, fall through */ } } } // phone browsers fire the callback twice / the page is reloaded: the repeat shows the same success and never overwrites it with a "login state" error
       const base = resolveBase(req); const chk = checkRedirect(platform, base);
       if (q.error) { const m = friendlyOAuthError(`${q.error} ${q.error_description ?? ''}`); remember(store, app, { ok: false, message: m, raw: `${q.error} ${q.error_description ?? ''}`.slice(0, 200) }); return { ok: false, status: 400, message: m }; }
       const st = q.state ? store.get<{ v: string }>('SELECT v FROM kv WHERE k=?', `oauth_state_${q.state}`)?.v : undefined; let used = ''; try { used = st ? (JSON.parse(st) as { ru?: string }).ru ?? '' : ''; } catch { /* old state */ }
@@ -78,7 +87,7 @@ export function handleOAuthCallback(platform: OAuthPlatform) {
       try { r = await handleCallback(store, cfg, app, { code: q.code, state: q.state, error: q.error }, base); }
       catch (e) { if (kept && /^network:/i.test((e as Error).message)) store.exec('INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO NOTHING', keep, kept); throw e; } // a network drop must not burn the one-time login: refreshing the page can retry
       
-      info('oauth connected', { app, accounts: r.connected.length }); remember(store, app, { ok: true, message: `Connected: ${r.connected.join(', ')}${r.note ? ' — ' + r.note : ''}` }); return { ok: true, status: 200, message: `Connected: ${r.connected.join(', ')}${r.note ? ' (' + r.note + ')' : ''}` };
+      info('oauth connected', { app, accounts: r.connected.length }); remember(store, app, { ok: true, message: `Connected: ${r.connected.join(', ')}${r.note ? ' — ' + r.note : ''}` }); const okRes = { ok: true, status: 200, message: `Connected: ${r.connected.join(', ')}${r.note ? ' (' + r.note + ')' : ''}` }; if (q.state) { try { store.exec(`DELETE FROM kv WHERE k LIKE 'oauth-done:%' AND updated_at < datetime('now','-15 minutes')`); store.exec(`INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, updated_at=datetime('now')`, `oauth-done:${q.state}`, JSON.stringify(okRes)); } catch { /* best effort */ } } return okRes;
     } catch (e) { const m = friendlyOAuthError((e as Error).message); warn('oauth callback failed', { app, why: (e as Error).message.slice(0, 160) }); remember(store, app, { ok: false, message: m, raw: (e as Error).message.slice(0, 300) }); return { ok: false, status: 400, message: m }; }
   };
 }

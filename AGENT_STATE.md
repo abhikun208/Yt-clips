@@ -66,3 +66,7 @@ DONE: three scheduling defects fixed (see PROGRESS (54)); tests test/scheduled_d
 - Owner switches live ONLY in `.env`: PUBLISH_MODE=PUBLIC|PRIVATE (opens gates + autoQueue) and AUTO_APPROVE=true. Never writable via API.
 - Last full suite: 639 tests, 638 pass, 0 fail, 1 skipped; locked checksums clean.
 - Real FB/IG/YouTube posting: UNVERIFIED (fake servers only).
+
+## CURRENT_TASK (2026-11-29, round 4)
+P1-P5 of the owner's "CONTINUE EXISTING YT-CLIPS" prompt done in code (see PROGRESS (72)). Not pushed (owner said no push). Next: full-suite result below, then Channels/Logins UI split + dark redesign (not started).
+- Full suite (round 4, after all changes): 678 pass / 0 fail / 0 cancelled.

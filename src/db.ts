@@ -148,10 +148,10 @@ export class Store {
       } catch (e) { this.db.exec('ROLLBACK'); throw e; }
     }
   }
-  get<T = Row>(sql: string, ...p: (string | number | null)[]): T | undefined { return this.db.prepare(sql).get(...p) as T | undefined; }
-  all<T = Row>(sql: string, ...p: (string | number | null)[]): T[] { return this.db.prepare(sql).all(...p) as T[]; }
+  get<T = Row>(sql: string, ...p: (string | number | null)[]): T | undefined { return this.db.prepare(sql).get(...bindArgs(p)) as T | undefined; }
+  all<T = Row>(sql: string, ...p: (string | number | null)[]): T[] { return this.db.prepare(sql).all(...bindArgs(p)) as T[]; }
   exec(sql: string, ...p: (string | number | null)[]): { changes: number; lastId: number } {
-    const r = this.db.prepare(sql).run(...p);
+    const r = this.db.prepare(sql).run(...bindArgs(p));
     return { changes: Number(r.changes), lastId: Number(r.lastInsertRowid) };
   }
   tx<T>(fn: () => T): T {
@@ -165,6 +165,11 @@ export class Store {
 }
 
 // ---- Persistent job queue (lease + backoff). No Redis needed. ----
+/** A JS Date bound straight into SQLite silently becomes NULL (this once wiped re-planned schedule slots). Dates are stored as ISO-8601 UTC text; an invalid Date is a hard error, never a silent NULL. */
+type Bind = string | number | null;
+export function bindArgs(p: unknown[]): Bind[] {
+  return p.map((v) => { if (v instanceof Date) { if (Number.isNaN(v.getTime())) throw new Error('invalid: Date is not a valid time (refusing to store NULL)'); return v.toISOString(); } return v as Bind; });
+}
 export interface Job { id: number; kind: string; key: string; attempts: number; payload_json: string | null }
 
 export function enqueue(s: Store, kind: string, key: string, payload?: unknown): boolean {

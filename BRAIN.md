@@ -11,3 +11,11 @@ No destructive DB ops: migrations are CREATE IF NOT EXISTS only. Outputs never o
 - `downloadVideo()` (src/sources/youtube.ts) first calls `liveGuardDetail()`: only `live_status == not_live` downloads. Live/upcoming/ended streams => LiveStreamError('live'); unreadable => no download (retry 30 min). Live content is ONLY captured by src/watcher/live-monitor.ts.
 - `scheduleFor(cfg, channel, platform?)` merges global < account < account.platforms[platform]. Pass the platform everywhere a slot is planned.
 - Pacing: advance() holds QC_PASSED/UPLOAD_PENDING uploads with DAILY_CAP when the account+platform already has perDayCap clips unlisted-waiting or published in the last 24 h.
+
+## Account/OAuth/scheduler audit (2026-11-29, round 4)
+- Architecture is already LOGIN vs DESTINATION: tokens live in SecretStore (`youtube-<slug>`, `meta-pages` merged per Page, `tiktok`/`tiktok-<open_id>`); stable destination ids `yt:<channelId>`, `fb:<pageId>`, `ig:<igId>`, `tt:<openId>` in the `destinations` table; `guardReplacement` (webauth.ts) never lets a different YouTube channel overwrite an existing token. Existing tests: destinations.test.ts.
+- Meta callback replays (phone reload / double redirect) used to overwrite `oauth:last:facebook` with "unknown or expired login state" after a successful connect (seen in the owner's Live log). Fix: success is cached in kv `oauth-done:<state>` (15 min) and a repeat returns the same success (oauthguard.ts).
+- YouTube callback without a channel identity is no longer shown as "Connected" (title "Saved - verify baaki", UI warning).
+- `PUBLIC_URL`/`OAUTH_PUBLIC_BASE_URL` are validated by `envBase()` (https origin; http only localhost; no creds/path). X-Forwarded-Host/Proto are honoured ONLY with `TRUST_PROXY=1`.
+- `Store.exec/get/all` convert JS Date to ISO-8601 UTC text and throw on an invalid Date (a Date used to bind as NULL).
+- `/api/next-uploads` also returns `waiting[]` = ready clips held by cap/pause with the projected next slot per account+platform.

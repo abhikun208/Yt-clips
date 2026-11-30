@@ -20,7 +20,7 @@ import { analyzeVideo, isLengthBucket, type LengthBucket } from '../analysis/ana
 import { channelBusy, lockOn } from '../sources/sequential.ts';
 import { startTunnel, getTunnelUrl, tunnelName } from '../ops/tunnel.ts';
 import { setPaused, autopilotState, clipStatus } from '../autopilot/engine.ts';
-import { setSavedBase, getSavedBase, cleanBase, lastOAuth, handleOAuthCallback, checkRedirect, resolveBase, toApp, type OAuthPlatform } from '../publish/oauthguard.ts';
+import { setSavedBase, getSavedBase, cleanBase, lastOAuth, handleOAuthCallback, checkRedirect, resolveBase, envBase, toApp, type OAuthPlatform } from '../publish/oauthguard.ts';
 import { refetchSource } from '../sources/refetch.ts';
 import { cleanSettings, sourceSettings } from '../sources/sourcecfg.ts';
 import { liveTick, liveStatus } from '../watcher/live-monitor.ts';
@@ -49,7 +49,7 @@ import { isPace } from '../edit/pace.ts';
 import { thumbCandidates } from '../review/review.ts';
 import { listDestinations, setDestinationEnabled, disconnectDestination, dedupeDestination, testDestination, listSourceMappings, setSourceMapping } from '../accounts/destinations.ts';
 import { YouTubeAdapter } from '../publish/youtube.ts';
-import { listPauses, clearPause, fmtIST } from '../publish/pause.ts';
+import { listPauses, clearPause, getPause, fmtIST } from '../publish/pause.ts';
 import { tokenFor } from '../publish/service.ts';
 import { startWebAuth, finishWebAuth, finishPaste, identityOf } from '../publish/webauth.ts';
 import { metaCanPublish, metaPerms, isPublicBase } from '../publish/meta.ts';
@@ -206,8 +206,11 @@ export function createApp(o: AppOptions = {}): App {
   const usedCookie = (req: IncomingMessage) => !String(req.headers.authorization ?? '').startsWith('Bearer ') && !req.headers['x-api-key'];
 
   /** YouTube/Google keeps its own loopback redirect (http://127.0.0.1:PORT is allowed for a Web client): never the Meta relay / tunnel / saved base. Only an explicit PUBLIC_URL overrides. */
-const localBase = (req: IncomingMessage) => (process.env.PUBLIC_URL ?? `${req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${String(req.headers['x-forwarded-host'] || req.headers.host || '127.0.0.1').split(',')[0]!.trim()}`).replace(/\/+$/, '');
-const publicBase = (req: IncomingMessage) => resolveBase({ proto: String(req.headers['x-forwarded-proto'] ?? 'http'), host: req.headers.host, fwdHost: String(req.headers['x-forwarded-host'] ?? '') });
+const localBase = (req: IncomingMessage) => (envBase() ?? `${req.headers['x-forwarded-proto'] === 'https' ? 'https' : 'http'}://${String(req.headers['x-forwarded-host'] || req.headers.host || '127.0.0.1').split(',')[0]!.trim()}`).replace(/\/+$/, '');
+/** X-Forwarded-* are honoured ONLY when the owner declared a trusted proxy (TRUST_PROXY=1); otherwise a client could steer the OAuth redirect host. */
+const trustFwd = (): boolean => process.env.TRUST_PROXY === '1';
+const publicBaseHdr = (req: IncomingMessage) => (trustFwd() ? { proto: String(req.headers['x-forwarded-proto'] ?? 'http'), host: req.headers.host, fwdHost: String(req.headers['x-forwarded-host'] ?? '') } : { host: req.headers.host });
+const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: String(req.headers['x-forwarded-proto'] ?? 'http'), host: req.headers.host, fwdHost: String(req.headers['x-forwarded-host'] ?? '') } : { host: req.headers.host });
   function clipRows() {
     return store.all<{ id: number; output_id: string; edited_path: string; thumbnail_path: string | null; metadata_json: string | null; qc_pass: number | null; state: string; candidate_id: number; review: string; review_note: string | null; variant: number; qc_json: string | null }>(
       'SELECT id, output_id, edited_path, thumbnail_path, metadata_json, qc_pass, state, candidate_id, review, review_note, variant, qc_json FROM clips ORDER BY id DESC LIMIT 200').map((c) => {
@@ -275,11 +278,11 @@ const publicBase = (req: IncomingMessage) => resolveBase({ proto: String(req.hea
       }
       const cbm = /^\/api\/oauth\/(facebook|instagram|tiktok)\/callback$/.exec(p);
       if (cbm && m === 'GET') { // browser redirect from the provider: protected by the one-time server-side `state`, not by cookie (SameSite=Strict cookies are not sent on cross-site redirects)
-        const r = await handleOAuthCallback(cbm[1] as OAuthPlatform)(store, cfg, { code: url.searchParams.get('code'), state: url.searchParams.get('state'), error: url.searchParams.get('error'), error_description: url.searchParams.get('error_description') }, { proto: String(req.headers['x-forwarded-proto'] ?? 'http'), host: req.headers.host, fwdHost: String(req.headers['x-forwarded-host'] ?? '') });
+        const r = await handleOAuthCallback(cbm[1] as OAuthPlatform)(store, cfg, { code: url.searchParams.get('code'), state: url.searchParams.get('state'), error: url.searchParams.get('error'), error_description: url.searchParams.get('error_description') }, publicBaseHdr(req));
         res.writeHead(r.status, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' }); return void res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font:16px system-ui;padding:24px;background:#10131a;color:#e8ecf4"><p>${r.ok ? '✅' : '❌ Failed:'} ${r.message.replace(/[<>&]/g, '')}</p><p><a style="color:#7fb0ff" href="/">yt-clips kholo</a></p>`);
       }
       if (p === '/api/oauth/youtube/callback' && m === 'GET') { // Google redirect: protected by the single-use server-side `state` (works for a shared link opened on another device)
-        let title = 'Failed', body = ''; try { const r = await finishWebAuth(store, cfg, { code: url.searchParams.get('code'), state: url.searchParams.get('state'), error: url.searchParams.get('error') }); title = 'Connected ✓'; body = r.identity ? `YouTube channel: <b>${r.identity.title.replace(/[<>&"]/g, '')}</b><br><small>ID: ${r.identity.channelId.replace(/[^\w-]/g, '')}</small>` : 'Login ho gaya (channel ka naam baad mein Test se aayega).'; }
+        let title = 'Failed', body = ''; try { const r = await finishWebAuth(store, cfg, { code: url.searchParams.get('code'), state: url.searchParams.get('state'), error: url.searchParams.get('error') }); title = r.identity ? 'Connected ✓' : 'Saved — verify baaki'; body = r.identity ? `YouTube channel: <b>${r.identity.title.replace(/[<>&"]/g, '')}</b><br><small>ID: ${r.identity.channelId.replace(/[^\w-]/g, '')}</small>` : '⚠ Token save ho gaya par Google se channel ki pehchaan (naam/ID) nahi mili, isliye ise abhi "Connected" nahi maana. Accounts → us channel par Test / Identity dabao.'; }
         catch (e) { body = String((e as Error).message).slice(0, 240).replace(/[<>&]/g, ''); }
         res.writeHead(200, { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' }); return void res.end(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><body style="font:17px system-ui;background:#0b0d14;color:#eef1f8;padding:28px;text-align:center"><h2>${title}</h2><p>${body}</p><p style="color:#98a2b8">Ab ye tab band kar sakte ho.</p>`);
       }
@@ -312,7 +315,10 @@ const publicBase = (req: IncomingMessage) => resolveBase({ proto: String(req.hea
         const rows = store.all<{ id: number; platform: string; state: string; scheduled_at: string; channel: string | null; title: string | null; clip_id: number }>(`SELECT u.id, u.platform, u.state, u.scheduled_at, u.clip_id, c.name channel, json_extract(cl.metadata_json,'$.title') title FROM uploads u LEFT JOIN channels c ON c.id=u.channel_id LEFT JOIN clips cl ON cl.id=u.clip_id WHERE u.state IN ('SCHEDULED_OR_APPROVED','UNLISTED_VERIFIED') AND u.scheduled_at IS NOT NULL ORDER BY u.scheduled_at LIMIT 200`);
         const tz = cfg.timezone, day = (iso: string) => new Intl.DateTimeFormat('en-CA', { timeZone: tz }).format(new Date(iso));
         const days: Record<string, number> = {}; for (const r of rows) { const d = day(r.scheduled_at); days[d] = (days[d] ?? 0) + 1; }
-        return json(res, 200, { tz, next: rows.slice(0, 5).map((r) => ({ ...r, whenText: fmtIST(new Date(r.scheduled_at).getTime(), tz) })), days, total: rows.length });
+        // clips that are ready but held back (daily cap / account pause): show WHEN they are expected to go, per account+platform (projected by the same planner; not yet reserved)
+        const wrows = store.all<{ channel_id: number | null; platform: string; n: number }>(`SELECT channel_id, platform, COUNT(*) n FROM uploads WHERE state IN ('QC_PASSED','UPLOAD_PENDING') GROUP BY channel_id, platform`);
+        const waiting = wrows.map((w) => { try { const ch = w.channel_id ? listChannels(store, true).find((c) => c.id === w.channel_id) ?? mainChannel(store) : mainChannel(store); const pz = getPause(store, ch.id, w.platform); const sc = scheduleFor(cfg, ch, w.platform); const from = new Date(Math.max(Date.now(), pz?.until ?? 0)); const sl = planFromStore(store, { n: 1, tz: sc.timezone ?? cfg.timezone, cfg: sc, from, platform: w.platform, channelId: ch.id }).slots[0]; return { channel: ch.name, platform: w.platform, count: w.n, paused: !!pz, nextSlot: sl ? new Date(sl.at).toISOString() : null, nextSlotText: sl ? fmtIST(new Date(sl.at).getTime(), tz) : null }; } catch { return { channel: String(w.channel_id), platform: w.platform, count: w.n, paused: false, nextSlot: null, nextSlotText: null }; } });
+        return json(res, 200, { tz, waiting, next: rows.slice(0, 5).map((r) => ({ ...r, whenText: fmtIST(new Date(r.scheduled_at).getTime(), tz) })), days, total: rows.length });
       }
       if (p === '/api/pauses' && req.method === 'GET') { const now = Date.now(); return json(res, 200, { now, pauses: listPauses(store, now).map((x) => ({ ...x, untilText: fmtIST(x.until, cfg.timezone), message: `Upload quota reached. ${x.channelName} paused until ${fmtIST(x.until, cfg.timezone)} IST. Pending clips have been rescheduled.` })) }); }
       if (p === '/api/pauses/clear' && req.method === 'POST') { const b = JSON.parse((await readBody(req, 1024)).toString('utf8') || '{}') as { channelId?: number; platform?: string }; if (!Number.isInteger(b.channelId) || typeof b.platform !== 'string') return json(res, 400, { error: 'channelId + platform chahiye' }); clearPause(store, b.channelId!, b.platform); return json(res, 200, { ok: true }); }
