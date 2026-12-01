@@ -91,3 +91,5 @@ test('Meta token errors: secret vs used code vs redirect are told apart and the 
   assert.match(friendlyOAuthError('oauth: This authorization code has been used.'), /ek baar hi chalta/);
   assert.match(friendlyOAuthError("oauth: Error validating verification code. Please make sure your redirect_uri is identical to the one you used in the OAuth dialog request"), /Redirect URI/);
 });
+
+test('tunnel parser: serveo console banner is not the tunnel; asked sub-domain wins', () => { const t = 'Welcome https://console.serveo.net\nForwarding HTTP traffic from https://ytc-ab12cd34.serveo.net'; assert.equal(parseTunnelUrl(t), 'https://ytc-ab12cd34.serveo.net'); assert.equal(parseTunnelUrl(t, 'ytc-ab12cd34'), 'https://ytc-ab12cd34.serveo.net'); assert.equal(parseTunnelUrl('https://console.serveo.net', 'ytc-x'), null); assert.equal(parseTunnelUrl('https://other.serveo.net', 'ytc-x'), null); });

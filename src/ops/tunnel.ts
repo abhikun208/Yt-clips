@@ -9,7 +9,8 @@ import { info, warn } from '../util/log.ts';
 let url: string | null = null; let child: ChildProcess | null = null;
 export const getTunnelUrl = (): string | null => url;
 /** cloudflared also prints https://api.trycloudflare.com (its own API host): that is never the tunnel */
-export function parseTunnelUrl(line: string): string | null { return [...line.matchAll(/https:\/\/([a-z0-9-]+)\.(?:trycloudflare\.com|lhr\.life|localhost\.run|serveo\.net)\b/gi)].find((m) => !/^(api|www|admin|docs|dash)$/i.test(m[1]!))?.[0] ?? null; }
+/** serveo also prints its own https://console.serveo.net banner (NOT the tunnel; it made Instagram/Meta use a dead host). `want` = the sub-domain we asked serveo for. */
+export function parseTunnelUrl(line: string, want?: string): string | null { return [...line.matchAll(/https:\/\/([a-z0-9-]+)\.(?:trycloudflare\.com|lhr\.life|localhost\.run|serveo\.net)\b/gi)].find((m) => !/^(api|www|admin|docs|dash|console)$/i.test(m[1]!) && (!want || m[1]!.toLowerCase() === want.toLowerCase() || !/serveo\.net$/i.test(m[0])))?.[0] ?? null; }
 /** Order: serveo with a FIXED sub-domain (same https link after every restart -> Meta/TikTok keep working), then cloudflared (random link), then localhost.run (random). */
 export async function startTunnel(port: number, name?: string): Promise<string | null> {
   if (url) return url;
@@ -25,7 +26,7 @@ function tryOne(port: number, bin: string, name?: string): Promise<string | null
       const args = bin === 'ssh' ? ['-o', 'StrictHostKeyChecking=no', '-o', 'ServerAliveInterval=30', '-o', 'ExitOnForwardFailure=yes', '-R', name ? `${name}:80:127.0.0.1:${port}` : `80:127.0.0.1:${port}`, name ? 'serveo.net' : 'nokey@localhost.run'] : ['tunnel', '--no-autoupdate', '--url', `http://127.0.0.1:${port}`];
       child = spawn(bin, args, { stdio: ['ignore', 'pipe', 'pipe'] });
       child.on('error', () => fin(null)); child.on('exit', () => { child = null; url = null; fin(null); });
-      const on = (b: Buffer): void => { const u = parseTunnelUrl(String(b)); if (u && !url) { url = u; info('https tunnel ready', { url, via: name ? 'serveo(fixed name)' : bin }); fin(u); } };
+      const on = (b: Buffer): void => { const u = parseTunnelUrl(String(b), bin === 'ssh' ? name : undefined); if (u && !url) { url = u; info('https tunnel ready', { url, via: name ? 'serveo(fixed name)' : bin }); fin(u); } };
       child.stderr?.on('data', on); child.stdout?.on('data', on);
       setTimeout(() => fin(null), 25_000).unref();
     } catch { fin(null); }
