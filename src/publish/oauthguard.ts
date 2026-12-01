@@ -26,7 +26,8 @@ export const cleanBase = (v: string): string | null => { try { const u = new URL
 export function setSavedBase(v: string | null): void { savedBase = v ? cleanBase(v) : null; }
 export const getSavedBase = (): string | null => savedBase;
 /** https base Meta can fetch Instagram videos from: PUBLIC_URL, else the tunnel the server started, else the https link the owner saved in Accounts ("Link save", e.g. a cloudflared started by hand). */
-export const mediaBase = (): string | undefined => process.env.PUBLIC_URL || getTunnelUrl() || getSavedBase() || undefined;
+const staticHost = (u: string | null): boolean => { try { return !!u && /(^|\.)github\.io$/i.test(new URL(u).hostname); } catch { return false; } }; // GitHub Pages only serves the login relay page: it can never serve a clip, so it is not a video base
+export const mediaBase = (): string | undefined => process.env.PUBLIC_URL || getTunnelUrl() || (staticHost(getSavedBase()) ? null : getSavedBase()) || undefined;
 /** PUBLIC_URL / OAUTH_PUBLIC_BASE_URL after validation: http(s) origin only, no credentials/path/query; plain http is accepted only for localhost (developer mode). Invalid values are ignored (logged once), never used. */
 let warnedBase = '';
 export function envBase(): string | null {

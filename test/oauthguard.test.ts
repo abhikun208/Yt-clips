@@ -103,3 +103,5 @@ test('Instagram media base: PUBLIC_URL, else saved https link (hand-started clou
     process.env.PUBLIC_URL = 'https://my.example.com'; assert.equal(mediaBase(), 'https://my.example.com');
   } finally { setSavedBase(null); if (old === undefined) delete process.env.PUBLIC_URL; else process.env.PUBLIC_URL = old; }
 });
+
+test('media base never becomes a github.io (login relay) link, even if it was typed into "Link save"', () => { const old = process.env.PUBLIC_URL; delete process.env.PUBLIC_URL; try { setSavedBase('https://abhikun208.github.io'); assert.equal(mediaBase(), undefined); } finally { setSavedBase(null); if (old !== undefined) process.env.PUBLIC_URL = old; } });
