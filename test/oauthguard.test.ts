@@ -93,3 +93,13 @@ test('Meta token errors: secret vs used code vs redirect are told apart and the 
 });
 
 test('tunnel parser: serveo console banner is not the tunnel; asked sub-domain wins', () => { const t = 'Welcome https://console.serveo.net\nForwarding HTTP traffic from https://ytc-ab12cd34.serveo.net'; assert.equal(parseTunnelUrl(t), 'https://ytc-ab12cd34.serveo.net'); assert.equal(parseTunnelUrl(t, 'ytc-ab12cd34'), 'https://ytc-ab12cd34.serveo.net'); assert.equal(parseTunnelUrl('https://console.serveo.net', 'ytc-x'), null); assert.equal(parseTunnelUrl('https://other.serveo.net', 'ytc-x'), null); });
+
+import { mediaBase } from '../src/publish/oauthguard.ts';
+test('Instagram media base: PUBLIC_URL, else saved https link (hand-started cloudflared) - not only the app-started tunnel', () => {
+  const old = process.env.PUBLIC_URL; delete process.env.PUBLIC_URL;
+  try {
+    setSavedBase(null); assert.equal(mediaBase(), undefined);
+    setSavedBase('https://literally-suggestions-groundwater.trycloudflare.com/'); assert.equal(mediaBase(), 'https://literally-suggestions-groundwater.trycloudflare.com');
+    process.env.PUBLIC_URL = 'https://my.example.com'; assert.equal(mediaBase(), 'https://my.example.com');
+  } finally { setSavedBase(null); if (old === undefined) delete process.env.PUBLIC_URL; else process.env.PUBLIC_URL = old; }
+});

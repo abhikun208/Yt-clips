@@ -78,3 +78,5 @@ P1-P5 of the owner's "CONTINUE EXISTING YT-CLIPS" prompt done in code (see PROGR
 - Full suite (after Kick/IG-block/rights fixes): 692 pass / 0 fail / 0 cancelled of 693 (1 skipped: Windows-only python test).
 - (2026-12-01) PROGRESS (76): tunnel parser ignored-host bug: serveo banner https://console.serveo.net was taken as the tunnel (seen in owner recording 074147: Audit + redirect URI showed console.serveo.net). parseTunnelUrl now skips 'console' and, for a requested serveo name, only accepts that sub-domain (test in test/oauthguard.test.ts). Full suite result below.
 - Full suite (tunnel parser fix): 693 pass / 0 fail / 0 cancelled of 694 (1 skipped).
+- (2026-12-01) PROGRESS (77): mediaBase() uses saved https link for IG + audit. Full suite result below.
+- Full suite (mediaBase): 693 pass / 1 fail / 1 skip of 695. The 1 fail = ui_destmeta click-through (Playwright timing under load); passes 2/2 alone. CI = independent re-run.

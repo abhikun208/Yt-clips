@@ -178,3 +178,4 @@
 - [ ] (2026-12-01) NEXT (not done): Publishing Audit per-blocker "historical vs current / retry safe" fields; IG HTTPS tunnel helper; Kick live platform; Pinterest API adapter (needs owner's app approval).
 - [ ] (2026-12-01) OWNER: Kick: Setup -> Platforms -> Kick: paste rtmps URL + stream key, tick "kick" on the channel. First real stream test is on you (UNVERIFIED). Real-time capture->edit->live pipeline NOT built.
 - [ ] (2026-12-01) OCR rights gate (rightscheck.ts, from remote) runs tesseract per candidate: measure cost on the phone; skips silently if tesseract missing.
+- [ ] (2026-12-01) OWNER: Meta console: Facebook Login for Business -> Configurations -> Create new configuration (permissions incl. instagram_content_publish, pages_manage_posts + Page + IG assets), paste its Configuration ID in Accounts; keep the cloudflared tunnel running while Instagram posts (saved link is used).

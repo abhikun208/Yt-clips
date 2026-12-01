@@ -6,7 +6,7 @@ import { adapterFor, youtubeStatus } from './service.ts';
 import { autopilotPass } from '../autopilot/engine.ts';
 import { editorialQc } from '../analysis/moments-store.ts';
 import { sourceAllows, sourceOfClip } from '../accounts/sourcepolicy.ts';
-import { getTunnelUrl } from '../ops/tunnel.ts';
+import { mediaBase } from './oauthguard.ts';
 
 /**
  * "Why is nothing public?" end to end, from REAL stored state only. Every line is a measured fact or a rule that is actually applied by the code;
@@ -61,8 +61,8 @@ export function publishAudit(store: Store, cfg: Config, now = new Date()): Publi
   if (platforms.length && !platforms.some((x) => x.delivery === 'REAL_API')) add('bad', 'Kisi bhi channel/platform par asli API login nahi hai: kuch upload nahi ho sakta.', 'Accounts me kam se kam ek channel (YouTube ya Facebook) Connect karo.');
   const igPlatform = platforms.find((p) => p.platform === 'instagram_reels' && p.delivery === 'REAL_API');
   if (igPlatform && !/^https:\/\//.test(process.env.PUBLIC_URL ?? '')) {
-    const tunnelRunning = !!getTunnelUrl();
-    if (tunnelRunning) add('info', `Instagram: tunnel chal raha hai (${getTunnelUrl()}). Meta video fetch kar payega.`, undefined);
+    const mb = mediaBase();
+    if (mb) add('info', `Instagram: https link set hai (${mb}). Meta video yahin se fetch karega (link chalta hona chahiye).`, undefined);
     else add('bad', 'Instagram: PUBLIC_URL set nahi aur koi tunnel nahi chal raha. Meta video fetch nahi kar payega — Instagram upload FAIL hoga.', 'Termux: `pkg install cloudflared` phir `YT_CLIPS_TUNNEL=1 npm start` (ya `npm run cli -- tunnel`). Ya `.env` me PUBLIC_URL=https://your-public-server set karo.');
   }
   if (!platforms.length) add('bad', 'Kisi channel par koi platform select nahi hai.', 'Channels → Platforms me tick karo.');
