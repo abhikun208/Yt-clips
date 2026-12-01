@@ -25,3 +25,11 @@ test('a channel with NO own list still follows the global list (nothing new leak
   assert.equal(platformAllowed(cfg, ch, 'instagram_reels'), false); await automationTick(store, cfg);
   assert.deepEqual(store.all<{ platform: string }>('SELECT platform FROM uploads').map((r) => r.platform), ['youtube_shorts']);
 });
+test('queued IG/FB jobs of a channel-ticked platform are ADVANCED too (they sat untouched, no error, for 24h+ when only the global list was advanced)', async () => {
+  const { cfg, store } = seed(['youtube_shorts', 'instagram_reels', 'facebook_reels']);
+  await automationTick(store, cfg); await automationTick(store, cfg);
+  for (const pf of ['instagram_reels', 'facebook_reels']) {
+    const u = store.get<{ state: string; error: string | null }>('SELECT state, error FROM uploads WHERE platform=?', pf)!;
+    assert.ok(u.error !== null || u.state !== 'QC_PASSED', `${pf} was never attempted (state ${u.state}, error ${u.error})`);
+  }
+});

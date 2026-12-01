@@ -82,3 +82,5 @@ P1-P5 of the owner's "CONTINUE EXISTING YT-CLIPS" prompt done in code (see PROGR
 - Full suite (mediaBase): 693 pass / 1 fail / 1 skip of 695. The 1 fail = ui_destmeta click-through (Playwright timing under load); passes 2/2 alone. CI = independent re-run.
 - (2026-12-01) PROGRESS (78): relay-aware redirect display, auto media tunnel with Relay ON, reviveTunnel. Full suite result below.
 - Full suite (relay display + media tunnel): 696 pass / 0 fail / 0 cancelled of 697 (1 skipped).
+- (2026-12-01) PROGRESS (79): advance query now includes channel-ticked platforms (IG/FB jobs were never advanced). Full suite result below.
+- Full suite (advance channel platforms): 697 pass / 0 fail / 0 cancelled of 698 (1 skipped).
