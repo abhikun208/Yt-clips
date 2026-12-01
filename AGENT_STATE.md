@@ -85,3 +85,5 @@ P1-P5 of the owner's "CONTINUE EXISTING YT-CLIPS" prompt done in code (see PROGR
 - (2026-12-01) PROGRESS (79): advance query now includes channel-ticked platforms (IG/FB jobs were never advanced). Full suite result below.
 - Full suite (advance channel platforms): 697 pass / 0 fail / 0 cancelled of 698 (1 skipped).
 - (2026-12-01) PROGRESS (80): mediaBase ignores github.io. Focused tests 20/20; full suite via CI.
+- (2026-12-01) PROGRESS (81): one-time revive of legacy FAILED uploadLimitExceeded uploads. Full suite result below.
+- Full suite (uplimit revive): 699 pass / 0 fail / 0 cancelled of 700 (1 skipped).

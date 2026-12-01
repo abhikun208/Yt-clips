@@ -46,3 +46,19 @@ test('QUOTA_PAUSED guard: advance() on a paused account makes no API call, keeps
   assert.equal(r.state, 'UPLOAD_PENDING'); assert.match(r.blocked ?? '', /^QUOTA_PAUSED: Alpha/);
   const row = store.get<{ state: string; error: string }>('SELECT state, error FROM uploads WHERE id=?', uid)!; assert.equal(row.state, 'UPLOAD_PENDING'); assert.match(row.error, /Alpha paused until .* IST/);
 });
+
+import { automationTick } from '../src/publish/service.ts';
+import { loadConfig as loadCfgHeal } from '../src/config.ts';
+import { tmpDir as tmpHeal } from './helpers.ts';
+test('legacy FAILED uploads that died on uploadLimitExceeded are revived once (nothing was uploaded); other FAILED stay FAILED', async () => {
+  const store = new Store(':memory:'); const cfg = loadCfgHeal(process.cwd(), { dataDir: tmpHeal(), overrides: { automation: { autoQueue: false, platforms: ['youtube_shorts'], blockGenericMetadata: false } } });
+  store.exec(`INSERT INTO videos(id, path, fingerprint) VALUES (1,'/x','f')`); store.exec(`INSERT INTO candidates(id, video_id, start_sec, end_sec, score, fingerprint) VALUES (1,1,0,6,.5,'c')`);
+  for (const i of [1, 2, 3]) store.exec(`INSERT INTO clips(id, candidate_id, output_id, edited_path, qc_pass, metadata_json) VALUES (?,1,?,'/x.mp4',1,'{"title":"T"}')`, i, `o${i}`);
+  store.exec(`INSERT INTO uploads(id, clip_id, platform, state, idempotency_key, error) VALUES (1,1,'youtube_shorts','FAILED','k1','videos.insert (init) failed: HTTP 400 uploadLimitExceeded')`);
+  store.exec(`INSERT INTO uploads(id, clip_id, platform, state, idempotency_key, error) VALUES (2,2,'youtube_shorts','FAILED','k2','videos.update failed: HTTP 400 invalidPublishAt')`);
+  store.exec(`INSERT INTO uploads(id, clip_id, platform, state, idempotency_key, error, remote_id) VALUES (3,3,'youtube_shorts','FAILED','k3','HTTP 400 uploadLimitExceeded','yt:abc')`);
+  await automationTick(store, cfg);
+  const st = (id: number) => store.get<{ state: string }>('SELECT state FROM uploads WHERE id=?', id)!.state;
+  assert.notEqual(st(1), 'FAILED'); assert.equal(st(2), 'FAILED'); assert.equal(st(3), 'FAILED');
+  store.exec(`UPDATE uploads SET state='FAILED', error='HTTP 400 uploadLimitExceeded' WHERE id=1`); await automationTick(store, cfg); assert.equal(st(1), 'FAILED', 'heal runs only once');
+});
