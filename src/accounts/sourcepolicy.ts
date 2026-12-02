@@ -1,5 +1,5 @@
 import type { Store } from '../db.ts';
-import { mainChannel } from '../channels.ts';
+import { mainChannel, ALLOWED_PLATFORMS } from '../channels.ts';
 
 /**
  * Per-source upload permission (owner decides which channels a source's clips may reach).
@@ -32,12 +32,22 @@ export function setSourcePolicy(store: Store, sourceId: number, i: { mode?: stri
   let meta: Record<string, unknown> = {}; try { meta = JSON.parse(r.meta_json || '{}') as Record<string, unknown>; } catch { /* reset */ }
   meta.uploadPolicy = next; store.exec('UPDATE sources SET meta_json=? WHERE id=?', JSON.stringify(meta), sourceId); return next;
 }
+/** Strict source -> platform routing: null = no restriction. Stored in sources.allowed_platforms (JSON array). */
+export function getAllowedPlatforms(store: Store, sourceId: number): string[] | null {
+  try { const raw = store.get<{ a: string | null }>('SELECT allowed_platforms a FROM sources WHERE id=?', policyOwner(store, sourceId))?.a; if (!raw) return null; const l = JSON.parse(raw); return Array.isArray(l) ? l.map(String) : null; } catch { return null; }
+}
+export function setAllowedPlatforms(store: Store, sourceId: number, list: string[] | null): string[] | null {
+  if (!store.get('SELECT 1 FROM sources WHERE id=?', sourceId)) throw new Error('not found: source');
+  if (list !== null) { if (!Array.isArray(list) || list.some((p) => !(ALLOWED_PLATFORMS as readonly string[]).includes(String(p)))) throw new Error('invalid: allowedPlatforms'); }
+  store.exec('UPDATE sources SET allowed_platforms=? WHERE id=?', list === null ? null : JSON.stringify([...new Set(list.map(String))]), sourceId); return list === null ? null : [...new Set(list.map(String))];
+}
 export interface Verdict { ok: boolean; reason?: string }
 /** may this source's clip go to (channelId, platform)? `explicit` = the owner picked this destination in Distribute. */
 export function sourceAllows(store: Store, sourceId: number | null, channelId: number | null, platform: string, explicit = false): Verdict {
   if (!sourceId) return { ok: true };
   const own = store.get<{ channel_id: number | null }>('SELECT channel_id FROM sources WHERE id=?', sourceId); if (!own) return { ok: true };
   sourceId = policyOwner(store, sourceId);
+  { const al = getAllowedPlatforms(store, sourceId); if (al && !al.includes(platform)) return { ok: false, reason: `source platform rule: is source ki clips ${platform} par nahi jaani (allowed: ${al.join(', ') || 'koi nahi'})` }; } // strict routing, even for explicit Distribute
   if (!hasSourcePolicy(store, sourceId)) return { ok: true }; // never configured = unrestricted (legacy behaviour)
   const pol = getSourcePolicy(store, sourceId); const ownId = (store.get<{ channel_id: number | null }>('SELECT channel_id FROM sources WHERE id=?', sourceId)?.channel_id ?? own.channel_id) ?? mainChannel(store).id; const ch = channelId ?? ownId;
   if (ch === ownId) return pol.skipOwn ? { ok: false, reason: store.get('SELECT 1 FROM source_destinations WHERE source_id=? AND enabled=1', sourceId) ? 'source policy: is source ki clips apne channel par nahi jaani (sirf mapped channels)' : 'Is source ke liye abhi koi channel chuna nahi hai - Sources tab me is source par jaakar "Kahan upload ho" me channel tick karo' } : { ok: true };

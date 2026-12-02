@@ -179,3 +179,5 @@
 - [ ] (2026-12-01) OWNER: Kick: Setup -> Platforms -> Kick: paste rtmps URL + stream key, tick "kick" on the channel. First real stream test is on you (UNVERIFIED). Real-time capture->edit->live pipeline NOT built.
 - [ ] (2026-12-01) OCR rights gate (rightscheck.ts, from remote) runs tesseract per candidate: measure cost on the phone; skips silently if tesseract missing.
 - [ ] (2026-12-01) OWNER: Meta console: Facebook Login for Business -> Configurations -> Create new configuration (permissions incl. instagram_content_publish, pages_manage_posts + Page + IG assets), paste its Configuration ID in Accounts; keep the cloudflared tunnel running while Instagram posts (saved link is used).
+- [ ] (2026-12-02) OWNER: new build; Sources tab -> source -> "Select Target Platforms" (default all). Watch the red banner on Home for upload retries. Moments with no punchline are now rejected (requireArc) - tell me if too strict.
+- [ ] (2026-12-02) NOT DONE: viral-style template hook overlays by moment type (conflicts with the no-fake-text rule), real CTR prediction (only checklist score), facecam layout on real footage UNVERIFIED.

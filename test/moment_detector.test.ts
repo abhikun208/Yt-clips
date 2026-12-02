@@ -59,3 +59,12 @@ test('real ffmpeg: visualActivity finds cuts and parseMotion yields a series', {
   assert.equal(r.code, 0); const v = await visualActivity(f); assert.ok(v.scenes.length >= 1); assert.ok(v.motion.values.length > 20);
   assert.equal(parseMotion('', 0.25).values.length, 0);
 });
+
+test('narrative arc gate: spoken clip with no setup->payoff / reaction / gaming signal is REJECTED (requireArc), complete stories are kept', () => {
+  const e = new Array(1200).fill(0.25); for (let i = 590; i < 598; i++) e[i] = 0.95;
+  const flat = [{ start: 292, end: 297, text: 'toh main aaj aapko ek cheez bata raha hu market ke baare me' }, { start: 297.5, end: 302, text: 'aur isliye hum log wahan gaye the kal subah' }];
+  const r = detectMoments(base({ energy: e, cues: flat })); assert.ok(r.moments.every((m) => m.tier === 'REJECTED'), 'no arc -> rejected'); assert.ok(r.moments[0]!.reasons.some((x) => /no completed arc/.test(x)));
+  const off = detectMoments(base({ energy: e, cues: flat }), { requireArc: false }); assert.ok(off.moments.some((m) => m.tier !== 'REJECTED'), 'gate is switchable');
+  const story = [{ start: 290, end: 294, text: 'ye galti ho gayi yaar' }, { start: 294.2, end: 297, text: 'अरे नहीं नहीं मार दिया!' }, { start: 297.2, end: 300, text: 'hahaha kya baat hai' }];
+  const ok = detectMoments(base({ energy: e, cues: story, gaming: true })); assert.ok(ok.moments.some((m) => m.tier !== 'REJECTED'), 'completed story kept');
+});

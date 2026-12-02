@@ -14,6 +14,6 @@ test('each account has its own timezone: validated, stored, and the same baselin
   updateChannel(store, b.id, { config: { schedule: { timezone: 'America/New_York', baselineHours: [13], quietHours: [0, 0], jitterMinutes: 0, perDayCap: 1 } } }, () => true);
   const from = new Date('2026-11-19T00:00:00Z'); const sa = scheduleFor(cfg, getChannel(store, a.id)); const sb = scheduleFor(cfg, getChannel(store, b.id));
   assert.equal(sa.timezone, 'Asia/Kolkata'); assert.equal(sb.timezone, 'America/New_York');
-  const pa = planFromStore(store, { n: 1, tz: sa.timezone!, cfg: sa, from }).slots[0]!; const pb = planFromStore(store, { n: 1, tz: sb.timezone!, cfg: sb, from }).slots[0]!;
+  const pa = planFromStore(store, { n: 1, tz: sa.timezone!, cfg: sa, from, asap: false }).slots[0]!; const pb = planFromStore(store, { n: 1, tz: sb.timezone!, cfg: sb, from, asap: false }).slots[0]!;
   assert.equal(pa.at.toISOString(), '2026-11-19T07:30:00.000Z', '13:00 IST = 07:30 UTC'); assert.equal(pb.at.toISOString(), '2026-11-19T18:00:00.000Z', '13:00 EST = 18:00 UTC');
 });

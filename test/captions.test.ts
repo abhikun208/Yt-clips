@@ -133,3 +133,15 @@ test('part badge: "PART 2/3" is a short 3-second tag, the title strip stays free
   const badge = r.ass.split('\n').filter((l) => l.includes('PART 2/3')); assert.equal(badge.length, 1);
   assert.match(badge[0]!, /Dialogue: 2,0:00:00\.15,0:00:03\.20/); assert.ok(!r.ass.split('\n').some((l) => l.includes('PART 2/3 •')));
 });
+
+test('moment-type caption tuning: gaming/action +20% size & animation speed, podcast slower, other unchanged', async () => {
+  const { captionTuning } = await import('../src/edit/captionPresets.ts');
+  assert.deepEqual(captionTuning('gaming_moment'), { sizeScale: 1.2, animScale: 1.2 });
+  assert.deepEqual(captionTuning('action'), { sizeScale: 1.2, animScale: 1.2 });
+  assert.equal(captionTuning('podcast').animScale, 0.8); assert.equal(captionTuning('podcast').sizeScale, 1);
+  assert.deepEqual(captionTuning('funny'), { sizeScale: 1, animScale: 1 }); assert.deepEqual(captionTuning(null), { sizeScale: 1, animScale: 1 });
+  const base = buildStyledAss(real, 0, 6, null, { ...O, preset: 'one-word-sky' }).ass;
+  const fast = buildStyledAss(real, 0, 6, null, { ...O, preset: 'one-word-sky', animScale: 1.2, sizeMul: 1.2 }).ass;
+  const fs = (a: string) => Number(/Style: Cap[^,]*,[^,]*,(\d+)/.exec(a)?.[1] ?? /Style: [^,]+,[^,]+,(\d+)/.exec(a)![1]);
+  assert.ok(fs(fast) > fs(base), 'bigger font'); assert.ok(/\\t\(0,92,/.test(fast) && /\\t\(0,110,/.test(base), 'pop animation shorter (110ms -> 92ms)');
+});

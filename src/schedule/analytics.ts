@@ -67,7 +67,9 @@ export function hourStats(store: Store, tz: string, platform?: string, channelId
  * With `channelId`: caps/min-gap count only THAT channel's uploads, hours come from THAT channel's analytics (falls back to all
  * channels' evidence while the channel has too few samples), and other channels' slots are kept `staggerMinutes` apart.
  */
-export function planFromStore(store: Store, o: { n: number; tz: string; cfg: SchedConfig; from?: Date; platform?: string; channelId?: number }) {
+/** below this many future-scheduled uploads the planner goes ASAP */
+export const ASAP_QUEUE_DEPTH = 5;
+export function planFromStore(store: Store, o: { n: number; tz: string; cfg: SchedConfig; from?: Date; platform?: string; channelId?: number; asap?: boolean }) {
   const rows = store.all<{ scheduled_at: string; channel_id: number | null; platform: string }>(`SELECT scheduled_at, channel_id, platform FROM uploads WHERE scheduled_at IS NOT NULL AND state IN ('SCHEDULED_OR_APPROVED','PUBLISHED')`).filter((r) => !o.platform || r.platform === o.platform); // an account's day cap / min gap count only ITS OWN platform: a YouTube post must not push the same channel's Facebook/Instagram post hours later
   const toD = (r: { scheduled_at: string }) => new Date(r.scheduled_at);
   const ok = (d: Date) => !Number.isNaN(d.getTime());
@@ -75,5 +77,8 @@ export function planFromStore(store: Store, o: { n: number; tz: string; cfg: Sch
   const others = o.channelId === undefined ? [] : rows.filter((r) => r.channel_id !== o.channelId).map(toD).filter(ok);
   let stats = hourStats(store, o.tz, o.platform, o.channelId);
   if (o.channelId !== undefined && stats.reduce((a, s) => a + s.samples, 0) < 8) stats = hourStats(store, o.tz, o.platform);
-  return { samples: stats.reduce((a, s) => a + s.samples, 0), slots: planSlots(o.n, { from: o.from ?? new Date(), tz: o.tz, cfg: o.cfg, stats, existing: mine.map(toD).filter(ok), others }) };
+  const from = o.from ?? new Date();
+  const depth = mine.map(toD).filter((d) => ok(d) && d.getTime() > from.getTime()).length; // future-scheduled jobs of this account+platform
+  const asap = o.asap ?? depth < ASAP_QUEUE_DEPTH; // thin queue => upload the next clip right away (within cap/gap/quiet hours)
+  return { samples: stats.reduce((a, s) => a + s.samples, 0), slots: planSlots(o.n, { from, tz: o.tz, cfg: o.cfg, stats, existing: mine.map(toD).filter(ok), others, asap }) };
 }

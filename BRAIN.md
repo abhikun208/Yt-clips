@@ -25,3 +25,6 @@ No destructive DB ops: migrations are CREATE IF NOT EXISTS only. Outputs never o
 
 ## Missed-slot re-plan must be persisted (2026-12-01)
 Non-native-scheduling adapters throw WAIT_SCHEDULE until the slot, so state stays SCHEDULED_OR_APPROVED. The tick's missed-slot branch must write the new `scheduled_at`; otherwise the stale past time makes every tick re-plan and the slot slides forever without any upload.
+
+## Upload retry & ASAP slots (2026-12-02)
+Step failures in `advanceUpload` are no longer instantly FAILED: `uploads.retry_count/retry_at` give 1m/5m/1h backoff (3 retries), `setState` resets them, automation's `pending` query skips rows until `retry_at`. Manual advance ignores retry_at. `planFromStore` goes ASAP (slot = now) when < 5 future slots exist for that account+platform. Source platform allowlist lives in `sources.allowed_platforms` and is checked first in `sourceAllows`.

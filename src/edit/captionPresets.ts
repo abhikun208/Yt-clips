@@ -107,3 +107,14 @@ export const SCRIPT_FONTS: Record<Script, string[]> = {
   gurmukhi: ['Noto Sans Gurmukhi', 'Lohit Gurmukhi', 'FreeSerif', 'DejaVu Sans'], odia: ['Noto Sans Oriya', 'Lohit Odia', 'DejaVu Sans'],
   arabic: ['Noto Naskh Arabic', 'Noto Sans Arabic', 'DejaVu Sans'],
 };
+
+/**
+ * Moment-type caption tuning: fast, loud content (gaming / action / crowd) gets +20% caption size and +20% animation speed;
+ * calm talk (podcast / story / interview / education) gets slower animation. Everything else is unchanged.
+ */
+export function captionTuning(category: string | null | undefined): { sizeScale: number; animScale: number } {
+  const c = String(category ?? '').toLowerCase();
+  if (/gaming|action|crowd|sport|fight|stunt|chase/.test(c)) return { sizeScale: 1.2, animScale: 1.2 };
+  if (/podcast|story|interview|talk|educat|lecture|advice|motiv/.test(c)) return { sizeScale: 1, animScale: 0.8 };
+  return { sizeScale: 1, animScale: 1 };
+}

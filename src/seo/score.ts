@@ -26,3 +26,15 @@ export function scoreMetadata(m: Metadata, ctx: { keyphrases?: string[]; hasChap
   if (m.source === 'template' && (ctx.transcriptWords ?? 99) < 8) issues.push('not enough speech: metadata is generic');
   return { ctr: Math.min(100, ctr), seo: Math.min(100, seo), issues, note: 'checklist score of best practice, not a view prediction' };
 }
+
+/**
+ * Of up to 3 title variants, make the one with the highest checklist CTR score the main title (ties keep the first = the writer's lead).
+ * The score is the transparent checklist above, NOT a view prediction. Returns the metadata unchanged when there is only one variant.
+ */
+export function pickBestTitle(m: Metadata, ctx: Parameters<typeof scoreMetadata>[1] = {}): Metadata {
+  const variants = m.titles.slice(0, 3); if (variants.length < 2) return m;
+  const tag = (t: string) => (/#shorts/i.test(t) ? t : `${t.slice(0, 90)} #Shorts`.slice(0, 100));
+  let best = variants[0]!, bestCtr = -1;
+  for (const v of variants) { const c = scoreMetadata({ ...m, title: tag(v) }, ctx).ctr; if (c > bestCtr) { best = v; bestCtr = c; } }
+  return { ...m, title: tag(best), titles: [best, ...m.titles.filter((t) => t !== best)] };
+}

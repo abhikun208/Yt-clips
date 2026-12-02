@@ -64,6 +64,9 @@ test('failed upload is recorded FAILED and retryable', async () => {
   const id = queueUpload(s, 1, 'youtube_shorts');
   await advanceUpload(s, cfg, bad, id, { facts }); await advanceUpload(s, cfg, bad, id, { facts });
   await assert.rejects(advanceUpload(s, cfg, bad, id, { facts }), /network down/);
+  assert.equal(s.get<{ state: string }>('SELECT state FROM uploads WHERE id=?', id)!.state, 'UPLOADING', 'first failure = backoff retry, not FAILED yet');
+  for (let i = 0; i < 2; i++) await assert.rejects(advanceUpload(s, cfg, bad, id, { facts }), /network down/);
+  await assert.rejects(advanceUpload(s, cfg, bad, id, { facts }), /network down/); // retries exhausted
   assert.equal(s.get<{ state: string }>('SELECT state FROM uploads WHERE id=?', id)!.state, 'FAILED');
   assert.equal(await advanceUpload(s, cfg, new DryRunAdapter(), id, { facts }), 'QC_PASSED', 'retry re-validates');
 });

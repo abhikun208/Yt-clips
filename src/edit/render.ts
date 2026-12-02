@@ -39,6 +39,7 @@ import { qcClip } from './qc.ts';
 import { shortHash } from '../util/hash.ts';
 import { info, warn } from '../util/log.ts';
 import { pickHook, prependHook } from './hookintro.ts';
+import { captionTuning } from './captionPresets.ts';
 import { narrate } from './narrate.ts';
 import { pickMusicTrack } from './music.ts';
 import { clipHash, hashSimilarity } from '../media/phash.ts';
@@ -192,7 +193,7 @@ export async function renderCandidate(store: Store, cfgIn: Config, candidateId: 
   let capLift = 0; // source already has text in its bottom band (portrait sources keep it in frame): raise OUR captions 15% so the two never overlap
   if (cfg.edit.avoidBurnedSubs !== false && cues.length && m.width / m.height <= 1.2) { try { const bb = await bottomBandBusy(editSrc, 0, m.duration); if (bb.busy) { capLift = 0.15; info('captions raised: source has bottom text', { hits: bb.hits, samples: bb.samples }); } } catch (e) { warn('bottom-text check skipped', { err: (e as Error).message }); } }
   if (presetId !== 'none' && (cues.length || ro.title || ctaText || partBadge)) {
-    cap = buildStyledAss(cues, c.start_sec, effEnd, ro.title ?? null, { partBadge, width: cfg.edit.width, height: cfg.edit.height, preset: presetId, emphasis: cfg.edit.captionEmphasis, punctuation: cfg.edit.captionPunctuation, position: ro.captionPosition, lift: capLift, titleBar: ro.titleBar ?? cfg.edit.titleBar ?? 'off', cta: ctaText, resolveFont: (cands) => { const have = installedFonts(); return cands.find((x) => have.has(x.toLowerCase())); } });
+    cap = buildStyledAss(cues, c.start_sec, effEnd, ro.title ?? null, { partBadge, width: cfg.edit.width, height: cfg.edit.height, preset: presetId, sizeMul: captionTuning(c.category).sizeScale, animScale: captionTuning(c.category).animScale, emphasis: cfg.edit.captionEmphasis, punctuation: cfg.edit.captionPunctuation, position: ro.captionPosition, lift: capLift, titleBar: ro.titleBar ?? cfg.edit.titleBar ?? 'off', cta: ctaText, resolveFont: (cands) => { const have = installedFonts(); return cands.find((x) => have.has(x.toLowerCase())); } });
     assPath = join(cfg.dirs.tmp, `${outputId}.ass`);
     writeFileSync(assPath, cap.ass, 'utf8');
   }

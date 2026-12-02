@@ -27,7 +27,7 @@ export function preferredHours(stats: HourStat[], cfg: SchedConfig, minSamples =
  * Plan publish slots: at most perDayCap/day, minimum gap between any two, never in quiet hours, jittered (not on the dot),
  * and never before `from`. `existing` = already scheduled/published times (counted toward caps). Deterministic given rnd.
  */
-export function planSlots(n: number, o: { from: Date; tz: string; cfg: SchedConfig; stats?: HourStat[]; existing?: Date[]; others?: Date[]; rnd?: () => number; maxDays?: number }): { at: Date; hour: number; basis: 'measured' | 'baseline' }[] {
+export function planSlots(n: number, o: { from: Date; tz: string; cfg: SchedConfig; stats?: HourStat[]; existing?: Date[]; others?: Date[]; rnd?: () => number; maxDays?: number; /** queue is thin: take the earliest legal slot (now) instead of waiting for the next preferred hour; caps, min gap and quiet hours still apply */ asap?: boolean }): { at: Date; hour: number; basis: 'measured' | 'baseline' }[] {
   const rnd = o.rnd ?? Math.random; const { hours, basis } = preferredHours(o.stats ?? [], o.cfg);
   const taken = [...(o.existing ?? [])].sort((a, b) => a.getTime() - b.getTime());
   const out: { at: Date; hour: number; basis: 'measured' | 'baseline' }[] = [];
@@ -44,9 +44,12 @@ export function planSlots(n: number, o: { from: Date; tz: string; cfg: SchedConf
     const firstTickOfHour = hourIn(o.tz, new Date(t.getTime() - 15 * 60_000)) !== h;
     if (hours.includes(h) && (firstTickOfHour || m === 0)) candidates.push(t);
   }
+  let first = !!o.asap;
+  if (first) candidates.unshift(start);
   for (const base of candidates) {
     if (out.length >= n) break;
-    const jit = Math.round((rnd() * 2 - 1) * o.cfg.jitterMinutes) * 60_000;
+    const jit = first && base === start ? 0 : Math.round((rnd() * 2 - 1) * o.cfg.jitterMinutes) * 60_000;
+    first = false;
     const t = new Date(Math.max(base.getTime() + jit, start.getTime()));
     const h = hourIn(o.tz, t);
     if (inQuiet(h, o.cfg.quietHours)) continue;

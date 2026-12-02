@@ -112,8 +112,10 @@ export function queueUpload(store: Store, clipId: number, platform: string, chan
   return r.lastId;
 }
 
+/** exponential backoff before an upload may become FAILED: 1 min, 5 min, 1 hour (3 retries) */
+export const RETRY_DELAYS_SEC = [60, 300, 3600];
 function setState(store: Store, id: number, from: string, to: string, extra: { remote?: string; err?: string | null; vis?: string; at?: string | null } = {}) {
-  store.exec(`UPDATE uploads SET state=?, remote_id=COALESCE(?, remote_id), error=?, visibility=COALESCE(?, visibility), scheduled_at=COALESCE(?, scheduled_at), updated_at=datetime('now') WHERE id=?`, to, extra.remote ?? null, extra.err ?? null, extra.vis ?? null, extra.at ?? null, id);
+  store.exec(`UPDATE uploads SET state=?, remote_id=COALESCE(?, remote_id), error=?, visibility=COALESCE(?, visibility), scheduled_at=COALESCE(?, scheduled_at), retry_count=0, retry_at=NULL, updated_at=datetime('now') WHERE id=?`, to, extra.remote ?? null, extra.err ?? null, extra.vis ?? null, extra.at ?? null, id);
   store.logState('upload', id, from, to, extra.err ?? undefined);
 }
 
@@ -214,7 +216,14 @@ export async function advanceUpload(store: Store, cfg: Config, adapter: Adapter,
     const msg = (e as Error).message;
     // Gate / approval / not-ready / quota / auth blocks are NOT failures: state stays so it resumes later.
     if (/^(NETWORK_ERROR|PUBLISH_DISABLED|PUBLIC_DISABLED|NEEDS_APPROVAL|NOT_READY|QUOTA_EXCEEDED|AUTH_|WAIT_SCHEDULE|MANUAL_POST_REQUIRED|PUBLIC_URL_REQUIRED|UNLISTED_BUFFER|HELD_RESTRICTED|SANDBOX_HOLD)/.test(msg)) { store.exec(/^(UNLISTED_BUFFER|HELD_RESTRICTED|SANDBOX_HOLD)/.test(msg) ? `UPDATE uploads SET error=? WHERE id=?` : `UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, msg, u.id); throw e; } // the buffer clock must not restart on each blocked attempt
-    setState(store, u.id, from, 'FAILED', { err: msg.slice(0, 500) });
+    const rc = store.get<{ c: number }>('SELECT retry_count c FROM uploads WHERE id=?', u.id)?.c ?? 0;
+    if (rc < RETRY_DELAYS_SEC.length) { // not a permanent failure yet: stay in this state, retry later with backoff (automation skips the upload until retry_at)
+      const wait = RETRY_DELAYS_SEC[rc]!;
+      store.exec(`UPDATE uploads SET error=?, retry_count=?, retry_at=datetime('now', ?), updated_at=datetime('now') WHERE id=?`, `RETRY ${rc + 1}/${RETRY_DELAYS_SEC.length} (agla try ${wait >= 3600 ? wait / 3600 + ' ghante' : wait / 60 + ' min'} me): ${msg.slice(0, 400)}`, rc + 1, `+${wait} seconds`, u.id);
+      store.logState('upload', u.id, from, from, `retry ${rc + 1}/${RETRY_DELAYS_SEC.length}: ${msg.slice(0, 200)}`);
+      throw e;
+    }
+    setState(store, u.id, from, 'FAILED', { err: `RETRIES_EXHAUSTED ${RETRY_DELAYS_SEC.length}/${RETRY_DELAYS_SEC.length}: ${msg}`.slice(0, 500) });
     // keep a retry pointer: FAILED re-enters via READY_FOR_QC which re-validates, upload key is idempotent
     throw e;
   }

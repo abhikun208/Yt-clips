@@ -25,12 +25,14 @@ export interface MomentCfg {
   weights: Record<'interest' | 'hook' | 'significance' | 'payoff' | 'context' | 'uniqueness' | 'reaction' | 'audio' | 'visual' | 'editing', number>;
   tiers: { exceptional: number; strong: number; conditional: number };
   maxEvents: number; clusterSec: number; coverageGapSec: number; preRollSec: number; postRollSec: number; setupLookbackSec: number; dupIoU: number; distinctMinGapSec: number;
+  /** narrative-arc gate: a spoken clip with no setup->payoff pattern, no reaction/laughter, no gaming/visual/external signal has no punchline -> REJECTED */
+  requireArc: boolean;
 }
 export const DEFAULT_MOMENT_CFG: MomentCfg = {
   minSec: 15, maxSec: 60, targetSec: 35,
   weights: { interest: 0.16, hook: 0.1, significance: 0.16, payoff: 0.14, context: 0.1, uniqueness: 0.06, reaction: 0.08, audio: 0.06, visual: 0.08, editing: 0.06 },
   tiers: { exceptional: 0.72, strong: 0.56, conditional: 0.4 },
-  maxEvents: 600, clusterSec: 8, coverageGapSec: 240, preRollSec: 6, postRollSec: 8, setupLookbackSec: 18, dupIoU: 0.6, distinctMinGapSec: 8,
+  maxEvents: 600, clusterSec: 8, coverageGapSec: 240, preRollSec: 6, postRollSec: 8, setupLookbackSec: 18, dupIoU: 0.6, distinctMinGapSec: 8, requireArc: true,
 };
 export interface Moment {
   start: number; end: number; duration: number; tier: Tier; score: number; confidence: number; pattern: Pattern; kinds: EventKind[]; peakAt: number;
@@ -165,6 +167,7 @@ function evaluate(seed: Seed, x: NonNullable<ReturnType<typeof expand>>, inp: Mo
   if (tier === 'EXCEPTIONAL' && confidence < 0.7) { tier = 'STRONG'; reasons.push('capped at STRONG: not enough evidence for EXCEPTIONAL'); }
   if (loudnessOnly && (tier === 'EXCEPTIONAL' || tier === 'STRONG')) { tier = 'CONDITIONAL'; reasons.push('capped at CONDITIONAL: loudness is the only evidence'); }
   if (x.setupLost && tier !== 'REJECTED') { tier = tier === 'EXCEPTIONAL' ? 'STRONG' : 'CONDITIONAL'; reasons.push('setup does not fit the maximum length'); }
+  if (c.requireArc && hasText && pat.pattern === 'none' && g < 0.5 && !(ext !== null && ext >= 0.6) && kindMax('laughter', 'reaction') < 0.5 && !evidenceKinds.has('visual') && tier !== 'REJECTED') { tier = 'REJECTED'; reasons.push('rejected: no completed arc (no setup→payoff, no reaction/laughter)'); }
   if (pat.pattern !== 'none') reasons.unshift(`pattern: ${pat.pattern.replace('_', ' → ')}`); for (const k of seed.kinds) reasons.push(k.replace('_', ' '));
   const category = g >= 0.5 ? 'gaming_moment' : (ext ?? 0) >= 0.7 ? 'crowd_reaction' : sc?.emotion ?? (pat.pattern !== 'none' ? 'story' : seed.kinds.includes('audio_surge') || seed.kinds.includes('audio_peak') ? 'high_energy' : seed.kinds.includes('motion_spike') || seed.kinds.includes('scene_burst') ? 'dynamic_visuals' : 'general');
   const top = Object.entries(bd).filter(([, v]) => v !== null).sort((p, q) => (q[1] as number) - (p[1] as number)).slice(0, 3).map(([k, v]) => `${k} ${(v as number).toFixed(2)}`).join(', ');

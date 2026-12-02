@@ -30,7 +30,7 @@ const clean = (s: string) => s.replace(/[\\{}]/g, '').replace(/\r?\n/g, ' ').tri
 interface TWord { w: string; a: number; b: number }
 export interface CaptionResult { ass: string; timing: 'measured' | 'approximate' | 'none'; font: string; script: Script; presetId: string; warnings: string[] }
 export interface CaptionOpts {
-  width: number; height: number; preset?: string; emphasis?: string[]; resolveFont?: (candidates: string[]) => string | undefined; titleColor?: string; cta?: string | null; sizeScale?: number; /** vertical position override (Ssemble-style 'adjust position'); default = the preset's own */ titleBar?: 'black' | 'white' | 'off'; position?: 'top' | 'center' | 'bottom'; /** fraction of the height to raise bottom captions (source has its own subtitles in the bottom band) */ lift?: number; /** short "PART 2/3" tag shown for the first ~3 s only (not on the title strip for the whole clip) */ partBadge?: string | null; /** false = remove . , ! ? ; : " from caption words (Ssemble-style 'remove punctuation') */ punctuation?: boolean;
+  width: number; height: number; preset?: string; emphasis?: string[]; resolveFont?: (candidates: string[]) => string | undefined; titleColor?: string; cta?: string | null; sizeScale?: number; /** caption pop/fade speed multiplier (>1 = faster); default 1 */ animScale?: number; /** size multiplier applied on top of the base scale (moment-type tuning) */ sizeMul?: number; /** vertical position override (Ssemble-style 'adjust position'); default = the preset's own */ titleBar?: 'black' | 'white' | 'off'; position?: 'top' | 'center' | 'bottom'; /** fraction of the height to raise bottom captions (source has its own subtitles in the bottom band) */ lift?: number; /** short "PART 2/3" tag shown for the first ~3 s only (not on the title strip for the whole clip) */ partBadge?: string | null; /** false = remove . , ! ? ; : " from caption words (Ssemble-style 'remove punctuation') */ punctuation?: boolean;
 }
 
 /** Word timeline for the clip window. Uses real per-word timestamps when the cue has them; else splits by word length (approximate). */
@@ -89,7 +89,7 @@ export function buildStyledAss(cues: Cue[], clipStart: number, clipEnd: number, 
   // Preset display font (Anton, Bebas Neue ...) only for Latin text and only when it is actually installed/bundled; otherwise keep the normal font.
   const dispFont = script === 'latin' && p.font && o.resolveFont ? o.resolveFont([p.font]) : undefined;
   if (dispFont) f = { font: dispFont };
-  const SC = Math.min(2.4, Math.max(0.7, o.sizeScale ?? Number(process.env.YT_CLIPS_CAPTION_SCALE ?? 1.9))); // owner: text was too small on a phone -> 25% bigger by default
+  const SC = Math.min(2.4, Math.max(0.7, (o.sizeScale ?? Number(process.env.YT_CLIPS_CAPTION_SCALE ?? 1.9)) * (o.sizeMul ?? 1))); // owner: text was too small on a phone -> 25% bigger by default
   const size = Math.round((H * p.sizePct * SC) / 100), outline = Math.max(2, Math.round((H * p.outlinePct) / 100)), shadow = Math.round((H * p.shadowPct) / 100);
   const align = p.position === 'bottom' ? 2 : p.position === 'center' ? 5 : 8;
   const marginV = p.position === 'bottom' ? Math.round(H * (0.2 + Math.min(0.2, Math.max(0, o.lift ?? 0)))) : p.position === 'top' ? Math.round(H * 0.16) : 0;
@@ -135,7 +135,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
   const F = (w: string) => { const fn = wordFont(w); const t = T(w); return fn ? `{\\fn${fn}}${t}{\\fn${f.font}}` : t; };
   const glow = p.glow ? '{\\blur5}' : '';
   const colorFor = (w: TWord, state: 'active' | 'spoken' | 'upcoming') => state === 'active' ? pal.active : state === 'upcoming' ? pal.upcoming : (emph.has(norm(w.w)) || NUMBERISH.test(w.w)) && norm(w.w) ? pal.emphasis : pal.base;
-  const popTag = (pct: number) => (pct === 100 ? '' : `\\fscx100\\fscy100\\t(0,90,\\fscx${pct}\\fscy${pct})\\t(90,200,\\fscx100\\fscy100)`);
+  const AN = Math.max(0.25, o.animScale ?? 1), ms = (n: number) => Math.max(10, Math.round(n / AN));
+  const popTag = (pct: number) => (pct === 100 ? '' : `\\fscx100\\fscy100\\t(0,${ms(90)},\\fscx${pct}\\fscy${pct})\\t(${ms(90)},${ms(200)},\\fscx100\\fscy100)`);
   const render = (chunk: TWord[], k: number, upto: number, showUpcoming: boolean): string => chunk.slice(0, upto).map((w, i) => {
     const state = i === k ? 'active' : i < k ? 'spoken' : 'upcoming';
     if (state === 'upcoming' && !showUpcoming) return '';
@@ -159,7 +160,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
       const a = w.a; const b = k + 1 < chunk.length ? chunk[k + 1]!.a : Math.max(chunkEnd, w.a + 0.05);
       if (b - a < 0.03) return;
       let text: string;
-      if (p.mode === 'one') text = `{\\fad(25,0)\\c${inl(pal.active)}\\fscx70\\fscy70\\t(0,110,\\fscx${p.pop}\\fscy${p.pop})\\t(110,200,\\fscx100\\fscy100)}${F(w.w)}`;
+      if (p.mode === 'one') text = `{\\fad(${ms(25)},0)\\c${inl(pal.active)}\\fscx70\\fscy70\\t(0,${ms(110)},\\fscx${p.pop}\\fscy${p.pop})\\t(${ms(110)},${ms(200)},\\fscx100\\fscy100)}${F(w.w)}`;
       else if (p.mode === 'type') text = chunk.slice(0, k + 1).map((x) => F(x.w)).join(' ');
       else if (p.mode === 'build') text = render(chunk, k, p.showUpcoming ? chunk.length : k + 1, p.showUpcoming);
       else text = render(chunk, k, chunk.length, true);

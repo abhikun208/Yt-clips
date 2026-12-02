@@ -49,3 +49,17 @@ test('own_only: the auto loop never queues to a mapped channel and advance() blo
   setSourcePolicy(store, 1, { mode: 'open' }); store.exec('DELETE FROM uploads'); await automationTick(store, cfg);
   assert.ok(store.get<{ n: number }>(`SELECT count(*) n FROM uploads WHERE channel_id=?`, b.id)!.n >= 1, 'open mode + mapping: queued for the second channel');
 });
+
+test('allowed_platforms: strict source -> platform routing (default all, explicit Distribute also refused)', async () => {
+  const { store, main } = setup();
+  const { getAllowedPlatforms, setAllowedPlatforms } = await import('../src/accounts/sourcepolicy.ts');
+  assert.equal(getAllowedPlatforms(store, 1), null, 'default = all');
+  assert.equal(sourceAllows(store, 1, main.id, 'instagram_reels').ok, true);
+  setAllowedPlatforms(store, 1, ['youtube_shorts']);
+  assert.deepEqual(getAllowedPlatforms(store, 1), ['youtube_shorts']);
+  assert.equal(sourceAllows(store, 1, main.id, 'youtube_shorts').ok, true);
+  const v = sourceAllows(store, 1, main.id, 'instagram_reels', true); assert.equal(v.ok, false); assert.match(v.reason!, /instagram_reels/);
+  assert.throws(() => setAllowedPlatforms(store, 1, ['nope']), /invalid/);
+  assert.equal(store.get('SELECT 1 FROM sources WHERE id=1 AND meta_json LIKE \'%uploadPolicy%\'' ), undefined, 'allowlist alone must not create a restrictive policy');
+  setAllowedPlatforms(store, 1, null); assert.equal(sourceAllows(store, 1, main.id, 'instagram_reels').ok, true);
+});
