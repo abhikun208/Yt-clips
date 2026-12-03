@@ -99,7 +99,7 @@ export async function advance(store: Store, cfg: Config, uploadId: number, o: { 
   }
   if (['QC_PASSED', 'UPLOAD_PENDING'].includes(u.state) && !o.approve) { // pacing: a channel never holds more than its daily cap of clips at once (waiting unlisted + published in the last 24h) - no burst of uploads
     const cap = Math.max(1, scheduleFor(cfg, dch, u.platform).perDayCap ?? 3);
-    const busy = store.get<{ n: number }>(`SELECT COUNT(*) n FROM uploads WHERE COALESCE(channel_id,0)=COALESCE((SELECT channel_id FROM uploads WHERE id=?),0) AND platform=? AND id<>? AND (state IN ('UPLOADING','UPLOAD_VERIFYING','UNLISTED_VERIFIED','SCHEDULED_OR_APPROVED') OR (state='PUBLISHED' AND updated_at >= datetime('now','-1 day')))`, uploadId, u.platform, uploadId)!.n;
+    const busy = store.get<{ n: number }>(`SELECT COUNT(*) n FROM uploads WHERE COALESCE(channel_id,0)=COALESCE((SELECT channel_id FROM uploads WHERE id=?),0) AND platform=? AND id<>? AND (state IN ('UPLOADING','UPLOAD_VERIFYING','UNLISTED_VERIFIED') OR (state='SCHEDULED_OR_APPROVED' AND COALESCE(scheduled_at,'') <= strftime('%Y-%m-%dT%H:%M:%fZ','now','+1 day')) OR (state='PUBLISHED' AND updated_at >= datetime('now','-1 day')))`, uploadId, u.platform, uploadId)!.n;
     if (busy >= cap) { store.exec(`UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, `DAILY_CAP: is channel par ${busy} clip pehle se upload/schedule hai (limit ${cap}/din) - agli clip tab jaayegi jab ek public ho jaaye`, uploadId); return { state: u.state, blocked: 'DAILY_CAP' }; }
   }
   let facts: ClipFacts; try { facts = await factsForClip(store, u.clip_id); } catch (e) { if (/^NOT_READY/.test((e as Error).message)) store.exec(`UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, (e as Error).message.slice(0, 400), uploadId); throw e; } // visible in the Queue tab instead of silently looping
@@ -256,7 +256,14 @@ export async function collectYoutubeComments(store: Store, cfg: Config): Promise
       const key = ch.slug === 'main' ? 'yt_channel_id' : `yt_channel_id:${ch.slug}`;
       let own = store.get<{ v: string }>(`SELECT v FROM kv WHERE k=?`, key)?.v ?? null;
       if (!own) { own = (await ad.whoami())?.id ?? null; if (own) store.exec(`INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, key, own); }
-      for (const u of ups) for (const c of await ad.listComments(u.remote_id, own)) { if (!ingestComment(store, 'youtube_shorts', c.id, c.text).duplicate) n++; }
+      for (const u of ups) {
+        if (store.get('SELECT 1 FROM kv WHERE k=?', `comments:skip:${u.remote_id}`)) continue; // known gone (deleted/private/not ours): never asked again
+        try { for (const c of await ad.listComments(u.remote_id, own)) { if (!ingestComment(store, 'youtube_shorts', c.id, c.text).duplicate) n++; } }
+        catch (e) { // one bad video must not stop the others (or repeat forever)
+          if (/HTTP 404|videoNotFound/i.test((e as Error).message)) { store.exec(`INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, `comments:skip:${u.remote_id}`, new Date().toISOString()); (await import('../util/log.ts')).info('comments collect: video skipped (videoNotFound - deleted/private/not on this channel)', { channel: ch.slug, remoteId: u.remote_id }); continue; }
+          throw e;
+        }
+      }
     } catch (e) { error = `${ch.slug}: ${(e as Error).message.slice(0, 160)}`; }
   }
   return error ? { videos, newComments: n, error } : { videos, newComments: n };

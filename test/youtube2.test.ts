@@ -75,3 +75,10 @@ test('funnel comment: only with the comment gate + liveUrl + scope, once per vid
     assert.match(JSON.stringify(s.st.comments[0]), /teamunknown\/live/); assert.equal((s.st.comments[0] as { snippet: { videoId: string } }).snippet.videoId, 'V1');
   } finally { s.close(); process.env = old; }
 });
+
+test('safePublishAt: past or <60s slots are moved to now+2min (invalidPublishAt guard); future slots untouched', async () => {
+  const { safePublishAt } = await import('../src/publish/youtube.ts'); const now = Date.parse('2026-12-02T10:00:00Z');
+  assert.equal(safePublishAt(new Date(now - 3600_000), now).getTime(), now + 120_000);
+  assert.equal(safePublishAt(new Date(now + 30_000), now).getTime(), now + 120_000);
+  const fut = new Date(now + 3 * 3600_000); assert.equal(safePublishAt(fut, now), fut);
+});

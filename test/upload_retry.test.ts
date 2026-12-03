@@ -54,3 +54,12 @@ test('automation skips an upload until retry_at, then picks it up again', async 
   const d = await automationTick(s, c);
   assert.equal(d.errors.length, 1, 'due: attempted again (clip file is a fake path here)');
 });
+
+test('uploadLimitExceeded / quota / auth errors never burn a retry and never become FAILED (they pause the channel instead)', async () => {
+  for (const msg of ['QUOTA_EXCEEDED: UPLOAD_LIMIT main: uploadLimitExceeded', 'AUTH_EXPIRED: login again', 'PUBLIC_URL_REQUIRED: set it']) {
+    const s = seed(); const c = cfg(); const bad = new DryRunAdapter(); bad.upload = async () => { throw new Error(msg); };
+    const id = queueUpload(s, 1, 'youtube_shorts'); await advanceUpload(s, c, bad, id, { facts }); await advanceUpload(s, c, bad, id, { facts });
+    for (let i = 0; i < 5; i++) await assert.rejects(advanceUpload(s, c, bad, id, { facts }));
+    const r = row(s, id); assert.equal(r.retry_count, 0, msg); assert.equal(r.retry_at, null); assert.notEqual(r.state, 'FAILED', msg);
+  }
+});

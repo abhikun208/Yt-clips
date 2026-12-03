@@ -57,6 +57,7 @@ export async function startFake(): Promise<Fake> {
     }
     if (u.pathname === '/youtube/v3/videos' && req.method === 'PUT') { const b = JSON.parse(body.toString()); const v = f.videos.get(b.id); if (!v) return send(res, 404, { error: { message: 'videoNotFound' } }); v.status = { ...b.status, uploadStatus: v.status.uploadStatus }; v.updateBody = b; return send(res, 200, v); }
     if (u.pathname === '/upload/youtube/v3/thumbnails/set') return send(res, f.opts.thumbStatus, f.opts.thumbStatus === 200 ? { items: [{}] } : { error: { message: 'forbidden' } });
+    if (u.pathname === '/youtube/v3/commentThreads' && u.searchParams.get('videoId') === 'gone') return send(res, 404, { error: { errors: [{ reason: 'videoNotFound' }], message: 'videoNotFound' } });
     if (u.pathname === '/youtube/v3/commentThreads') return send(res, 200, { items: [
       { snippet: { canReply: true, topLevelComment: { id: 'c1', snippet: { textOriginal: 'Ye kaise banaya?', authorDisplayName: 'A', authorChannelId: { value: 'UCviewer' } } } } },
       { snippet: { canReply: true, topLevelComment: { id: 'c2', snippet: { textOriginal: 'Great video', authorDisplayName: 'Me', authorChannelId: { value: 'UC123' } } } } },

@@ -61,3 +61,18 @@ test('LLM reply drafts: natural reply replaces the rule draft (draft status kept
   assert.equal((await llmDraftReplies(store, [{ baseUrl: 'http://x/v1', model: 'm' }], { fetchFn })).tried, 0, 'one try per comment'); void a; void b;
   assert.ok(!acceptableReply('call 9876543210') && !acceptableReply('100% guarantee') && acceptableReply('Shukriya! Agle video me aur detail dunga.'));
 });
+
+test('comments collect: a deleted/foreign video (404 videoNotFound) is skipped once and remembered; it never blocks the other videos or repeats', async () => {
+  const f = await startFake(); const old = { ...process.env };
+  Object.assign(process.env, { YT_API_BASE: f.base, YT_OAUTH_BASE: f.base, YT_OAUTH_CLIENT_ID: 'c', YT_OAUTH_CLIENT_SECRET: 's' });
+  try {
+    const dataDir = tmpDir(); const secrets = new SecretStore(join(dataDir, 'secrets'), undefined); secrets.write('youtube', { refresh_token: 'REFRESH-TOKEN-XYZ' });
+    const store = new Store(':memory:'); store.exec(`INSERT INTO videos(id,path,fingerprint) VALUES (1,'/x','f')`);
+    for (const i of [1, 2]) { store.exec(`INSERT INTO candidates(id,video_id,start_sec,end_sec,score,fingerprint) VALUES (?,1,0,5,.5,?)`, i, `c${i}`); store.exec(`INSERT INTO clips(id,candidate_id,output_id) VALUES (?,?,?)`, i, i, `o${i}`); }
+    store.exec(`INSERT INTO uploads(clip_id,platform,state,idempotency_key,remote_id) VALUES (1,'youtube_shorts','PUBLISHED','k1','gone'),(2,'youtube_shorts','PUBLISHED','k2','vid1')`);
+    const cfg = loadConfig(process.cwd(), { dataDir, overrides: { comments: { maxRepliesPerDay: 2, minGapSec: 0 } } });
+    const r = await collectYoutubeComments(store, cfg); assert.equal(r.error, undefined, JSON.stringify(r)); assert.equal(r.newComments, 3, 'the good video was still collected');
+    assert.ok(store.get(`SELECT 1 FROM kv WHERE k='comments:skip:gone'`), 'remembered');
+    const again = await collectYoutubeComments(store, cfg); assert.equal(again.error, undefined);
+  } finally { await f.close(); for (const k of Object.keys(process.env)) if (!(k in old)) delete process.env[k]; Object.assign(process.env, old); }
+});

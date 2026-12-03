@@ -90,3 +90,4 @@ P1-P5 of the owner's "CONTINUE EXISTING YT-CLIPS" prompt done in code (see PROGR
 - (2026-12-01) PROGRESS (82): non-main channel never falls back to main's Meta Page (AUTH_NOT_CONNECTED until own Page chosen); ROOT_CAUSE.md written. NOT committed/pushed: latest owner prompt says 'Do not commit or push'. Full suite result below.
 - Full suite (channel isolation): 700 pass / 0 fail / 0 cancelled of 701 (1 skipped). UNCOMMITTED by owner prompt.
 - (2026-12-02) PROGRESS (83): Viral Engine Overhaul items 1-5 implemented + focused tests green; item 6 already existed. Full suite result below.
+- (2026-12-02) PROGRESS (84): fair-share/daily-cap/comments/publishAt root-cause fixes, UNCOMMITTED (owner: no commit without approval). Full suite result in report.

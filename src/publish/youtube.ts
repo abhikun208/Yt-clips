@@ -266,11 +266,14 @@ export class YouTubeAdapter implements Adapter {
   async publish(id: string, at: Date | null): Promise<void> {
     const cur = await this.getVideo(id, 'status'); if (!cur) throw new Error(`remote video ${id} not found`);
     const keep: Record<string, unknown> = {}; for (const k of ['embeddable', 'license', 'publicStatsViewable', 'selfDeclaredMadeForKids', 'containsSyntheticMedia']) if (cur.status?.[k] !== undefined) keep[k] = cur.status[k];
-    const status = at ? { ...keep, privacyStatus: 'private', publishAt: at.toISOString() } : { ...keep, privacyStatus: 'public' };
+    const status = at ? { ...keep, privacyStatus: 'private', publishAt: safePublishAt(at).toISOString() } : { ...keep, privacyStatus: 'public' };
     this.charge('update'); const r = await this.req(`${API()}/youtube/v3/videos?part=status`, { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id, status }), retry: false });
     if (!r.ok) throw await this.apiError(r, 'videos.update');
   }
 }
+
+/** YouTube rejects publishAt that is not strictly in the future (invalidPublishAt): a slot that already passed (or is < 60s away) is moved to now+2min instead of being sent as-is. */
+export function safePublishAt(at: Date, now = Date.now()): Date { return at.getTime() > now + 60_000 ? at : new Date(now + 120_000); }
 
 /** YouTube trims/normalises titles (whitespace, < > are stripped): compare the way the platform stores them. */
 export const normTitle = (t: unknown): string => String(t ?? '').normalize('NFC').replace(/[<>]/g, '').replace(/\s+/g, ' ').trim();

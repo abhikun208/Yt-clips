@@ -64,5 +64,5 @@ cv2.FaceDetectorYN.create = lambda *a: types.SimpleNamespace(setInputSize=lambda
 print(facedet.load(cv2)(Img(640, 360)))
 `;
   const r = spawnSync('python3', ['-I', '-c', py], { encoding: 'utf8', env: { ...process.env, YT_CLIPS_DATA_DIR: d } }); assert.equal(r.status, 0, r.stderr);
-  const [a, b] = r.stdout.trim().split('\n'); assert.match(a!, /^\[\(32, 65, 64, 65\)\]$/, a); assert.equal(b, '[]');
+  const [a, b] = r.stdout.trim().split('\n'); assert.match(a!, /^\[\(32, 65, 64, 65\)\]$/, a!); assert.equal(b, '[]');
 });
