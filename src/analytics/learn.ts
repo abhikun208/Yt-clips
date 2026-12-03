@@ -106,3 +106,25 @@ export function evaluateChange(store: Store, id: number, now = Date.now()): Chan
 }
 
 export function learningReport(store: Store, now = Date.now()): { analysis: Analysis; changes: Change[] } { return { analysis: analyze(collectObservations(store, now)), changes: changes(store) }; }
+
+/* ---- category selection weights (owner rule): per channel, category median views / channel median >1.5 (n>=8) => weight up, <0.6 => down.
+ * Stored in kv (`learn:catw:<channelId>`), each change logged with its reason. Only feeds clip SELECTION priors; never touches schedule or routing. ---- */
+export const CAT_MIN_N = 8; export const CAT_STEP = 0.1; export const CAT_MIN = 0.7; export const CAT_MAX = 1.3;
+export interface CatWeightChange { category: string; n: number; ratio: number; from: number; to: number; reason: string }
+export const categoryWeights = (store: Store, channelId: number): Record<string, number> => { try { const v = store.get<{ v: string }>('SELECT v FROM kv WHERE k=?', `learn:catw:${channelId}`)?.v; return v ? (JSON.parse(v) as { weights: Record<string, number> }).weights ?? {} : {}; } catch { return {}; } };
+export function updateCategoryWeights(store: Store, channelId: number, now = Date.now()): { applied: CatWeightChange[]; skipped: string } {
+  const obs = collectObservations(store, now).filter((o) => o.channelId === channelId);
+  if (obs.length < MIN_TOTAL) return { applied: [], skipped: `need >= ${MIN_TOTAL} judged clips, have ${obs.length}` };
+  const overall = median(obs.map((o) => o.views)); if (!(overall > 0)) return { applied: [], skipped: 'channel median views is 0' };
+  const g = new Map<string, number[]>(); for (const o of obs) g.set(o.category, [...(g.get(o.category) ?? []), o.views]);
+  const weights = categoryWeights(store, channelId); const applied: CatWeightChange[] = [];
+  for (const [category, v] of g) {
+    if (v.length < CAT_MIN_N) continue; const ratio = median(v) / overall; const from = weights[category] ?? 1; let to = from;
+    if (ratio > 1.5) to = Math.min(CAT_MAX, +(from + CAT_STEP).toFixed(2)); else if (ratio < 0.6) to = Math.max(CAT_MIN, +(from - CAT_STEP).toFixed(2));
+    if (to === from) continue; weights[category] = to;
+    const reason = `category "${category}" median ${Math.round(median(v))} views = ${ratio.toFixed(2)}x channel median ${Math.round(overall)} (n=${v.length}) -> selection weight ${from} -> ${to}`;
+    applied.push({ category, n: v.length, ratio: +ratio.toFixed(2), from, to, reason }); info('learning: category weight changed', { channelId, reason });
+  }
+  if (applied.length) { const prev = (() => { try { return (JSON.parse(store.get<{ v: string }>('SELECT v FROM kv WHERE k=?', `learn:catw:${channelId}`)?.v ?? '{}') as { log?: unknown[] }).log ?? []; } catch { return []; } })(); kvSet(store, `learn:catw:${channelId}`, JSON.stringify({ weights, log: [...prev, ...applied.map((a) => ({ at: new Date(now).toISOString(), ...a }))].slice(-50) })); }
+  return { applied, skipped: applied.length ? '' : 'no category crossed the >1.5x / <0.6x threshold with n>=8' };
+}

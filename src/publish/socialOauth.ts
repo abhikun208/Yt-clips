@@ -122,6 +122,8 @@ export async function handleCallback(store: Store, cfg: Config, app: SocialApp, 
   const pages = await getJ(`${graph()}/me/accounts?${new URLSearchParams({ fields: 'id,name,access_token,instagram_business_account', access_token: user })}`);
   type PageRow = { id: string; name: string; access_token: string; instagram_business_account?: { id: string } };
   const list = (pages.data ?? []) as PageRow[];
+  // ONE login -> ALL Pages: /me/accounts is paged (25 per page); follow paging.next (same Graph host only) so no asset the person ticked is lost
+  for (let nx = (pages.paging as { next?: string } | undefined)?.next, n = 0; nx && n < 8 && nx.startsWith(graph()); n++) { const more = await getJ(nx); for (const pg3 of (more.data ?? []) as PageRow[]) if (!list.some((x) => x.id === pg3.id)) list.push(pg3); nx = (more.paging as { next?: string } | undefined)?.next; }
   // Facebook Login for Business / Business-portfolio Pages: /me/accounts can be empty even though the owner ticked the Page in the dialog. The chosen assets are listed in the token's granular scopes (debug_token), so read the Pages from there.
   // Business-portfolio Pages: ask the businesses the person belongs to (needs business_management)
   if (!list.length) {

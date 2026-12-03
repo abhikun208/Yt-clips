@@ -70,7 +70,7 @@ export function hourStats(store: Store, tz: string, platform?: string, channelId
 /** below this many future-scheduled uploads the planner goes ASAP */
 export const ASAP_QUEUE_DEPTH = 5;
 export function planFromStore(store: Store, o: { n: number; tz: string; cfg: SchedConfig; from?: Date; platform?: string; channelId?: number; asap?: boolean }) {
-  const rows = store.all<{ scheduled_at: string; channel_id: number | null; platform: string }>(`SELECT scheduled_at, channel_id, platform FROM uploads WHERE scheduled_at IS NOT NULL AND state IN ('SCHEDULED_OR_APPROVED','PUBLISHED')`).filter((r) => !o.platform || r.platform === o.platform); // an account's day cap / min gap count only ITS OWN platform: a YouTube post must not push the same channel's Facebook/Instagram post hours later
+  const rows = store.all<{ scheduled_at: string; channel_id: number | null; platform: string }>(`SELECT scheduled_at, channel_id, platform FROM uploads WHERE scheduled_at IS NOT NULL AND state IN ('SCHEDULED_OR_APPROVED','PUBLISHED','UNLISTED_VERIFIED')`).filter((r) => !o.platform || r.platform === o.platform); // an account's day cap / min gap count only ITS OWN platform: a YouTube post must not push the same channel's Facebook/Instagram post hours later
   const toD = (r: { scheduled_at: string }) => new Date(r.scheduled_at);
   const ok = (d: Date) => !Number.isNaN(d.getTime());
   const mine = o.channelId === undefined ? rows : rows.filter((r) => r.channel_id === o.channelId);
@@ -81,4 +81,12 @@ export function planFromStore(store: Store, o: { n: number; tz: string; cfg: Sch
   const depth = mine.map(toD).filter((d) => ok(d) && d.getTime() > from.getTime()).length; // future-scheduled jobs of this account+platform
   const asap = o.asap ?? depth < ASAP_QUEUE_DEPTH; // thin queue => upload the next clip right away (within cap/gap/quiet hours)
   return { samples: stats.reduce((a, s) => a + s.samples, 0), slots: planSlots(o.n, { from, tz: o.tz, cfg: o.cfg, stats, existing: mine.map(toD).filter(ok), others, asap }) };
+}
+
+/**
+ * Plan ONE slot and reserve it (write uploads.scheduled_at) inside a single BEGIN IMMEDIATE transaction. Two overlapping ticks (or two
+ * processes on the same DB) can therefore never pick the same slot: the second one sees the first one's reservation. null = no slot.
+ */
+export function reserveSlot(store: Store, uploadId: number, o: Omit<Parameters<typeof planFromStore>[1], 'n'>): Date | null {
+  return store.tx(() => { const at = planFromStore(store, { ...o, n: 1 }).slots[0]?.at ?? null; if (at) store.exec('UPDATE uploads SET scheduled_at=?, updated_at=datetime(\'now\') WHERE id=?', at.toISOString(), uploadId); return at; });
 }

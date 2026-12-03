@@ -6,7 +6,9 @@ import { run, which } from '../util/proc.ts';
 import { warn, info } from '../util/log.ts';
 import { sttCreds, sttCandidates } from '../ai/settings.ts';
 /** primer: keeps Hindi words in simple Roman letters instead of garbled / Urdu-script output */
-const HINGLISH_PRIMER = 'Ye ek Hindi-English mix (Hinglish) video hai. Bhai, yaar, scene, clutch, squad, headshot, rank, boss, game, live, stream.';
+const HINGLISH_PRIMER = 'Ye ek Hindi-English mix (Hinglish) video hai. Bhai, yaar, scene, clutch, squad, headshot, rank, boss, game, live, stream, Free Fire, bundle, elite pass, OP.';
+/** Prompt actually sent to Whisper: caller/config/primer text PLUS the UI custom dictionary (never dropped, never duplicated). Whisper reads ~224 tokens, so cap length. */
+export const effectiveSttPrompt = (cfg: Config, hintPrompt?: string): string => { const base = hintPrompt ?? cfg.stt.prompt ?? HINGLISH_PRIMER; const low = base.toLowerCase(); const extra = [...new Set((cfg.stt.dictionary ?? []).map((w) => w.trim()).filter((w) => w && !low.includes(w.toLowerCase())))]; return (extra.length ? `${base} Words: ${extra.join(', ')}.` : base).slice(0, 560); };
 import { transcribeViaApi } from './sttApi.ts';
 import { transcribeViaGemini } from './geminiStt.ts';
 import { llmChain } from '../ai/settings.ts';
@@ -131,10 +133,10 @@ async function transcribeCore(cfg: Config, videoPath: string, hint: { language?:
     if (cfg.stt.engine === 'api' && !networkDown && !networkCooling && alive.length === 0 && (cands.length > 0 || sttCreds(cfg))) return { status: 'failed', cues: [], engine: 'api', error: 'STT provider rejected the key or is cooling down' };
     for (const api of alive) { // saved STT key first, then any other Groq/OpenAI key this install knows: one rejected / out-of-credit key must not silence captions while another works
       try {
-        let r = await transcribeViaApi(videoPath, cfg.dirs.tmp, api, { language: sttLang(cfg, hint.language), prompt: hint.prompt ?? cfg.stt.prompt ?? HINGLISH_PRIMER });
+        let r = await transcribeViaApi(videoPath, cfg.dirs.tmp, api, { language: sttLang(cfg, hint.language), prompt: effectiveSttPrompt(cfg, hint.prompt) });
         if (r.cues.length && /-turbo/i.test(api.model)) { // Groq's turbo model is a pruned whisper that mishears Hindi/Hinglish more: when its own output looks junky, ask the full large-v3 (same key, ~seconds) before the slow Gemini detour
           const { checkTranscript } = await import('./sanity.ts'); const q0 = checkTranscript(r.cues);
-          if (q0.badRatio > 0.3) { try { const r2 = await transcribeViaApi(videoPath, cfg.dirs.tmp, { ...api, model: api.model.replace(/-turbo/i, '') }, { language: sttLang(cfg, hint.language), prompt: hint.prompt ?? cfg.stt.prompt ?? HINGLISH_PRIMER }); const q1 = r2.cues.length ? checkTranscript(r2.cues) : null; if (q1 && q1.badRatio < q0.badRatio) { info('groq turbo output looked junky: whisper-large-v3 gave a cleaner transcript', { before: +q0.badRatio.toFixed(2), after: +q1.badRatio.toFixed(2) }); r = r2; } else warn('whisper-large-v3 retry did not help (the audio itself is hard: music/noise/dialect) - trying the next engine', { turbo: +q0.badRatio.toFixed(2), large: q1 ? +q1.badRatio.toFixed(2) : 'no text' }); } catch (e2) { warn('groq whisper-large-v3 retry failed', { err: (e2 as Error).message.slice(0, 120) }); } }
+          if (q0.badRatio > 0.3) { try { const r2 = await transcribeViaApi(videoPath, cfg.dirs.tmp, { ...api, model: api.model.replace(/-turbo/i, '') }, { language: sttLang(cfg, hint.language), prompt: effectiveSttPrompt(cfg, hint.prompt) }); const q1 = r2.cues.length ? checkTranscript(r2.cues) : null; if (q1 && q1.badRatio < q0.badRatio) { info('groq turbo output looked junky: whisper-large-v3 gave a cleaner transcript', { before: +q0.badRatio.toFixed(2), after: +q1.badRatio.toFixed(2) }); r = r2; } else warn('whisper-large-v3 retry did not help (the audio itself is hard: music/noise/dialect) - trying the next engine', { turbo: +q0.badRatio.toFixed(2), large: q1 ? +q1.badRatio.toFixed(2) : 'no text' }); } catch (e2) { warn('groq whisper-large-v3 retry failed', { err: (e2 as Error).message.slice(0, 120) }); } }
         }
         if (!r.cues.length) return { status: 'no_speech', cues: [], engine: 'api', language: r.language };
         deadKeys.delete(keyId(api)); lastApiSttError = null; writeFileSync(videoPath.replace(/\.[^.]+$/, '') + '.json', JSON.stringify(r.cues)); info('transcribed', { engine: 'api', model: api.model, host: (() => { try { return new URL(api.baseUrl).host; } catch { return '?'; } })(), cues: r.cues.length, language: r.language });
@@ -146,7 +148,7 @@ async function transcribeCore(cfg: Config, videoPath: string, hint: { language?:
   const pick = await pickLocal(cfg);
   if (pick?.id === 'voicestudio') {
     try {
-      const r = await transcribeViaApi(videoPath, cfg.dirs.tmp, { baseUrl: voiceStudioUrl(cfg) + '/v1', apiKey: '', model: cfg.stt.model }, { language: sttLang(cfg, hint.language), prompt: hint.prompt ?? cfg.stt.prompt ?? HINGLISH_PRIMER });
+      const r = await transcribeViaApi(videoPath, cfg.dirs.tmp, { baseUrl: voiceStudioUrl(cfg) + '/v1', apiKey: '', model: cfg.stt.model }, { language: sttLang(cfg, hint.language), prompt: effectiveSttPrompt(cfg, hint.prompt) });
       if (!r.cues.length) return { status: 'no_speech', cues: [], engine: 'voicestudio', language: r.language };
       writeFileSync(videoPath.replace(/\.[^.]+$/, '') + '.json', JSON.stringify(r.cues)); info('transcribed', { engine: 'voicestudio', cues: r.cues.length });
       return { status: 'ok', cues: r.cues, language: r.language, engine: 'voicestudio' };

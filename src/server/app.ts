@@ -558,6 +558,7 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
       if (p === '/api/analytics/collect' && m === 'POST') return json(res, 200, { results: await collectAnalytics(store, analyticsProviders(store, cfg)) });
       if (p === '/api/analytics/breakdown' && m === 'GET') return json(res, 200, analyticsBreakdown(store));
       if (p === '/api/learning' && m === 'GET') { const L = await import('../analytics/learn.ts'); return json(res, 200, L.learningReport(store)); }
+      if (p === '/api/learning/weights' && m === 'POST') { const L = await import('../analytics/learn.ts'); return json(res, 200, { channels: listChannels(store).map((ch) => ({ slug: ch.slug, ...L.updateCategoryWeights(store, ch.id), weights: L.categoryWeights(store, ch.id) })) }); }
       if (p === '/api/learning/propose' && m === 'POST') { const L = await import('../analytics/learn.ts'); return json(res, 200, { proposed: L.proposeChanges(store) }); }
       { const lm = p.match(/^\/api\/learning\/(\d+)\/(apply|revert|evaluate)$/); if (lm && m === 'POST') { const L = await import('../analytics/learn.ts'); try { const id = Number(lm[1]); return json(res, 200, { change: lm[2] === 'apply' ? L.applyChange(store, id) : lm[2] === 'revert' ? L.revertChange(store, id) : L.evaluateChange(store, id) }); } catch (e) { return json(res, 400, { error: (e as Error).message }); } } }
       if (p === '/api/analytics' && m === 'GET') return json(res, 200, { platforms: analyticsSummary(store, cfg.timezone, (pl) => hourStats(store, cfg.timezone, pl)) });

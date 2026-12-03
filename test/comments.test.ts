@@ -31,7 +31,7 @@ test('comments: collect (own comment dropped, spam flagged), approval flow, link
     const store = new Store(':memory:'); store.exec(`INSERT INTO videos(id,path,fingerprint) VALUES (1,'/x','f')`); store.exec(`INSERT INTO candidates(id,video_id,start_sec,end_sec,score,fingerprint) VALUES (1,1,0,5,.5,'c')`); store.exec(`INSERT INTO clips(id,candidate_id,output_id) VALUES (1,1,'o')`);
     store.exec(`INSERT INTO uploads(clip_id,platform,state,idempotency_key,remote_id) VALUES (1,'youtube_shorts','PUBLISHED','k','vid1')`);
     const cfgOff = loadConfig(process.cwd(), { dataDir, overrides: { comments: { maxRepliesPerDay: 2, minGapSec: 0 } } });
-    const r = await collectYoutubeComments(store, cfgOff); assert.equal(r.newComments, 3, JSON.stringify(r)); assert.equal((await collectYoutubeComments(store, cfgOff)).newComments, 0, 'idempotent');
+    const r = await collectYoutubeComments(store, cfgOff); assert.equal(r.newComments, 3, JSON.stringify(r)); assert.ok(r.steps.videosEligible >= 1 && r.steps.threadsFetched >= r.steps.newComments, 'chain step counts: ' + JSON.stringify(r.steps)); assert.equal(r.steps.inApprovalQueue >= r.steps.draftsCreated, true); assert.equal((await collectYoutubeComments(store, cfgOff)).newComments, 0, 'idempotent');
     const rows = store.all<any>('SELECT remote_id, class, status, draft FROM comments ORDER BY remote_id'); assert.deepEqual(rows.map((x) => x.remote_id), ['c1', 'c3', 'c4']);
     assert.equal(rows[0].class, 'question'); assert.equal(rows[1].status, 'flagged'); assert.equal(rows[1].draft, null); assert.equal(rows[2].class, 'praise');
     const id = (rid: string) => store.get<{ id: number }>('SELECT id FROM comments WHERE remote_id=?', rid)!.id;

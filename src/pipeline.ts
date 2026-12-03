@@ -8,6 +8,7 @@ import { enqueue, claim, completeJob, failJob, extendLease } from './db.ts';
 import type { Config } from './config.ts';
 import { analyzeVideo } from './analysis/analyzer.ts';
 import { renderCandidate } from './edit/render.ts';
+import { defaultCaptionPosition } from './edit/captionPresets.ts';
 import { loadTranscript, type Cue } from './analysis/transcript.ts';
 import { metaForClip } from './seo/clipmeta.ts';
 import { llmMetadata } from './seo/llm.ts';
@@ -56,12 +57,13 @@ async function handle(store: Store, cfg: Config, job: Job): Promise<void> {
     const hk = store.get<{ hook: string | null }>('SELECT hook FROM candidates WHERE id=?', id)?.hook ?? undefined;
     const ch = channelOfVideo(store, meta.video_id);
     const hook = cfg.edit.hookTitle !== true ? null : realHook(meta.transcript ?? '', hk); // null => render derives one from the clip's own speech, or burns nothing
-    const r = await renderCandidate(store, cfg, id, { ...(cfg.edit.hookTitle !== true ? { title: null } : hook ? { hook } : {}), ...(ch.config.captionPreset ? { captionPreset: ch.config.captionPreset } : {}) });
+    const capPos = defaultCaptionPosition(meta.category, ch.config.captionPreset ?? cfg.edit.captionPreset); // gaming/action: centre captions cover the subject -> bottom
+    const r = await renderCandidate(store, cfg, id, { ...(cfg.edit.hookTitle !== true ? { title: null } : hook ? { hook } : {}), ...(ch.config.captionPreset ? { captionPreset: ch.config.captionPreset } : {}), ...(capPos ? { captionPosition: capPos } : {}) });
     // Auto-QA: a render that fails the measured checks (wrong size, no audio, black frames, decode errors...) is redone ONCE with the risky extras off
     // (face-track crop, close-ups, speed ramp, jump cuts, beats, vfx), then a 2nd time; only the 3rd failure is reported to the owner.
     let res = r; for (let k = 1; k <= 2 && !res.qcPass; k++) {
       warn('render failed QC - retrying with safe settings', { candidate: id, attempt: k });
-      res = await renderCandidate(store, cfg, id, { ...(cfg.edit.hookTitle !== true ? { title: null } : hook ? { hook } : {}), ...(ch.config.captionPreset ? { captionPreset: ch.config.captionPreset } : {}), closeups: false, speedRamp: false, jumpCuts: false, beats: false, faceTrack: false, vfx: { lut: false, grain: false, particles: false, lightLeak: false, flash: false, progress: false } });
+      res = await renderCandidate(store, cfg, id, { ...(cfg.edit.hookTitle !== true ? { title: null } : hook ? { hook } : {}), ...(ch.config.captionPreset ? { captionPreset: ch.config.captionPreset } : {}), ...(capPos ? { captionPosition: capPos } : {}), closeups: false, speedRamp: false, jumpCuts: false, beats: false, faceTrack: false, vfx: { lut: false, grain: false, particles: false, lightLeak: false, flash: false, progress: false } });
     }
     if (!res.qcPass) void notify(store, cfg, `qc:${id}`, `⚠️ Yt-clips: clip (candidate ${id}) 3 baar render hua par quality-check fail raha. Review tab me dekho.`);
     if (res.qcPass) { try { const { dubClip } = await import('./edit/dub.ts'); const dr = await dubClip(store, cfg, res.clipId); if (dr.status !== 'skipped') info('dub', { clip: res.clipId, ...dr }); } catch (e) { warn('dub step failed; clip kept as rendered', { err: (e as Error).message.slice(0, 100) }); } } // English speech -> natural Hindi voice-over (own post-render step)

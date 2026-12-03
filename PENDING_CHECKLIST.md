@@ -182,3 +182,5 @@
 - [ ] (2026-12-02) OWNER: new build; Sources tab -> source -> "Select Target Platforms" (default all). Watch the red banner on Home for upload retries. Moments with no punchline are now rejected (requireArc) - tell me if too strict.
 - [ ] (2026-12-02) NOT DONE: viral-style template hook overlays by moment type (conflicts with the no-fake-text rule), real CTR prediction (only checklist score), facecam layout on real footage UNVERIFIED.
 - [ ] (2026-12-02) OWNER: IG/FB still need PUBLIC_URL/tunnel (config, not code). Backlog of 100+ queued clips: consider letting it drain; DAILY_CAP now counts next-24h only.
+
+- [ ] Owner: .srt/.txt transcript (caption words), raw+edited clip (jump_cuts), title-strip skip needs render.ts unlock, approve commit/push. Run POST /api/learning/weights after >=12 judged clips.

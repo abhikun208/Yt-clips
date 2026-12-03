@@ -1,3 +1,4 @@
+import { defaultCaptionPosition } from '../edit/captionPresets.ts';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Store } from '../db.ts';
@@ -61,7 +62,8 @@ export async function rerenderClip(store: Store, cfg: Config, id: number, opts: 
   if (opts.captionPreset && opts.captionPreset !== 'none' && !getPreset(opts.captionPreset)) throw new Error('invalid: unknown caption preset');
   const next = (store.get<{ v: number }>('SELECT COALESCE(MAX(variant),0)+1 v FROM clips WHERE candidate_id=?', c.candidate_id)?.v) ?? 1;
   const md = c.metadata_json ? (JSON.parse(c.metadata_json) as Metadata) : null;
-  const r = await renderCandidate(store, cfg, c.candidate_id, { ...opts, variant: next, title: md ? md.title.replace(/ ?#\w+/g, '') : null });
+  const capPos = opts.captionPosition ? undefined : defaultCaptionPosition(store.get<{ category: string | null }>('SELECT category FROM candidates WHERE id=?', c.candidate_id)?.category, opts.captionPreset ?? cfg.edit.captionPreset); // owner's explicit position always wins
+  const r = await renderCandidate(store, cfg, c.candidate_id, { ...opts, ...(capPos ? { captionPosition: capPos } : {}), variant: next, title: md ? md.title.replace(/ ?#\w+/g, '') : null });
   if (c.metadata_json) {
     const th = await makeThumbnail(r.editedPath, join(cfg.dirs.thumbnails, `${r.outputId}.jpg`), md?.thumbnailText ?? '').catch(() => null);
     store.exec('UPDATE clips SET metadata_json=?, thumbnail_path=? WHERE id=?', c.metadata_json, th?.path ?? null, r.clipId);

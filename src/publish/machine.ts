@@ -107,7 +107,9 @@ export function queueUpload(store: Store, clipId: number, platform: string, chan
   const ex = store.get<{ id: number }>('SELECT id FROM uploads WHERE idempotency_key=?', key);
   if (ex) return ex.id; // never queue duplicates
   const chId = channelId ?? own;
-  const r = store.exec('INSERT INTO uploads(clip_id, platform, state, idempotency_key, channel_id, destination_id) VALUES (?,?,?,?,?,?)', clipId, platform, clip.qc_pass ? 'QC_PASSED' : 'QC_FAILED', key, chId, destinationId ?? null);
+  // UNIQUE(idempotency_key) is the real guard: when another tick/process inserted the same job between our SELECT and INSERT, return that job (never throw, never a second row)
+  const r = store.exec('INSERT INTO uploads(clip_id, platform, state, idempotency_key, channel_id, destination_id) VALUES (?,?,?,?,?,?) ON CONFLICT(idempotency_key) DO NOTHING', clipId, platform, clip.qc_pass ? 'QC_PASSED' : 'QC_FAILED', key, chId, destinationId ?? null);
+  if (!r.changes) return store.get<{ id: number }>('SELECT id FROM uploads WHERE idempotency_key=?', key)!.id;
   store.logState('upload', r.lastId, null, clip.qc_pass ? 'QC_PASSED' : 'QC_FAILED', 'queued');
   return r.lastId;
 }

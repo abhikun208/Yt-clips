@@ -114,3 +114,20 @@ test('Meta: a second login merges Pages and keeps the default account; TikTok se
     assert.equal(listDestinations(store, cfg).filter((d) => d.platform === 'tiktok').length, 2);
   } finally { g.s.close(); delete process.env.GRAPH_API_BASE; delete process.env.TIKTOK_API_BASE; }
 });
+
+test('Meta: ONE login with many Pages (paged /me/accounts) stores every Page, each as its own destination', async () => {
+  let base = '';
+  const g = await fake((u) => {
+    if (u.pathname.endsWith('/oauth/access_token')) return { access_token: 'U-x' };
+    if (u.pathname.endsWith('/me/accounts')) return u.searchParams.get('page') === '2' ? { data: [{ id: 'P3', name: 'Three', access_token: 'PT3', instagram_business_account: { id: 'I3' } }] } : { data: [{ id: 'P1', name: 'One', access_token: 'PT1' }, { id: 'P2', name: 'Two', access_token: 'PT2', instagram_business_account: { id: 'I2' } }], paging: { next: `${base}/me/accounts?page=2&access_token=U-x` } };
+    if (u.pathname.endsWith('/me/permissions')) return { data: [{ permission: 'pages_show_list', status: 'granted' }] };
+    return {};
+  });
+  base = g.base; process.env.GRAPH_API_BASE = g.base;
+  try {
+    const { cfg, store, sec } = env(); saveAppCreds(cfg, 'facebook', 'fid-12345', 'fsecret-12345');
+    const st = new URL(startAuth(store, cfg, 'facebook', 'https://x.example')).searchParams.get('state')!; await handleCallback(store, cfg, 'facebook', { code: 'x', state: st }, 'https://x.example');
+    assert.deepEqual(sec.read<{ pages: { id: string }[] }>('meta-pages')!.pages.map((p) => p.id).sort(), ['P1', 'P2', 'P3'], 'page 2 followed');
+    assert.deepEqual(listDestinations(store, cfg).map((d) => d.id).sort(), ['fb:P1', 'fb:P2', 'fb:P3', 'ig:I2', 'ig:I3']);
+  } finally { g.s.close(); delete process.env.GRAPH_API_BASE; }
+});

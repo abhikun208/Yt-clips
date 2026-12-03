@@ -27,12 +27,14 @@ export interface MomentCfg {
   maxEvents: number; clusterSec: number; coverageGapSec: number; preRollSec: number; postRollSec: number; setupLookbackSec: number; dupIoU: number; distinctMinGapSec: number;
   /** narrative-arc gate: a spoken clip with no setup->payoff pattern, no reaction/laughter, no gaming/visual/external signal has no punchline -> REJECTED */
   requireArc: boolean;
+  /** a clip must not end mid-thought (hanging question / trailing connector): extend to the answer within maxSec, else REJECT as incomplete_payoff */
+  requireCompleteEnd: boolean;
 }
 export const DEFAULT_MOMENT_CFG: MomentCfg = {
   minSec: 15, maxSec: 60, targetSec: 35,
   weights: { interest: 0.16, hook: 0.1, significance: 0.16, payoff: 0.14, context: 0.1, uniqueness: 0.06, reaction: 0.08, audio: 0.06, visual: 0.08, editing: 0.06 },
   tiers: { exceptional: 0.72, strong: 0.56, conditional: 0.4 },
-  maxEvents: 600, clusterSec: 8, coverageGapSec: 240, preRollSec: 6, postRollSec: 8, setupLookbackSec: 18, dupIoU: 0.6, distinctMinGapSec: 8, requireArc: true,
+  maxEvents: 600, clusterSec: 8, coverageGapSec: 240, preRollSec: 6, postRollSec: 8, setupLookbackSec: 18, dupIoU: 0.6, distinctMinGapSec: 8, requireArc: true, requireCompleteEnd: true,
 };
 export interface Moment {
   start: number; end: number; duration: number; tier: Tier; score: number; confidence: number; pattern: Pattern; kinds: EventKind[]; peakAt: number;
@@ -132,7 +134,19 @@ function expand(seed: Seed, inp: MomentInput, sents: Sentence[], words: Word[], 
   if (b - a > c.maxSec) { const na = b - c.maxSec; setupLost = pat.setupStart !== null && na > pat.setupStart; a = na; const nx = sents.find((s) => s.start >= a - 0.01 && s.start - a <= 3); if (nx) a = nx.start - 0.08; }
   if (b - a < c.minSec) { b = Math.min(inp.hi, a + c.minSec); if (b - a < c.minSec) a = Math.max(inp.lo, b - c.minSec); if (sents.length) { const sb = sents.find((s) => s.start < b && s.end >= b); if (sb && sb.end - b <= 4 && sb.end + 0.15 - a <= c.maxSec) b = Math.min(inp.hi, sb.end + 0.15); } }
   if (b - a < c.minSec * 0.9) return null;
-  return { a, b, pat, boundary, setupLost };
+  // incomplete ending: the clip's last sentence is a question nobody answers, or trails off on a connector -> take the following sentence(s) if they fit
+  let incomplete = false;
+  if (c.requireCompleteEnd && sents.length) {
+    const tailOf = () => [...sents].reverse().find((s) => s.start < b - 0.2 && s.end > a); // the last sentence that starts inside the clip
+    const open = (t: string, answered: boolean) => (!answered && /\?["')\s]*$/.test(t)) || /(,|…|\.\.\.)\s*$/.test(t) || /\b(aur|toh|ki|lekin|par|magar|kyunki|isliye|phir|and|but|because|so|then|or)[\s.]*$/i.test(t);
+    for (let k = 0; k < 2; k++) {
+      const tl = tailOf(); if (!tl || !open(tl.text, pat.pattern === 'question_answer' && pat.payoffEnd !== null && pat.payoffEnd >= tl.end - 0.3)) break;
+      const nx = sents.find((s) => s.start >= tl.end - 0.3 && s.start - tl.end <= 2.0); if (!nx || nx.end + 0.15 - a > c.maxSec || nx.end + 0.15 > inp.hi) { incomplete = true; break; }
+      b = nx.end + 0.15;
+    }
+    if (!incomplete) { const tl = tailOf(); if (tl && open(tl.text, pat.pattern === 'question_answer' && pat.payoffEnd !== null && pat.payoffEnd >= tl.end - 0.3)) incomplete = true; }
+  }
+  return { a, b, pat, boundary, setupLost, incomplete };
 }
 
 /** 3. EVALUATE: explainable breakdown; evidence that is not available is excluded (listed in `missing`), never faked */
@@ -168,6 +182,7 @@ function evaluate(seed: Seed, x: NonNullable<ReturnType<typeof expand>>, inp: Mo
   if (loudnessOnly && (tier === 'EXCEPTIONAL' || tier === 'STRONG')) { tier = 'CONDITIONAL'; reasons.push('capped at CONDITIONAL: loudness is the only evidence'); }
   if (x.setupLost && tier !== 'REJECTED') { tier = tier === 'EXCEPTIONAL' ? 'STRONG' : 'CONDITIONAL'; reasons.push('setup does not fit the maximum length'); }
   if (c.requireArc && hasText && pat.pattern === 'none' && g < 0.5 && !(ext !== null && ext >= 0.6) && kindMax('laughter', 'reaction') < 0.5 && !evidenceKinds.has('visual') && tier !== 'REJECTED') { tier = 'REJECTED'; reasons.push('rejected: no completed arc (no setup→payoff, no reaction/laughter)'); }
+  if ((x as { incomplete?: boolean }).incomplete && tier !== 'REJECTED') { tier = 'REJECTED'; reasons.push('rejected: incomplete_payoff (clip ends on an unanswered question / trailing sentence and the answer does not fit the max length)'); }
   if (pat.pattern !== 'none') reasons.unshift(`pattern: ${pat.pattern.replace('_', ' → ')}`); for (const k of seed.kinds) reasons.push(k.replace('_', ' '));
   const category = g >= 0.5 ? 'gaming_moment' : (ext ?? 0) >= 0.7 ? 'crowd_reaction' : sc?.emotion ?? (pat.pattern !== 'none' ? 'story' : seed.kinds.includes('audio_surge') || seed.kinds.includes('audio_peak') ? 'high_energy' : seed.kinds.includes('motion_spike') || seed.kinds.includes('scene_burst') ? 'dynamic_visuals' : 'general');
   const top = Object.entries(bd).filter(([, v]) => v !== null).sort((p, q) => (q[1] as number) - (p[1] as number)).slice(0, 3).map(([k, v]) => `${k} ${(v as number).toFixed(2)}`).join(', ');

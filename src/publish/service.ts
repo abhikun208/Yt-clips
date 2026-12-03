@@ -27,10 +27,12 @@ import { editorialQc } from '../analysis/moments-store.ts';
 import { FacebookReelsAdapter, InstagramReelsAdapter, metaCanPublish, metaDestCred } from './meta.ts';
 import { TelegramAdapter, DiscordAdapter, MastodonAdapter, BlueskyAdapter, KickAdapter, ManualAdapter, isManual, platformInfo } from './direct.ts';
 import { notify } from '../notify.ts';
-import { planFromStore } from '../schedule/analytics.ts';
+import { planFromStore, reserveSlot } from '../schedule/analytics.ts';
 import { publicAtFor } from '../autopilot/engine.ts';
 import { destinationBlock, destinationBlockById, stampUpload } from '../accounts/destinations.ts';
 import { getChannel, listChannels, scheduleFor, ytSecretName, mainChannel, type Channel } from '../channels.ts';
+import { info } from '../util/log.ts';
+import { categoryWeights } from '../analytics/learn.ts';
 
 export const secretsFor = (cfg: Config) => SecretStore.forData(cfg.dataDir);
 
@@ -151,12 +153,13 @@ export async function collectRetention(store: Store, cfg: Config): Promise<{ vid
 
 /** What actually held viewers: mean avg-view-% by clip category for one channel (latest retention row per video). Needs >= minSamples videos. */
 export function learnedCategoryPrior(store: Store, channelId: number, minSamples = 5): Record<string, number> {
+  const w = categoryWeights(store, channelId); const withW = (o: Record<string, number>): Record<string, number> => { const r = { ...o }; for (const [k, v] of Object.entries(w)) r[k] = +((r[k] ?? 1) * v).toFixed(3); return r; };
   const rows = store.all<{ category: string; pct: number }>(`SELECT cd.category AS category, r.avg_view_pct AS pct FROM retention r JOIN (SELECT remote_id, max(id) mid FROM retention GROUP BY remote_id) m ON m.mid=r.id JOIN uploads u ON u.remote_id=r.remote_id AND u.platform='youtube_shorts' JOIN clips c ON c.id=u.clip_id JOIN candidates cd ON cd.id=c.candidate_id WHERE r.channel_id=? AND r.avg_view_pct IS NOT NULL`, channelId);
-  if (rows.length < minSamples) return {};
-  const all = rows.reduce((a, r) => a + r.pct, 0) / rows.length; if (!(all > 0)) return {};
+  if (rows.length < minSamples) return withW({});
+  const all = rows.reduce((a, r) => a + r.pct, 0) / rows.length; if (!(all > 0)) return withW({});
   const by = new Map<string, number[]>(); for (const r of rows) by.set(r.category, [...(by.get(r.category) ?? []), r.pct]);
   const out: Record<string, number> = {}; for (const [k, v] of by) if (v.length >= 2) out[k] = +Math.max(0.9, Math.min(1.15, 1 + 0.3 * (v.reduce((a, b) => a + b, 0) / v.length / all - 1))).toFixed(3);
-  return out;
+  return withW(out);
 }
 
 export const TOKEN_PLATFORMS = ['instagram', 'facebook', 'tiktok'] as const;
@@ -184,7 +187,7 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
   const r: TickResult = { queued: 0, advanced: 0, published: 0, blocked: {}, errors: [] };
   try { sweepSources(store, cfg); } catch (e) { r.errors.push(`cleanup: ${(e as Error).message}`); } // free disk of finished videos (storage.autoCleanup)
   try { // one-time self-heal: clips whose metadata job died on the old ">15 hashtags" rule (they sat at NOT_READY forever) are generated again
-    if (!store.get(`SELECT 1 FROM kv WHERE k='heal:meta-hashtags:v1'`)) { const n = store.exec(`UPDATE jobs SET state='PENDING', attempts=0, run_after=0, lease_until=NULL, last_error=NULL, updated_at=datetime('now') WHERE kind='meta' AND state IN ('FAILED','DEAD') AND last_error LIKE '%too many #hashtags%'`).changes; store.exec(`INSERT INTO kv(k,v) VALUES('heal:meta-hashtags:v1', ?)`, String(n)); if (n) (await import('../util/log.ts')).info('re-queued metadata jobs that failed on the hashtag limit', { n }); }
+    if (!store.get(`SELECT 1 FROM kv WHERE k='heal:meta-hashtags:v1'`)) { const n = store.exec(`UPDATE jobs SET state='PENDING', attempts=0, run_after=0, lease_until=NULL, last_error=NULL, updated_at=datetime('now') WHERE kind='meta' AND state IN ('FAILED','DEAD') AND last_error LIKE '%too many #hashtags%'`).changes; store.exec(`INSERT INTO kv(k,v) VALUES('heal:meta-hashtags:v1', ?)`, String(n)); if (n) info('re-queued metadata jobs that failed on the hashtag limit', { n }); }
   } catch (e) { r.errors.push(`meta-heal: ${(e as Error).message}`); }
   try { // one-time self-heal: uploads that died as FAILED on YouTube's daily upload limit (init call refused, so NO video exists remotely) are not real failures - FAILED is never re-picked, so those clips were lost for good. Back to READY_FOR_QC once; the daily cap + upload-limit pause now keep them in order.
     if (!store.get(`SELECT 1 FROM kv WHERE k='heal:uplimit-failed:v1'`)) { const n = store.exec(`UPDATE uploads SET state='READY_FOR_QC', error=NULL, updated_at=datetime('now') WHERE state='FAILED' AND COALESCE(remote_id,'')='' AND error LIKE '%uploadLimitExceeded%'`).changes; store.exec(`INSERT OR REPLACE INTO kv(k, v) VALUES ('heal:uplimit-failed:v1', ?)`, String(n)); }
@@ -195,11 +198,13 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
   for (const ch of queueOn ? listChannels(store) : []) for (const platform of (ch.config.platforms?.length ? ch.config.platforms : cfg.automation.platforms)) {
     if (!platformAllowed(cfg, ch, platform)) continue; // global list = default for channels with no own list; a platform the owner explicitly ticked ON the channel is allowed too (it used to be silently ignored when the global list was only youtube_shorts: IG/FB never queued)
     let liveLeft = liveBudget(store, cfg); // live-captured clips: at most N uploads per hour
+    const quota = channelQuota(store, cfg, ch, platform); // ONE ledger: the channel's daily cap for THIS platform is shared by all sources; fair-share only divides what is left
+    if (quota.remaining <= 0) { info('quota ledger: nothing queued - channel daily quota full for this platform (per-platform, other platforms keep going)', { channel: ch.id, platform, cap: quota.cap, used: quota.used }); continue; }
     const allRows = store.all<{ id: number; sid: number; la: string | null; lv: number }>(`SELECT c.id, COALESCE(v.source_id, 0) AS sid, c.last_attempt_at AS la, CASE WHEN ${LIVE_VIDEO_SQL} THEN 1 ELSE 0 END AS lv FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id LEFT JOIN sources s ON s.id=v.source_id WHERE COALESCE(s.channel_id, ?)=? AND c.qc_pass=1 AND c.metadata_json IS NOT NULL AND ${cfg.automation.blockGenericMetadata === false ? '1=1' : `NOT (${isGenericSql('c')})`} AND c.edited_path IS NOT NULL AND c.review<>'rejected' AND (?=0 OR c.review='approved') AND k.score*100 >= ? AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND u.platform=?) ORDER BY c.id`, mainChannel(store).id, ch.id, cfg.automation.requireReview ? 1 : 0, ch.config.minViral ?? 0, platform);
     const fairAt = new Map(store.all<{ k: string; v: string }>(`SELECT k, v FROM kv WHERE k LIKE ?`, `fair:${platform}:%`).map((x) => [Number(x.k.split(':')[2]), x.v])); for (const x of allRows) x.la = fairAt.get(x.id) ?? (platform === 'youtube_shorts' ? x.la : null); // cool-down is per clip+PLATFORM (the clip-wide stamp only keeps guarding YouTube, its old meaning)
     const rows = allRows.filter((x) => sourceAllows(store, x.sid || null, ch.id, platform).ok).filter((x) => !x.lv || liveLeft-- > 0); // per-source permission first
     const prio = !livePriorityOff(store); const liveRows = prio ? rows.filter((x) => x.lv) : []; // Live Priority Mode: live-captured clips skip the fair-share queue and go first
-    const fresh = liveRows.length ? [...liveRows.map((x) => ({ id: x.id })), ...fairPick(store, ch.id, platform, rows.filter((x) => !x.lv).map((x) => ({ clipId: x.id, sourceId: x.sid, lastAttemptAt: x.la })), { limit: Math.max(0, cfg.automation.maxAdvancePerCycle - liveRows.length), retryHours: cfg.automation.fairRetryHours, maxQueuedPerSource: cfg.automation.fairMaxQueued }).map((id) => ({ id }))] : cfg.automation.fairShare === false ? rows.slice(0, cfg.automation.maxAdvancePerCycle) : fairPick(store, ch.id, platform, rows.map((x) => ({ clipId: x.id, sourceId: x.sid, lastAttemptAt: x.la })), { limit: cfg.automation.maxAdvancePerCycle, retryHours: cfg.automation.fairRetryHours, maxQueuedPerSource: cfg.automation.fairMaxQueued }).map((id) => ({ id }));
+    const fresh = liveRows.length ? [...liveRows.map((x) => ({ id: x.id })), ...fairPick(store, ch.id, platform, rows.filter((x) => !x.lv).map((x) => ({ clipId: x.id, sourceId: x.sid, lastAttemptAt: x.la })), { limit: Math.max(0, Math.min(cfg.automation.maxAdvancePerCycle - liveRows.length, quota.remaining)), retryHours: cfg.automation.fairRetryHours, maxQueuedPerSource: Math.min(cfg.automation.fairMaxQueued ?? 2, quota.remaining) }).map((id) => ({ id }))] : cfg.automation.fairShare === false ? rows.slice(0, Math.min(cfg.automation.maxAdvancePerCycle, quota.remaining)) : fairPick(store, ch.id, platform, rows.map((x) => ({ clipId: x.id, sourceId: x.sid, lastAttemptAt: x.la })), { limit: Math.min(cfg.automation.maxAdvancePerCycle, quota.remaining), retryHours: cfg.automation.fairRetryHours, maxQueuedPerSource: Math.min(cfg.automation.fairMaxQueued ?? 2, quota.remaining) }).map((id) => ({ id }));
     for (const c of fresh) { queueUpload(store, c.id, platform); r.queued++; }
   }
   // source -> extra destinations: clips of a mapped source are ALSO queued for the mapped channel (own job, own idempotency key; the account gates still apply per job)
@@ -232,9 +237,9 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
         }
         if (cur === 'SCHEDULED_OR_APPROVED' && (cfg.automation.missedJob?.policy ?? 'reschedule') === 'reschedule') { // missed slot: never dump all overdue jobs at once after a restart — re-plan through the account's own caps/gaps
           const row = store.get<{ scheduled_at: string | null }>('SELECT scheduled_at FROM uploads WHERE id=?', u.id); const late = row?.scheduled_at ? now.getTime() - new Date(row.scheduled_at).getTime() : 0;
-          if (late > (cfg.automation.missedJob?.graceMinutes ?? 30) * 60_000) { const ch = channelByUpload(store, u.id); const slot = planFromStore(store, { n: 1, tz: scheduleFor(cfg, ch, u.platform).timezone ?? cfg.timezone, cfg: scheduleFor(cfg, ch, u.platform), from: new Date(Math.max(now.getTime(), getPause(store, ch.id, u.platform, now.getTime())?.until ?? 0)), platform: u.platform, channelId: ch.id }).slots[0]?.at ?? null; if (!slot) { r.blocked.NO_SLOT = (r.blocked.NO_SLOT ?? 0) + 1; break; } at = slot; store.exec(`UPDATE uploads SET scheduled_at=? WHERE id=?`, slot.toISOString(), u.id); /* persist the new slot: platforms without native scheduling (FB/IG/...) throw WAIT_SCHEDULE until it, and a stale past time here made every tick re-plan again = slot pushed forever, never uploaded */ store.logState('upload', u.id, 'SCHEDULED_OR_APPROVED', 'SCHEDULED_OR_APPROVED', `missed slot (${row?.scheduled_at}) → rescheduled ${slot.toISOString()}`); }
+          if (late > (cfg.automation.missedJob?.graceMinutes ?? 30) * 60_000) { const ch = channelByUpload(store, u.id); const slot = reserveSlot(store, u.id, { tz: scheduleFor(cfg, ch, u.platform).timezone ?? cfg.timezone, cfg: scheduleFor(cfg, ch, u.platform), from: new Date(Math.max(now.getTime(), getPause(store, ch.id, u.platform, now.getTime())?.until ?? 0)), platform: u.platform, channelId: ch.id }); if (!slot) { r.blocked.NO_SLOT = (r.blocked.NO_SLOT ?? 0) + 1; break; } at = slot; /* (reserveSlot already persisted it) persist the new slot: platforms without native scheduling (FB/IG/...) throw WAIT_SCHEDULE until it, and a stale past time here made every tick re-plan again = slot pushed forever, never uploaded */ store.logState('upload', u.id, 'SCHEDULED_OR_APPROVED', 'SCHEDULED_OR_APPROVED', `missed slot (${row?.scheduled_at}) → rescheduled ${slot.toISOString()}`); }
         }
-        if (cur === 'UNLISTED_VERIFIED' && !policyGo) { const ch = channelByUpload(store, u.id); at = planFromStore(store, { n: 1, tz: scheduleFor(cfg, ch, u.platform).timezone ?? cfg.timezone, cfg: scheduleFor(cfg, ch, u.platform), from: new Date(Math.max(now.getTime(), getPause(store, ch.id, u.platform, now.getTime())?.until ?? 0)), platform: u.platform, channelId: ch.id }).slots[0]?.at ?? null; if (!at) { r.blocked.NO_SLOT = (r.blocked.NO_SLOT ?? 0) + 1; break; } }
+        if (cur === 'UNLISTED_VERIFIED' && !policyGo) { const ch = channelByUpload(store, u.id); at = reserveSlot(store, u.id, { tz: scheduleFor(cfg, ch, u.platform).timezone ?? cfg.timezone, cfg: scheduleFor(cfg, ch, u.platform), from: new Date(Math.max(now.getTime(), getPause(store, ch.id, u.platform, now.getTime())?.until ?? 0)), platform: u.platform, channelId: ch.id }); if (!at) { r.blocked.NO_SLOT = (r.blocked.NO_SLOT ?? 0) + 1; break; } }
         const res = await advance(store, cfg, u.id, at ? { scheduledAt: at } : policyGo ? { approve: true } : {});
         if ('blocked' in res) { const k = /^[A-Z_]+/.exec(res.blocked)?.[0] ?? 'BLOCKED'; if (k === 'HELD_RESTRICTED') void notify(store, cfg, `held:${u.id}`, `Upload #${u.id} held: ${res.blocked.slice(0, 200)}`); if (k === 'MANUAL_POST_REQUIRED') void notify(store, cfg, `manual:${u.id}`, `Post this clip now on ${u.platform} (task #${u.id}). Dashboard → Publish → Manual post tasks.`); r.blocked[k] = (r.blocked[k] ?? 0) + 1; break; }
         r.advanced++; if (res.state === 'PUBLISHED') { r.published++; void notify(store, cfg, `pub:${u.id}`, `Published on ${u.platform} (upload #${u.id}).`); break; } if (res.state === 'QC_FAILED' || res.state === 'FAILED') break;
@@ -245,8 +250,8 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
 }
 
 /** Read new top-level comments on our PUBLISHED YouTube videos into the comments table (classified, draft replies; nothing is posted). */
-export async function collectYoutubeComments(store: Store, cfg: Config): Promise<{ videos: number; newComments: number; error?: string }> {
-  let videos = 0, n = 0; let error: string | undefined;
+export async function collectYoutubeComments(store: Store, cfg: Config): Promise<{ videos: number; newComments: number; error?: string; steps: { videosEligible: number; threadsFetched: number; newComments: number; draftsCreated: number; inApprovalQueue: number } }> {
+  let videos = 0, n = 0, fetched = 0, drafted = 0; let error: string | undefined;
   for (const ch of listChannels(store)) {
     const tp = tokenFor(cfg, ch); if (!tp.connected()) continue;
     const ups = store.all<{ remote_id: string }>(`SELECT remote_id FROM uploads WHERE platform='youtube_shorts' AND COALESCE(channel_id, ?)=? AND remote_id IS NOT NULL AND state IN ('PUBLISHED','ANALYTICS_WAIT','ANALYZING','LEARNING','NEXT_CYCLE')`, mainChannel(store).id, ch.id);
@@ -258,15 +263,18 @@ export async function collectYoutubeComments(store: Store, cfg: Config): Promise
       if (!own) { own = (await ad.whoami())?.id ?? null; if (own) store.exec(`INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, key, own); }
       for (const u of ups) {
         if (store.get('SELECT 1 FROM kv WHERE k=?', `comments:skip:${u.remote_id}`)) continue; // known gone (deleted/private/not ours): never asked again
-        try { for (const c of await ad.listComments(u.remote_id, own)) { if (!ingestComment(store, 'youtube_shorts', c.id, c.text).duplicate) n++; } }
+        try { for (const c of await ad.listComments(u.remote_id, own)) { fetched++; const ig = ingestComment(store, 'youtube_shorts', c.id, c.text); if (!ig.duplicate) { n++; if (ig.draft) drafted++; } } }
         catch (e) { // one bad video must not stop the others (or repeat forever)
-          if (/HTTP 404|videoNotFound/i.test((e as Error).message)) { store.exec(`INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, `comments:skip:${u.remote_id}`, new Date().toISOString()); (await import('../util/log.ts')).info('comments collect: video skipped (videoNotFound - deleted/private/not on this channel)', { channel: ch.slug, remoteId: u.remote_id }); continue; }
+          if (/HTTP 404|videoNotFound/i.test((e as Error).message)) { store.exec(`INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, `comments:skip:${u.remote_id}`, new Date().toISOString()); info('comments collect: video skipped (videoNotFound - deleted/private/not on this channel)', { channel: ch.slug, remoteId: u.remote_id }); continue; }
           throw e;
         }
       }
     } catch (e) { error = `${ch.slug}: ${(e as Error).message.slice(0, 160)}`; }
   }
-  return error ? { videos, newComments: n, error } : { videos, newComments: n };
+  const queue = store.get<{ n: number }>(`SELECT count(*) n FROM comments WHERE platform='youtube_shorts' AND status='draft'`)?.n ?? 0;
+  const steps = { videosEligible: videos, threadsFetched: fetched, newComments: n, draftsCreated: drafted, inApprovalQueue: queue };
+  info('comments chain: published videos -> commentThreads.list -> drafts -> approval queue', steps);
+  return error ? { videos, newComments: n, error, steps } : { videos, newComments: n, steps };
 }
 
 /** Post ONE approved reply. Needs: gates.commentsAutoPost (owner), per-comment approval, the force-ssl scope, daily cap. */
@@ -297,6 +305,17 @@ export async function optimizeAccount(store: Store, cfg: Config, ch: Channel, o:
 export function storedAccountKit(store: Store, slug: string): { kit: AccountKit; applied: string[]; at: string } | null { const r = store.get<{ v: string }>('SELECT v FROM kv WHERE k=?', `account:kit:${slug}`)?.v; return r ? JSON.parse(r) : null; }
 
 /** Re-run the metadata engine for clips that were written without real speech (generic) and are not uploaded yet. Max 5 tries per clip (one per automation tick). */
+/**
+ * The single quota ledger for one channel+platform: daily cap minus everything that already occupies it (uploading / unlisted-waiting / scheduled within 24h /
+ * published in the last 24h / queued and waiting to start). Fair-share divides ONLY `remaining`, so sources can never be over-subscribed past the daily cap.
+ */
+export function channelQuota(store: Store, cfg: Config, ch: Channel, platform: string): { cap: number; used: number; remaining: number } {
+  const cap = Math.max(1, scheduleFor(cfg, ch, platform).perDayCap ?? 3);
+  const mainId = mainChannel(store).id;
+  const used = store.get<{ n: number }>(`SELECT COUNT(*) n FROM uploads WHERE COALESCE(channel_id,?)=? AND platform=? AND (state IN ('QC_PASSED','UPLOAD_PENDING','UPLOADING','UPLOAD_VERIFYING','UNLISTED_VERIFIED') OR (state='SCHEDULED_OR_APPROVED' AND COALESCE(scheduled_at,'') <= strftime('%Y-%m-%dT%H:%M:%fZ','now','+1 day')) OR (state='PUBLISHED' AND updated_at >= datetime('now','-1 day')))`, mainId, ch.id, platform)!.n;
+  return { cap, used, remaining: Math.max(0, cap - used) };
+}
+
 export async function healGenericMetadata(store: Store, cfg: Config, limit = 3): Promise<number> {
   let n = 0;
   for (const c of store.all<{ id: number }>(`SELECT c.id FROM clips c WHERE c.metadata_json IS NOT NULL AND (${isGenericSql('c')}) AND c.edited_path IS NOT NULL AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND u.remote_id IS NOT NULL) ORDER BY c.id DESC LIMIT 20`)) {
@@ -364,6 +383,6 @@ export async function autoReplyTick(store: Store, cfg: Config, poster: (id: numb
     try { setCommentStatus(store, r.id, 'approve'); await poster(r.id); sent++; }
     catch (e) { store.exec(`UPDATE comments SET status='draft' WHERE id=? AND status='approved'`, r.id); skipped++; if (/^(QUOTA_|AUTH_|COMMENTS_DISABLED)/.test((e as Error).message)) break; }
   }
-  if (sent) (await import('../util/log.ts')).info('auto-replied to praise comments', { sent });
+  if (sent) info('auto-replied to praise comments', { sent });
   return { sent, skipped };
 }

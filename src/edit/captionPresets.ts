@@ -118,3 +118,12 @@ export function captionTuning(category: string | null | undefined): { sizeScale:
   if (/podcast|story|interview|talk|educat|lecture|advice|motiv/.test(c)) return { sizeScale: 1, animScale: 0.8 };
   return { sizeScale: 1, animScale: 1 };
 }
+
+/**
+ * Gaming / action footage keeps its subject and HUD in the middle of the frame: centre-positioned caption presets are moved to the BOTTOM for it.
+ * Presets that are already top/bottom, and every other category, are untouched (undefined = keep the preset's own position).
+ */
+export function defaultCaptionPosition(category: string | null | undefined, presetId: string | null | undefined): 'bottom' | undefined {
+  if (!/gaming|action/i.test(String(category ?? ''))) return undefined;
+  return getPreset(String(presetId ?? ''))?.position === 'center' ? 'bottom' : undefined;
+}

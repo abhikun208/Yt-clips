@@ -91,3 +91,6 @@ P1-P5 of the owner's "CONTINUE EXISTING YT-CLIPS" prompt done in code (see PROGR
 - Full suite (channel isolation): 700 pass / 0 fail / 0 cancelled of 701 (1 skipped). UNCOMMITTED by owner prompt.
 - (2026-12-02) PROGRESS (83): Viral Engine Overhaul items 1-5 implemented + focused tests green; item 6 already existed. Full suite result below.
 - (2026-12-02) PROGRESS (84): fair-share/daily-cap/comments/publishAt root-cause fixes, UNCOMMITTED (owner: no commit without approval). Full suite result in report.
+- (2026-12-03) PROGRESS (85): items A-D + editing 1/2 done in working tree; pending owner decision on render.ts (A) and approval to commit/push.
+
+STATE: round BUG A-D + content #90 done, uncommitted (awaiting owner approval). Full suite 731 tests: 729 pass, 1 test-flake fixed (ui_destplatform duplicate-panel chips), 1 skip.

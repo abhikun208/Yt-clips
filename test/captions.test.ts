@@ -145,3 +145,12 @@ test('moment-type caption tuning: gaming/action +20% size & animation speed, pod
   const fs = (a: string) => Number(/Style: Cap[^,]*,[^,]*,(\d+)/.exec(a)?.[1] ?? /Style: [^,]+,[^,]+,(\d+)/.exec(a)![1]);
   assert.ok(fs(fast) > fs(base), 'bigger font'); assert.ok(/\\t\(0,92,/.test(fast) && /\\t\(0,110,/.test(base), 'pop animation shorter (110ms -> 92ms)');
 });
+
+test('gaming/action: centre caption presets default to BOTTOM; other categories, top/bottom presets and explicit owner position are untouched', async () => {
+  const { defaultCaptionPosition } = await import('../src/edit/captionPresets.ts');
+  assert.equal(defaultCaptionPosition('gaming', 'one-word-sky'), 'bottom'); assert.equal(defaultCaptionPosition('action_moment', 'mega-sky'), 'bottom'); assert.equal(defaultCaptionPosition('gaming_moment', 'build-sky'), 'bottom');
+  assert.equal(defaultCaptionPosition('funny', 'one-word-sky'), undefined, 'non-gaming unchanged'); assert.equal(defaultCaptionPosition('gaming', 'classic-sky'), undefined, 'already bottom'); assert.equal(defaultCaptionPosition('gaming', 'headline-sky'), undefined, 'top preset kept'); assert.equal(defaultCaptionPosition(null, 'one-word-sky'), undefined);
+  const al = (a: string) => { const f = /Format: (Name,[^\n]*)/.exec(a)![1]!.split(',').map((x) => x.trim()); const st = a.split('\n').find((l) => l.startsWith('Style: Cap'))!.replace('Style: ', '').split(','); return st[f.indexOf('Alignment')]; };
+  const en = [{ start: 0, end: 3, text: 'what a clutch', words: [{ text: 'what', start: 0, end: 1 }, { text: 'a', start: 1, end: 2 }, { text: 'clutch', start: 2, end: 3 }] }]; const center = buildStyledAss(en, 0, 6, null, { ...O, preset: 'one-word-sky' }).ass, bottom = buildStyledAss(en, 0, 6, null, { ...O, preset: 'one-word-sky', position: 'bottom' }).ass;
+  assert.equal(al(center), '5'); assert.equal(al(bottom), '2');
+});

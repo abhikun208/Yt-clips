@@ -68,3 +68,19 @@ test('narrative arc gate: spoken clip with no setup->payoff / reaction / gaming 
   const story = [{ start: 290, end: 294, text: 'ye galti ho gayi yaar' }, { start: 294.2, end: 297, text: 'अरे नहीं नहीं मार दिया!' }, { start: 297.2, end: 300, text: 'hahaha kya baat hai' }];
   const ok = detectMoments(base({ energy: e, cues: story, gaming: true })); assert.ok(ok.moments.some((m) => m.tier !== 'REJECTED'), 'completed story kept');
 });
+
+test('incomplete_payoff: a clip must not end on an unanswered question - extend to the answer if it fits, otherwise REJECT', () => {
+  const e = new Array(1200).fill(0.25); for (let i = 590; i < 598; i++) e[i] = 0.95;
+  const cues = [
+    { start: 280, end: 284, text: 'ye galti ho gayi yaar, ab dekho.' },
+    { start: 284.2, end: 289, text: 'Maine pura game khatam kar diya!' },
+    { start: 289.2, end: 293, text: 'Aur ab batao kya aapke paas mujhe?' }, // clip would end here on a hanging question
+    { start: 293.4, end: 297, text: 'Haan bhai, mere paas pura plan hai.' }, // the answer
+  ];
+  const wide = detectMoments(base({ energy: e, cues, gaming: true }), { requireArc: false });
+  const ext = wide.moments.filter((m) => m.tier !== 'REJECTED'); assert.ok(ext.length > 0); assert.ok(ext.every((m) => m.end >= 297), `answer included, ends ${ext.map((m) => m.end)}`);
+  const farAnswer = [...cues.slice(0, 3), { start: 330, end: 334, text: 'Haan bhai, mere paas pura plan hai.' }]; // the answer comes much later: it can never be part of this clip
+  const narrow = detectMoments(base({ energy: e, cues: farAnswer, gaming: true }), { requireArc: false });
+  assert.ok(narrow.moments.length > 0 && narrow.moments.every((m) => m.tier === 'REJECTED'), 'answer does not fit -> rejected'); assert.ok(narrow.moments.some((m) => m.reasons.some((r) => /incomplete_payoff/.test(r))));
+  const off = detectMoments(base({ energy: e, cues: farAnswer, gaming: true }), { requireArc: false, requireCompleteEnd: false }); assert.ok(off.moments.some((m) => m.tier !== 'REJECTED'), 'switchable');
+});
