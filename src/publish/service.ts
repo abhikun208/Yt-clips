@@ -250,10 +250,10 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
 }
 
 /** Read new top-level comments on our PUBLISHED YouTube videos into the comments table (classified, draft replies; nothing is posted). */
-export async function collectYoutubeComments(store: Store, cfg: Config): Promise<{ videos: number; newComments: number; error?: string; steps: { videosEligible: number; threadsFetched: number; newComments: number; draftsCreated: number; inApprovalQueue: number } }> {
-  let videos = 0, n = 0, fetched = 0, drafted = 0; let error: string | undefined;
+export async function collectYoutubeComments(store: Store, cfg: Config): Promise<{ videos: number; newComments: number; error?: string; steps: { videosEligible: number; threadsFetched: number; newComments: number; draftsCreated: number; inApprovalQueue: number; skippedKnownGone: number; commentsDisabled: number; videosWithZeroThreads: number; channelsNotConnected: string[]; apiErrors: string[] } }> {
+  let videos = 0, n = 0, fetched = 0, drafted = 0, gone = 0, disabled = 0, zero = 0; let error: string | undefined; const notConn: string[] = []; const apiErrors: string[] = [];
   for (const ch of listChannels(store)) {
-    const tp = tokenFor(cfg, ch); if (!tp.connected()) continue;
+    const tp = tokenFor(cfg, ch); if (!tp.connected()) { notConn.push(ch.slug); continue; }
     const ups = store.all<{ remote_id: string }>(`SELECT remote_id FROM uploads WHERE platform='youtube_shorts' AND COALESCE(channel_id, ?)=? AND remote_id IS NOT NULL AND state IN ('PUBLISHED','ANALYTICS_WAIT','ANALYZING','LEARNING','NEXT_CYCLE')`, mainChannel(store).id, ch.id);
     if (!ups.length) continue;
     const ad = new YouTubeAdapter(store, tp); videos += ups.length;
@@ -262,18 +262,21 @@ export async function collectYoutubeComments(store: Store, cfg: Config): Promise
       let own = store.get<{ v: string }>(`SELECT v FROM kv WHERE k=?`, key)?.v ?? null;
       if (!own) { own = (await ad.whoami())?.id ?? null; if (own) store.exec(`INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, key, own); }
       for (const u of ups) {
-        if (store.get('SELECT 1 FROM kv WHERE k=?', `comments:skip:${u.remote_id}`)) continue; // known gone (deleted/private/not ours): never asked again
-        try { for (const c of await ad.listComments(u.remote_id, own)) { fetched++; const ig = ingestComment(store, 'youtube_shorts', c.id, c.text); if (!ig.duplicate) { n++; if (ig.draft) drafted++; } } }
+        if (store.get('SELECT 1 FROM kv WHERE k=?', `comments:skip:${u.remote_id}`)) { gone++; continue; } // known gone (deleted/private/not ours): never asked again
+        const st: { rawThreads?: number; commentsDisabled?: boolean } = {};
+        try { for (const c of await ad.listComments(u.remote_id, own, st)) { const ig = ingestComment(store, 'youtube_shorts', c.id, c.text); if (!ig.duplicate) { n++; if (ig.draft) drafted++; } } fetched += st.rawThreads ?? 0; if (st.commentsDisabled) disabled++; else if (!st.rawThreads) zero++; }
         catch (e) { // one bad video must not stop the others (or repeat forever)
-          if (/HTTP 404|videoNotFound/i.test((e as Error).message)) { store.exec(`INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, `comments:skip:${u.remote_id}`, new Date().toISOString()); info('comments collect: video skipped (videoNotFound - deleted/private/not on this channel)', { channel: ch.slug, remoteId: u.remote_id }); continue; }
+          if (/HTTP 404|videoNotFound/i.test((e as Error).message)) { store.exec(`INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, `comments:skip:${u.remote_id}`, new Date().toISOString()); gone++; info('comments collect: video skipped (videoNotFound - deleted/private/not on this channel)', { channel: ch.slug }); continue; }
           throw e;
         }
       }
-    } catch (e) { error = `${ch.slug}: ${(e as Error).message.slice(0, 160)}`; }
+    } catch (e) { const msg = `${ch.slug}: ${(e as Error).message.slice(0, 200)}`; error = msg; apiErrors.push(msg); }
   }
   const queue = store.get<{ n: number }>(`SELECT count(*) n FROM comments WHERE platform='youtube_shorts' AND status='draft'`)?.n ?? 0;
-  const steps = { videosEligible: videos, threadsFetched: fetched, newComments: n, draftsCreated: drafted, inApprovalQueue: queue };
-  info('comments chain: published videos -> commentThreads.list -> drafts -> approval queue', steps);
+  const steps = { videosEligible: videos, threadsFetched: fetched, newComments: n, draftsCreated: drafted, inApprovalQueue: queue, skippedKnownGone: gone, commentsDisabled: disabled, videosWithZeroThreads: zero, channelsNotConnected: notConn, apiErrors };
+  // never a silent 0: say WHY nothing was fetched
+  const why = !videos ? (notConn.length ? `no YouTube token connected for: ${notConn.join(', ')}` : 'no published+verified YouTube videos') : apiErrors.length ? `API error: ${apiErrors.join(' | ')}` : fetched ? '' : `API answered but returned 0 threads: ${disabled} videos with comments disabled, ${zero} with no comments yet, ${gone} skipped as gone`;
+  info('comments chain: published videos -> commentThreads.list -> drafts -> approval queue', { ...steps, ...(why ? { zeroBecause: why } : {}) });
   return error ? { videos, newComments: n, error, steps } : { videos, newComments: n, steps };
 }
 
@@ -306,13 +309,24 @@ export function storedAccountKit(store: Store, slug: string): { kit: AccountKit;
 
 /** Re-run the metadata engine for clips that were written without real speech (generic) and are not uploaded yet. Max 5 tries per clip (one per automation tick). */
 /**
- * The single quota ledger for one channel+platform: daily cap minus everything that already occupies it (uploading / unlisted-waiting / scheduled within 24h /
- * published in the last 24h / queued and waiting to start). Fair-share divides ONLY `remaining`, so sources can never be over-subscribed past the daily cap.
+ * The single quota ledger for one channel+platform: daily cap minus what already occupies TODAY (local-day window): in-flight, published today, scheduled/queued for today. Future-dated and old backlog rows do not count. Fair-share divides ONLY `remaining`, so sources can never be over-subscribed past the daily cap.
  */
-export function channelQuota(store: Store, cfg: Config, ch: Channel, platform: string): { cap: number; used: number; remaining: number } {
-  const cap = Math.max(1, scheduleFor(cfg, ch, platform).perDayCap ?? 3);
-  const mainId = mainChannel(store).id;
-  const used = store.get<{ n: number }>(`SELECT COUNT(*) n FROM uploads WHERE COALESCE(channel_id,?)=? AND platform=? AND (state IN ('QC_PASSED','UPLOAD_PENDING','UPLOADING','UPLOAD_VERIFYING','UNLISTED_VERIFIED') OR (state='SCHEDULED_OR_APPROVED' AND COALESCE(scheduled_at,'') <= strftime('%Y-%m-%dT%H:%M:%fZ','now','+1 day')) OR (state='PUBLISHED' AND updated_at >= datetime('now','-1 day')))`, mainId, ch.id, platform)!.n;
+/** [start, end) of the account's current local day as UTC instants (tz = IANA zone, default Asia/Kolkata). */
+export function localDayWindow(tz: string, now = new Date()): { start: Date; end: Date } {
+  const parts = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).formatToParts(now);
+  const g = (t: string) => Number(parts.find((x) => x.type === t)?.value ?? 0) % 24;
+  const start = new Date(now.getTime() - ((g('hour') * 60 + g('minute')) * 60 + g('second')) * 1000 - now.getMilliseconds());
+  return { start, end: new Date(start.getTime() + 24 * 3_600_000) };
+}
+export function channelQuota(store: Store, cfg: Config, ch: Channel, platform: string, now = new Date()): { cap: number; used: number; remaining: number } {
+  const sch = scheduleFor(cfg, ch, platform); const cap = Math.max(1, sch.perDayCap ?? 3);
+  const mainId = mainChannel(store).id; const w = localDayWindow(sch.timezone ?? cfg.timezone, now);
+  const sqlT = (d: Date) => d.toISOString().slice(0, 19).replace('T', ' '); const iso = (d: Date) => d.toISOString();
+  // used = TODAY only (local-day window): published today + scheduled/queued for today + in-flight. Future-dated rows (tomorrow+) and old backlog do NOT count.
+  const used = store.get<{ n: number }>(`SELECT COUNT(*) n FROM uploads WHERE COALESCE(channel_id,?)=? AND platform=? AND (
+      state IN ('UPLOADING','UPLOAD_VERIFYING')
+      OR (state IN ('QC_PASSED','UPLOAD_PENDING','UNLISTED_VERIFIED','SCHEDULED_OR_APPROVED') AND ((scheduled_at IS NOT NULL AND scheduled_at >= ? AND scheduled_at < ?) OR (scheduled_at IS NULL AND updated_at >= ?)))
+      OR (state='PUBLISHED' AND updated_at >= ? AND updated_at < ?))`, mainId, ch.id, platform, iso(w.start), iso(w.end), sqlT(w.start), sqlT(w.start), sqlT(w.end))?.n ?? 0;
   return { cap, used, remaining: Math.max(0, cap - used) };
 }
 

@@ -194,11 +194,12 @@ export class YouTubeAdapter implements Adapter {
     return out;
   }
   /** Top-level comments on one of our videos (commentThreads.list, 1 unit). Pass `ownChannelId` to drop our own comments. */
-  async listComments(videoId: string, ownChannelId?: string | null): Promise<{ id: string; text: string; author: string; canReply: boolean }[]> {
+  async listComments(videoId: string, ownChannelId?: string | null, stats?: { rawThreads?: number; commentsDisabled?: boolean }): Promise<{ id: string; text: string; author: string; canReply: boolean }[]> {
     this.charge('list'); const r = await this.req(`${API()}/youtube/v3/commentThreads?part=snippet&videoId=${encodeURIComponent(videoId)}&maxResults=50&order=time&textFormat=plainText`);
-    if (r.status === 403) { const t = await r.text(); if (/commentsDisabled/i.test(t)) return []; throw await this.apiError(new Response(t, { status: 403 }), 'commentThreads.list'); }
+    if (r.status === 403) { const t = await r.text(); if (/commentsDisabled/i.test(t)) { if (stats) { stats.commentsDisabled = true; stats.rawThreads = 0; } return []; } throw await this.apiError(new Response(t, { status: 403 }), 'commentThreads.list'); }
     if (!r.ok) throw await this.apiError(r, 'commentThreads.list');
     const j = await r.json() as { items?: { snippet?: { canReply?: boolean; topLevelComment?: { id: string; snippet?: { textDisplay?: string; textOriginal?: string; authorDisplayName?: string; authorChannelId?: { value?: string } } } } }[] };
+    if (stats) stats.rawThreads = (j.items ?? []).length;
     return (j.items ?? []).flatMap((it) => { const c = it.snippet?.topLevelComment; const sn = c?.snippet; const text = sn?.textOriginal ?? sn?.textDisplay ?? '';
       if (!c || !text || (ownChannelId && sn?.authorChannelId?.value === ownChannelId)) return []; return [{ id: c.id, text, author: sn?.authorDisplayName ?? '', canReply: it.snippet?.canReply !== false }]; });
   }

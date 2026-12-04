@@ -76,3 +76,9 @@ test('comments collect: a deleted/foreign video (404 videoNotFound) is skipped o
     const again = await collectYoutubeComments(store, cfg); assert.equal(again.error, undefined);
   } finally { await f.close(); for (const k of Object.keys(process.env)) if (!(k in old)) delete process.env[k]; Object.assign(process.env, old); }
 });
+
+test('comments chain never reports a silent 0: reason fields name why (disconnected / API error / disabled / none)', async () => {
+  const store = new Store(':memory:'); const cfg = loadConfig(process.cwd(), { dataDir: tmpDir() });
+  const r = await collectYoutubeComments(store, cfg);
+  assert.equal(r.steps.videosEligible, 0); assert.ok(Array.isArray(r.steps.channelsNotConnected) && r.steps.channelsNotConnected.includes('main'), JSON.stringify(r.steps));
+});

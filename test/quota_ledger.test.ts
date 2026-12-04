@@ -2,8 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Store } from '../src/db.ts';
 import { loadConfig } from '../src/config.ts';
-import { automationTick } from '../src/publish/service.ts';
+import { automationTick, channelQuota } from '../src/publish/service.ts';
 import { tmpDir } from './helpers.ts';
+import { getChannel } from '../src/channels.ts';
 
 function world(platforms: string[]) {
   const cfg = loadConfig(process.cwd(), { dataDir: tmpDir(), overrides: { automation: { autoQueue: true, platforms, blockGenericMetadata: false, maxAdvancePerCycle: 3, fairMaxQueued: 2 }, schedule: { perDayCap: 7 } } as never });
@@ -34,4 +35,28 @@ test('BUG B: a full platform (instagram) never blocks another platform (youtube)
   for (let i = 1; i <= 7; i++) { s.exec(`INSERT INTO uploads(clip_id, platform, state, idempotency_key, channel_id) VALUES (?,?,?,?,1)`, i, 'instagram_reels', 'QC_PASSED', `ig${i}`); }
   for (let i = 0; i < 3; i++) await automationTick(s, cfg);
   assert.equal(count(s, 'instagram_reels'), 7, 'instagram stays at its cap (nothing new)'); assert.ok(count(s, 'youtube_shorts') > 0, 'youtube still picked'); assert.ok(count(s, 'youtube_shorts') <= 7);
+});
+
+test('REGRESSION (phone log used:85 vs cap 7): backlog spread over the next 10 days is NOT counted - used is TODAY only, picker still picks', async () => {
+  const { cfg, s } = world(['youtube_shorts']);
+  const ch = getChannel(s, 1);
+  const states = ['UNLISTED_VERIFIED', 'SCHEDULED_OR_APPROVED', 'QC_PASSED', 'UPLOAD_PENDING'];
+  for (let i = 1; i <= 8; i++) { // 85 in the owner's DB; every row is tomorrow or later
+    s.exec(`INSERT INTO uploads(clip_id, platform, state, idempotency_key, channel_id, scheduled_at) VALUES (?,?,?,?,1,datetime('now','+' || ? || ' hours'))`, i, 'youtube_shorts', states[i % 4] ?? 'QC_PASSED', `fut${i}`, 30 + i * 11);
+  }
+  for (let i = 9; i <= 12; i++) s.exec(`INSERT INTO uploads(clip_id, platform, state, idempotency_key, channel_id, updated_at) VALUES (?,?,?,?,1,datetime('now','-5 days'))`, i, 'youtube_shorts', 'QC_PASSED', `old${i}`); // stale unscheduled backlog
+  const q = channelQuota(s, cfg, ch, 'youtube_shorts');
+  assert.ok(q.used <= 7, `used=${q.used} must be today's count, not the 12-row backlog`); assert.equal(q.used, 0); assert.equal(q.remaining, 7);
+  const before = count(s, 'youtube_shorts'); await automationTick(s, cfg);
+  assert.ok(count(s, 'youtube_shorts') > before, 'picker queued a new clip because today used < cap');
+});
+
+test('today-window: in-flight + published today + due today count; tomorrow does not', () => {
+  const { cfg, s } = world(['youtube_shorts']); const ch = getChannel(s, 1);
+  const add = (i: number, st: string, sched: string | null, upd: string) => s.exec(`INSERT INTO uploads(clip_id, platform, state, idempotency_key, channel_id, scheduled_at, updated_at) VALUES (?,?,?,?,1,?,?)`, i, 'youtube_shorts', st, `w${i}`, sched, upd);
+  add(1, 'UPLOADING', null, "2000-01-01 00:00:00"); // in-flight always counts
+  add(2, 'PUBLISHED', null, new Date().toISOString().slice(0, 19).replace('T', ' ')); // published just now
+  add(3, 'PUBLISHED', null, '2000-01-01 00:00:00'); // published long ago
+  add(4, 'SCHEDULED_OR_APPROVED', new Date(Date.now() + 36 * 3600_000).toISOString(), "2000-01-01 00:00:00"); // 36h ahead = never today
+  assert.equal(channelQuota(s, cfg, ch, 'youtube_shorts').used, 2);
 });
