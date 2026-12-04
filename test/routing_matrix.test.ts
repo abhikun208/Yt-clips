@@ -1,0 +1,73 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Store } from '../src/db.ts';
+import { loadConfig } from '../src/config.ts';
+import { automationTick } from '../src/publish/service.ts';
+import { addRoute, listRoutes, disableRoutesForAccount, migrateLegacyRoutes, routeVerdict } from '../src/accounts/routes.ts';
+import { sourceAllows } from '../src/accounts/sourcepolicy.ts';
+import { tmpDir } from './helpers.ts';
+
+function world() {
+  const cfg = loadConfig(process.cwd(), { dataDir: tmpDir(), overrides: { automation: { autoQueue: true, platforms: ['youtube_shorts', 'instagram_reels', 'facebook_reels'], blockGenericMetadata: false, maxAdvancePerCycle: 9 }, schedule: { perDayCap: 7 } } as never });
+  const s = new Store(':memory:');
+  s.exec(`INSERT INTO channels(slug, name) VALUES ('decider','Decider Gaming')`); s.exec(`INSERT INTO channels(slug, name) VALUES ('team','Team Unknown 1M')`);
+  const acct = (id: string, platform: string, name: string, slug: string) => s.exec(`INSERT INTO destinations(id, platform, external_id, name, channel_slug, secret_ref) VALUES (?,?,?,?,?,?)`, id, platform, id, name, slug, 'sec');
+  acct('yt:D', 'youtube', 'Decider Gaming', 'decider'); acct('ig:D', 'instagram', 'Decider (IG)', 'decider'); acct('ig:T', 'instagram', 'Team Unknown 1M', 'team'); acct('fb:T', 'facebook', 'Team Unknown 1M', 'team');
+  s.exec(`INSERT INTO sources(id, kind, uri) VALUES (1,'local','u1')`); // NO channel assigned: only routes decide
+  s.exec(`INSERT INTO videos(id, source_id, path, fingerprint) VALUES (1,1,'/v','f')`);
+  for (let i = 1; i <= 4; i++) { s.exec(`INSERT INTO candidates(id, video_id, start_sec, end_sec, score, fingerprint) VALUES (?,1,0,10,.9,?)`, i, `c${i}`); s.exec(`INSERT INTO clips(id, candidate_id, output_id, qc_pass, review, edited_path, metadata_json) VALUES (?,?,?,1,'pending','/e.mp4','{"title":"T","description":"d"}')`, i, i, `o${i}`); }
+  return { cfg, s };
+}
+const jobs = (s: Store) => s.all<{ platform: string; destination_id: string | null; channel_id: number }>(`SELECT platform, destination_id, channel_id FROM uploads ORDER BY id`);
+
+test('source with 3 routes => 3 jobs, each on exactly its own account', async () => {
+  const { cfg, s } = world();
+  addRoute(s, { sourceId: 1, platform: 'youtube_shorts', accountId: 'yt:D' }); addRoute(s, { sourceId: 1, platform: 'instagram_reels', accountId: 'ig:T' }); addRoute(s, { sourceId: 1, platform: 'facebook_reels', accountId: 'fb:T' });
+  await automationTick(s, cfg);
+  const j = jobs(s); const key = (x: { platform: string; destination_id: string | null }) => `${x.platform}>${x.destination_id}`;
+  assert.deepEqual(j.map(key).sort(), ['facebook_reels>fb:T', 'instagram_reels>ig:T', 'youtube_shorts>yt:D'], JSON.stringify(j));
+  assert.equal(addRoute(s, { sourceId: 1, platform: 'instagram_reels', accountId: 'ig:T' }).created, false, 'duplicate (source, platform, account) is refused');
+  assert.equal(listRoutes(s, 1).length, 3);
+});
+
+test('source with NO instagram route => instagram BLOCKED no_route, nothing lands on Main; other platforms still go', async () => {
+  const { cfg, s } = world();
+  addRoute(s, { sourceId: 1, platform: 'youtube_shorts', accountId: 'yt:D' });
+  for (let i = 0; i < 3; i++) await automationTick(s, cfg);
+  const j = jobs(s); assert.ok(j.some((x) => x.platform === 'youtube_shorts'), 'youtube routed');
+  assert.ok(!j.some((x) => x.platform === 'instagram_reels' || x.platform === 'facebook_reels'), JSON.stringify(j));
+  const main = s.get<{ id: number }>("SELECT id FROM channels WHERE slug='main'")!.id; assert.ok(!j.some((x) => x.channel_id === main), 'nothing fell back to Main');
+  const v = sourceAllows(s, 1, null, 'instagram_reels'); assert.equal(v.ok, false); assert.match(v.reason ?? '', /^no_route/);
+  const none = world(); await automationTick(none.s, none.cfg); assert.equal(jobs(none.s).length, 0, 'a source with no route at all queues nothing');
+});
+
+test('disconnecting an account disables only ITS routes; other routes keep working; legacy mappings are copied (old table kept)', async () => {
+  const { cfg, s } = world();
+  addRoute(s, { sourceId: 1, platform: 'instagram_reels', accountId: 'ig:D' }); addRoute(s, { sourceId: 1, platform: 'instagram_reels', accountId: 'ig:T' });
+  assert.equal(disableRoutesForAccount(s, 'ig:D'), 1);
+  const r = listRoutes(s, 1); assert.equal(r.find((x) => x.accountId === 'ig:D')!.enabled, false); assert.equal(r.find((x) => x.accountId === 'ig:T')!.enabled, true);
+  s.exec(`UPDATE destinations SET status='disconnected' WHERE id='ig:D'`);
+  await automationTick(s, cfg); const j = jobs(s).filter((x) => x.platform === 'instagram_reels'); assert.deepEqual(j.map((x) => x.destination_id), ['ig:T']);
+  const tid = s.get<{ id: number }>("SELECT id FROM channels WHERE slug='team'")!.id;
+  s.exec(`UPDATE destinations SET status='connected' WHERE id='fb:T'`); /* the tick's registry sync marks secret-less test rows disconnected */
+  s.exec(`INSERT INTO source_destinations(source_id, channel_id, platform) VALUES (1, ?, 'facebook_reels')`, tid);
+  assert.equal(migrateLegacyRoutes(s), 1); assert.equal(migrateLegacyRoutes(s), 0, 'idempotent'); assert.ok(listRoutes(s, 1).some((x) => x.accountId === 'fb:T'));
+  assert.equal(s.get<{ n: number }>('SELECT COUNT(*) n FROM source_destinations')!.n, 1, 'legacy table kept');
+  assert.equal(routeVerdict(s, 1, tid, 'facebook_reels').ok, true);
+});
+
+test('owner example: 4 supported routes resolve exactly, Pinterest refused (no adapter), no duplicate (clip,platform,account), one failed destination does not block the others', async () => {
+  const { cfg, s } = world();
+  s.exec(`INSERT INTO destinations(id, platform, external_id, name, channel_slug, secret_ref) VALUES ('pin:T','pinterest','pin','Team Unknown','team','sec')`);
+  for (const [pl, acc] of [['youtube_shorts', 'yt:D'], ['instagram_reels', 'ig:D'], ['instagram_reels', 'ig:T'], ['facebook_reels', 'fb:T']] as const) addRoute(s, { sourceId: 1, platform: pl, accountId: acc });
+  assert.throws(() => addRoute(s, { sourceId: 1, platform: 'pinterest', accountId: 'pin:T' }), /invalid|not found/, 'unsupported platform is never enabled');
+  await automationTick(s, cfg);
+  const first = s.all<{ platform: string; destination_id: string; clip_id: number }>(`SELECT platform, destination_id, clip_id FROM uploads ORDER BY id`);
+  assert.equal(first.length, 4, JSON.stringify(first));
+  const ig = s.get<{ id: number }>(`SELECT id FROM uploads WHERE destination_id='ig:T'`)!.id; s.exec(`UPDATE uploads SET state='FAILED', error='boom' WHERE id=?`, ig);
+  await automationTick(s, cfg); await automationTick(s, cfg);
+  const all = s.all<{ platform: string; destination_id: string; clip_id: number; state: string }>(`SELECT platform, destination_id, clip_id, state FROM uploads`);
+  assert.equal(new Set(all.map((u) => `${u.clip_id}|${u.platform}|${u.destination_id}`)).size, all.length, 'no duplicate (clip, platform, account)');
+  assert.equal(all.find((u) => u.destination_id === 'ig:T' && u.clip_id === first.find((f) => f.destination_id === 'ig:T')!.clip_id)!.state, 'FAILED', 'failed job stays failed independently');
+  for (const d of ['yt:D', 'ig:D', 'fb:T']) assert.ok(all.filter((u) => u.destination_id === d).length >= 1, `${d} still has its own job`);
+});

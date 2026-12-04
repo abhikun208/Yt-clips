@@ -1,0 +1,55 @@
+import type { Store } from '../db.ts';
+import { destPlatformOf } from './destinations.ts';
+
+/**
+ * Many-to-many source routing. A source feeds any number of (platform, account) pairs; `account_id` is a destinations.id (yt:/fb:/ig:/tt:).
+ * RULE: no route => that platform is BLOCKED for the source ("no_route"). There is NEVER a fallback to Main/default.
+ * Implicit routes that already existed and are NOT a fallback: the source's explicitly assigned channel (sources.channel_id) and the
+ * legacy `source_destinations` mappings (deprecated, copied in by migrateLegacyRoutes, never deleted).
+ */
+export interface Route { id: number; sourceId: number; platform: string; accountId: string; accountName: string | null; accountStatus: string | null; externalId: string | null; channelSlug: string | null; enabled: boolean; priority: number; recent: { id: number; state: string; error: string | null; at: string }[] }
+
+export function listRoutes(store: Store, sourceId: number): Route[] {
+  return store.all<{ id: number; source_id: number; platform: string; account_id: string; enabled: number; priority: number; name: string | null; status: string | null; channel_slug: string | null; external_id: string | null }>(
+    `SELECT r.id, r.source_id, r.platform, r.account_id, r.enabled, r.priority, d.name, d.status, d.channel_slug, d.external_id FROM source_routes r LEFT JOIN destinations d ON d.id=r.account_id WHERE r.source_id=? ORDER BY r.platform, r.priority DESC, r.id`, sourceId)
+    .map((r) => ({ id: r.id, sourceId: r.source_id, platform: r.platform, accountId: r.account_id, accountName: r.name, accountStatus: r.status, externalId: r.external_id, channelSlug: r.channel_slug, enabled: !!r.enabled, priority: r.priority,
+      /* independent job history of THIS destination for this source (each destination has its own upload row, state, error, retry) */
+      recent: store.all<{ id: number; state: string; error: string | null; at: string }>(`SELECT u.id, u.state, u.error, u.updated_at at FROM uploads u JOIN clips c ON c.id=u.clip_id JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id WHERE v.source_id=? AND u.platform=? AND u.destination_id=? ORDER BY u.id DESC LIMIT 5`, r.source_id, r.platform, r.account_id) }));
+}
+export function addRoute(store: Store, o: { sourceId: number; platform: string; accountId: string; enabled?: boolean; priority?: number }): { created: boolean; id: number } {
+  if (!store.get('SELECT 1 FROM sources WHERE id=?', o.sourceId)) throw new Error('not found: source');
+  const d = store.get<{ platform: string }>('SELECT platform FROM destinations WHERE id=?', o.accountId); if (!d) throw new Error('not found: account');
+  if (destPlatformOf(o.platform) !== d.platform) throw new Error(`invalid: account ${o.accountId} is ${d.platform}, not ${o.platform}`);
+  const r = store.exec('INSERT INTO source_routes(source_id, platform, account_id, enabled, priority) VALUES (?,?,?,?,?) ON CONFLICT(source_id, platform, account_id) DO NOTHING', o.sourceId, o.platform, o.accountId, o.enabled === false ? 0 : 1, o.priority ?? 0);
+  if (!r.changes) return { created: false, id: store.get<{ id: number }>('SELECT id FROM source_routes WHERE source_id=? AND platform=? AND account_id=?', o.sourceId, o.platform, o.accountId)!.id };
+  return { created: true, id: r.lastId };
+}
+export function setRouteEnabled(store: Store, routeId: number, enabled: boolean): boolean { return store.exec('UPDATE source_routes SET enabled=? WHERE id=?', enabled ? 1 : 0, routeId).changes > 0; }
+export function removeRoute(store: Store, routeId: number): boolean { return store.exec('DELETE FROM source_routes WHERE id=?', routeId).changes > 0; }
+/** Disconnecting an account disables ONLY that account's routes (rows stay, so a reconnect can re-enable them). */
+export function disableRoutesForAccount(store: Store, accountId: string): number { return store.exec('UPDATE source_routes SET enabled=0 WHERE account_id=? AND enabled=1', accountId).changes; }
+
+/** Copy legacy source_destinations (channel+platform) into source_routes using the channel's registered account. The old table is kept (deprecated). Idempotent. */
+export function migrateLegacyRoutes(store: Store): number {
+  let n = 0;
+  for (const m of store.all<{ source_id: number; channel_id: number; platform: string; enabled: number; priority: number }>('SELECT source_id, channel_id, platform, enabled, priority FROM source_destinations')) {
+    const dp = destPlatformOf(m.platform); if (!dp) continue;
+    const d = store.get<{ id: string }>(`SELECT d.id FROM destinations d JOIN channels c ON c.slug=d.channel_slug WHERE c.id=? AND d.platform=? AND d.status!='disconnected' ORDER BY d.created_at, d.id LIMIT 1`, m.channel_id, dp); if (!d) continue;
+    if (addRoute(store, { sourceId: m.source_id, platform: m.platform, accountId: d.id, enabled: !!m.enabled, priority: m.priority }).created) n++;
+  }
+  return n;
+}
+
+/** May this source's clip go to (channelId, platform)? channelId=null: "to any account on this platform". Missing route => { ok:false, reason:'no_route' }. */
+export function routeVerdict(store: Store, sourceId: number, channelId: number | null, platform: string): { ok: boolean; reason?: string } {
+  const own = store.get<{ channel_id: number | null }>('SELECT channel_id FROM sources WHERE id=?', sourceId); if (!own) return { ok: true }; // not a registered source (manual import): nothing to route
+  const noRoute = { ok: false, reason: `no_route: is source ka ${platform} par koi route nahi hai (Sources tab > Routing matrix me account chuno; Main par fallback band hai)` };
+  if (channelId == null) {
+    if (own.channel_id != null) return { ok: true };
+    return store.get('SELECT 1 FROM source_routes WHERE source_id=? AND platform=? AND enabled=1', sourceId, platform) || store.get('SELECT 1 FROM source_destinations WHERE source_id=? AND platform=? AND enabled=1', sourceId, platform) ? { ok: true } : noRoute;
+  }
+  if (own.channel_id === channelId) return { ok: true }; // explicitly assigned channel
+  if (store.get(`SELECT 1 FROM source_routes r JOIN destinations d ON d.id=r.account_id JOIN channels c ON c.slug=d.channel_slug WHERE r.source_id=? AND r.platform=? AND r.enabled=1 AND c.id=? AND d.enabled=1 AND d.status!='disconnected'`, sourceId, platform, channelId)) return { ok: true };
+  if (store.get('SELECT 1 FROM source_destinations WHERE source_id=? AND channel_id=? AND platform=? AND enabled=1', sourceId, channelId, platform)) return { ok: true };
+  return noRoute;
+}

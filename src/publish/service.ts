@@ -29,9 +29,10 @@ import { TelegramAdapter, DiscordAdapter, MastodonAdapter, BlueskyAdapter, KickA
 import { notify } from '../notify.ts';
 import { planFromStore, reserveSlot } from '../schedule/analytics.ts';
 import { publicAtFor } from '../autopilot/engine.ts';
-import { destinationBlock, destinationBlockById, stampUpload } from '../accounts/destinations.ts';
+import { destinationBlock, destinationFor, destinationBlockById, stampUpload } from '../accounts/destinations.ts';
 import { getChannel, listChannels, scheduleFor, ytSecretName, mainChannel, type Channel } from '../channels.ts';
 import { info } from '../util/log.ts';
+import { execFileSync } from 'node:child_process';
 import { categoryWeights } from '../analytics/learn.ts';
 
 export const secretsFor = (cfg: Config) => SecretStore.forData(cfg.dataDir);
@@ -199,8 +200,8 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
     if (!platformAllowed(cfg, ch, platform)) continue; // global list = default for channels with no own list; a platform the owner explicitly ticked ON the channel is allowed too (it used to be silently ignored when the global list was only youtube_shorts: IG/FB never queued)
     let liveLeft = liveBudget(store, cfg); // live-captured clips: at most N uploads per hour
     const quota = channelQuota(store, cfg, ch, platform); // ONE ledger: the channel's daily cap for THIS platform is shared by all sources; fair-share only divides what is left
-    if (quota.remaining <= 0) { info('quota ledger: nothing queued - channel daily quota full for this platform (per-platform, other platforms keep going)', { channel: ch.id, platform, cap: quota.cap, used: quota.used }); continue; }
-    const allRows = store.all<{ id: number; sid: number; la: string | null; lv: number }>(`SELECT c.id, COALESCE(v.source_id, 0) AS sid, c.last_attempt_at AS la, CASE WHEN ${LIVE_VIDEO_SQL} THEN 1 ELSE 0 END AS lv FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id LEFT JOIN sources s ON s.id=v.source_id WHERE COALESCE(s.channel_id, ?)=? AND c.qc_pass=1 AND c.metadata_json IS NOT NULL AND ${cfg.automation.blockGenericMetadata === false ? '1=1' : `NOT (${isGenericSql('c')})`} AND c.edited_path IS NOT NULL AND c.review<>'rejected' AND (?=0 OR c.review='approved') AND k.score*100 >= ? AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND u.platform=?) ORDER BY c.id`, mainChannel(store).id, ch.id, cfg.automation.requireReview ? 1 : 0, ch.config.minViral ?? 0, platform);
+    if (quota.remaining <= 0) { info('quota ledger: nothing queued - channel daily quota full for this platform (per-platform, other platforms keep going)', { channel: ch.id, platform, cap: quota.cap, used: quota.used, scope: 'today-window (IST), backlog/future excluded' }); continue; }
+    const allRows = store.all<{ id: number; sid: number; la: string | null; lv: number }>(`SELECT c.id, COALESCE(v.source_id, 0) AS sid, c.last_attempt_at AS la, CASE WHEN ${LIVE_VIDEO_SQL} THEN 1 ELSE 0 END AS lv FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id LEFT JOIN sources s ON s.id=v.source_id WHERE ((s.id IS NULL AND ?=?) OR s.channel_id=?) AND c.qc_pass=1 AND c.metadata_json IS NOT NULL AND ${cfg.automation.blockGenericMetadata === false ? '1=1' : `NOT (${isGenericSql('c')})`} AND c.edited_path IS NOT NULL AND c.review<>'rejected' AND (?=0 OR c.review='approved') AND k.score*100 >= ? AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND u.platform=?) ORDER BY c.id`, mainChannel(store).id, ch.id, ch.id, cfg.automation.requireReview ? 1 : 0, ch.config.minViral ?? 0, platform);
     const fairAt = new Map(store.all<{ k: string; v: string }>(`SELECT k, v FROM kv WHERE k LIKE ?`, `fair:${platform}:%`).map((x) => [Number(x.k.split(':')[2]), x.v])); for (const x of allRows) x.la = fairAt.get(x.id) ?? (platform === 'youtube_shorts' ? x.la : null); // cool-down is per clip+PLATFORM (the clip-wide stamp only keeps guarding YouTube, its old meaning)
     const rows = allRows.filter((x) => sourceAllows(store, x.sid || null, ch.id, platform).ok).filter((x) => !x.lv || liveLeft-- > 0); // per-source permission first
     const prio = !livePriorityOff(store); const liveRows = prio ? rows.filter((x) => x.lv) : []; // Live Priority Mode: live-captured clips skip the fair-share queue and go first
@@ -216,6 +217,22 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
       const before = store.get<{ n: number }>('SELECT COUNT(*) n FROM uploads')!.n; queueUpload(store, c.id, m.platform, m.channelId);
       if (store.get<{ n: number }>('SELECT COUNT(*) n FROM uploads')!.n > before) { r.queued++; if (m.delayMin > 0) { const nu = store.get<{ id: number }>('SELECT MAX(id) AS id FROM uploads')!.id; store.exec(`INSERT OR REPLACE INTO kv(k, v) VALUES (?, ?)`, `uphold:${nu}`, new Date(now.getTime() + m.delayMin * 60_000).toISOString()); } } // per-destination stagger
     }
+  }
+  // source -> (platform, account) routes (routing matrix). One job per route per tick, own idempotency key per account; the account's channel quota still applies.
+  if (queueOn) {
+    const bySlug = new Map(listChannels(store).map((c) => [c.slug, c]));
+    for (const rt of store.all<{ source_id: number; platform: string; account_id: string; channel_slug: string | null }>(`SELECT r.source_id, r.platform, r.account_id, d.channel_slug FROM source_routes r JOIN destinations d ON d.id=r.account_id WHERE r.enabled=1 AND d.enabled=1 AND d.status!='disconnected' ORDER BY r.priority DESC, r.id`)) {
+      const rch = rt.channel_slug ? bySlug.get(rt.channel_slug) : undefined; if (!rch || !platformAllowed(cfg, rch, rt.platform)) continue;
+      const src = store.get<{ channel_id: number | null }>('SELECT channel_id FROM sources WHERE id=?', rt.source_id); if (!src) continue;
+      if (src.channel_id === rch.id && destinationFor(store, cfg, rch.slug, rt.platform)?.id === rt.account_id) continue; // the source's own channel job already goes to this very account
+      if (store.get('SELECT 1 FROM source_destinations WHERE source_id=? AND channel_id=? AND platform=? AND enabled=1', rt.source_id, rch.id, rt.platform)) continue; // legacy mapping loop above serves it (with its delay)
+      if (!sourceAllows(store, rt.source_id, rch.id, rt.platform).ok) continue;
+      if (channelQuota(store, cfg, rch, rt.platform).remaining <= 0) { info('quota ledger: route skipped - channel daily quota full', { source: rt.source_id, account: rt.account_id, platform: rt.platform }); continue; }
+      const c = store.get<{ id: number }>(`SELECT c.id FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id WHERE v.source_id=? AND c.qc_pass=1 AND c.metadata_json IS NOT NULL AND c.edited_path IS NOT NULL AND c.review<>'rejected' AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND u.destination_id=? AND u.platform=?) ORDER BY c.id LIMIT 1`, rt.source_id, rt.account_id, rt.platform);
+      if (c) { queueUpload(store, c.id, rt.platform, rch.id, rt.account_id); r.queued++; }
+    }
+    const unrouted = store.get<{ n: number; s: number }>(`SELECT COUNT(*) n, COUNT(DISTINCT s.id) s FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id JOIN sources s ON s.id=v.source_id WHERE s.channel_id IS NULL AND c.qc_pass=1 AND NOT EXISTS (SELECT 1 FROM source_routes r WHERE r.source_id=s.id AND r.enabled=1) AND NOT EXISTS (SELECT 1 FROM source_destinations d WHERE d.source_id=s.id AND d.enabled=1) AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id)`);
+    if (unrouted && unrouted.n > 0) { r.blocked.no_route = unrouted.n; info('routing: clips BLOCKED no_route (source has no channel/route - nothing falls back to Main)', { clips: unrouted.n, sources: unrouted.s }); }
   }
   { const used = store.get<{ units: number }>(`SELECT units FROM quota_usage WHERE day=? AND pool='units'`, quotaDay(now))?.units ?? 0; if (used >= 10_000 * ((cfg.automation.quotaPausePct ?? 80) / 100)) { r.blocked.QUOTA_GUARD = 1; void notify(store, cfg, `quota:${quotaDay(now)}`, `YouTube quota ${used}/10000 units: uploads paused until the Pacific-time reset.`); return r; } } // quota guardian
   // round-robin across channels/platforms: the oldest job of EACH destination goes first, so one stuck/blocked account can never starve another
@@ -314,20 +331,39 @@ export function storedAccountKit(store: Store, slug: string): { kit: AccountKit;
 /** [start, end) of the account's current local day as UTC instants (tz = IANA zone, default Asia/Kolkata). */
 export function localDayWindow(tz: string, now = new Date()): { start: Date; end: Date } {
   const parts = new Intl.DateTimeFormat('en-GB', { timeZone: tz, hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false }).formatToParts(now);
-  const g = (t: string) => Number(parts.find((x) => x.type === t)?.value ?? 0) % 24;
-  const start = new Date(now.getTime() - ((g('hour') * 60 + g('minute')) * 60 + g('second')) * 1000 - now.getMilliseconds());
+  const g = (t: string) => Number(parts.find((x) => x.type === t)?.value ?? 0); // hour may print as 24 at midnight (en-GB): fold it, but NEVER fold minute/second
+  const hh = g('hour') % 24;
+  const start = new Date(now.getTime() - ((hh * 60 + g('minute')) * 60 + g('second')) * 1000 - now.getMilliseconds());
   return { start, end: new Date(start.getTime() + 24 * 3_600_000) };
 }
+/** The exact predicate of the quota ledger (kept as one string so the audit prints precisely what runs). Params: mainId, channelId, platform, startISO, endISO, startSql, startSql, endSql, startSql, endSql. */
+export const QUOTA_USED_SQL = `SELECT COUNT(*) n FROM uploads WHERE COALESCE(channel_id,?)=? AND platform=? AND (
+      state IN ('UPLOADING','UPLOAD_VERIFYING')
+      OR (state IN ('QC_PASSED','UPLOAD_PENDING','UNLISTED_VERIFIED','SCHEDULED_OR_APPROVED') AND scheduled_at IS NOT NULL AND scheduled_at >= ? AND scheduled_at < ?)
+      OR (state IN ('QC_PASSED','UPLOAD_PENDING') AND scheduled_at IS NULL AND created_at >= ?)
+      OR (state='PUBLISHED' AND updated_at >= ? AND updated_at < ?)
+      OR (state IN ('PUBLISHED','ANALYTICS_WAIT','ANALYZING','LEARNING','NEXT_CYCLE') AND EXISTS (SELECT 1 FROM state_log l WHERE l.entity='upload' AND l.entity_id=uploads.id AND l.to_state='PUBLISHED' AND l.at >= ? AND l.at < ?)))`;
 export function channelQuota(store: Store, cfg: Config, ch: Channel, platform: string, now = new Date()): { cap: number; used: number; remaining: number } {
   const sch = scheduleFor(cfg, ch, platform); const cap = Math.max(1, sch.perDayCap ?? 3);
   const mainId = mainChannel(store).id; const w = localDayWindow(sch.timezone ?? cfg.timezone, now);
   const sqlT = (d: Date) => d.toISOString().slice(0, 19).replace('T', ' '); const iso = (d: Date) => d.toISOString();
-  // used = TODAY only (local-day window): published today + scheduled/queued for today + in-flight. Future-dated rows (tomorrow+) and old backlog do NOT count.
-  const used = store.get<{ n: number }>(`SELECT COUNT(*) n FROM uploads WHERE COALESCE(channel_id,?)=? AND platform=? AND (
-      state IN ('UPLOADING','UPLOAD_VERIFYING')
-      OR (state IN ('QC_PASSED','UPLOAD_PENDING','UNLISTED_VERIFIED','SCHEDULED_OR_APPROVED') AND ((scheduled_at IS NOT NULL AND scheduled_at >= ? AND scheduled_at < ?) OR (scheduled_at IS NULL AND updated_at >= ?)))
-      OR (state='PUBLISHED' AND updated_at >= ? AND updated_at < ?))`, mainId, ch.id, platform, iso(w.start), iso(w.end), sqlT(w.start), sqlT(w.start), sqlT(w.end))?.n ?? 0;
+  // used = TODAY only (local-day window): in-flight + due/scheduled today + queued today without slot + published today. Future-dated rows and old backlog never count.
+  const used = store.get<{ n: number }>(QUOTA_USED_SQL, mainId, ch.id, platform, iso(w.start), iso(w.end), sqlT(w.start), sqlT(w.start), sqlT(w.end), sqlT(w.start), sqlT(w.end))?.n ?? 0;
   return { cap, used, remaining: Math.max(0, cap - used) };
+}
+/** Read-only audit for the owner (CLI `quota-audit` / GET /api/quota-audit): per channel+platform used vs cap with a breakdown of what is counted and what is excluded, plus the exact SQL, timezone, window and commit. */
+export function quotaAudit(store: Store, cfg: Config, now = new Date()): Record<string, unknown> {
+  let commit = 'unknown'; try { commit = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { cwd: process.cwd(), encoding: 'utf8', timeout: 3000 }).trim(); } catch { /* not a git checkout */ }
+  const rows: unknown[] = []; const mainId = mainChannel(store).id;
+  for (const ch of listChannels(store)) for (const platform of cfg.automation.platforms) {
+    const q = channelQuota(store, cfg, ch, platform, now); const sch = scheduleFor(cfg, ch, platform); const w = localDayWindow(sch.timezone ?? cfg.timezone, now);
+    const total = store.all<{ state: string; n: number }>(`SELECT state, COUNT(*) n FROM uploads WHERE COALESCE(channel_id,?)=? AND platform=? GROUP BY state`, mainId, ch.id, platform);
+    const count = (sql: string, ...a: (string | number | null)[]) => store.get<{ n: number }>(`SELECT COUNT(*) n FROM uploads WHERE COALESCE(channel_id,?)=? AND platform=? AND ${sql}`, mainId, ch.id, platform, ...a)?.n ?? 0;
+    rows.push({ channel: ch.slug, platform, cap: q.cap, used: q.used, remaining: q.remaining, timezone: sch.timezone ?? cfg.timezone, windowUtc: [w.start.toISOString(), w.end.toISOString()],
+      allRowsByState: Object.fromEntries(total.map((t) => [t.state, t.n])),
+      excluded: { futureScheduled: count(`scheduled_at >= ? AND state NOT IN ('PUBLISHED','FAILED','CANCELLED')`, w.end.toISOString()), oldUnscheduledBacklog: count(`scheduled_at IS NULL AND state IN ('QC_PASSED','UPLOAD_PENDING') AND (created_at IS NULL OR created_at < ?)`, w.start.toISOString().slice(0, 19).replace('T', ' ')) } });
+  }
+  return { commit, now: now.toISOString(), sql: QUOTA_USED_SQL.replace(/\s+/g, ' '), rows };
 }
 
 export async function healGenericMetadata(store: Store, cfg: Config, limit = 3): Promise<number> {

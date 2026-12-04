@@ -1,3 +1,4 @@
+import { routeVerdict } from './routes.ts';
 import type { Store } from '../db.ts';
 import { mainChannel, ALLOWED_PLATFORMS } from '../channels.ts';
 
@@ -47,6 +48,7 @@ export function sourceAllows(store: Store, sourceId: number | null, channelId: n
   if (!sourceId) return { ok: true };
   const own = store.get<{ channel_id: number | null }>('SELECT channel_id FROM sources WHERE id=?', sourceId); if (!own) return { ok: true };
   sourceId = policyOwner(store, sourceId);
+  if (!explicit) { const rv = routeVerdict(store, sourceId, channelId, platform); if (!rv.ok) return rv; } // strict routing: no route = blocked, never Main
   { const al = getAllowedPlatforms(store, sourceId); if (al && !al.includes(platform)) return { ok: false, reason: `source platform rule: is source ki clips ${platform} par nahi jaani (allowed: ${al.join(', ') || 'koi nahi'})` }; } // strict routing, even for explicit Distribute
   if (!hasSourcePolicy(store, sourceId)) return { ok: true }; // never configured = unrestricted (legacy behaviour)
   const pol = getSourcePolicy(store, sourceId); const ownId = (store.get<{ channel_id: number | null }>('SELECT channel_id FROM sources WHERE id=?', sourceId)?.channel_id ?? own.channel_id) ?? mainChannel(store).id; const ch = channelId ?? ownId;

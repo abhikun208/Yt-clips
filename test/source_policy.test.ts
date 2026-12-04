@@ -18,7 +18,8 @@ function setup() {
 
 test('policy rules: open / own_only / skipOwn / explicit distribute', () => {
   const { store, main, b } = setup();
-  assert.equal(sourceAllows(store, 1, b.id, 'youtube_shorts').ok, true, 'never configured = unrestricted (older jobs keep working)');
+  assert.equal(sourceAllows(store, 1, main.id, 'youtube_shorts').ok, true, 'explicitly assigned channel = allowed (older jobs keep working)');
+  { const v = sourceAllows(store, 1, b.id, 'youtube_shorts'); assert.equal(v.ok, false, 'a channel with NO route is blocked (routing matrix: no fallback)'); assert.match(v.reason ?? '', /^no_route/); }
   setSourcePolicy(store, 1, { mode: 'open' });
   assert.equal(sourceAllows(store, 1, main.id, 'youtube_shorts').ok, true, 'own channel allowed by default');
   assert.equal(sourceAllows(store, 1, b.id, 'youtube_shorts').ok, false, 'unmapped channel is not permitted');

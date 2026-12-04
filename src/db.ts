@@ -130,6 +130,12 @@ const MIGRATIONS: string[] = [
   // v25 (additive): upload retry with backoff (1m, 5m, 1h; 3 retries) before an upload is allowed to become FAILED
   `ALTER TABLE uploads ADD COLUMN retry_count INTEGER NOT NULL DEFAULT 0;`,
   `ALTER TABLE uploads ADD COLUMN retry_at TEXT;`,
+  // v26 (additive): many-to-many source routing. One source -> many (platform, account) pairs. No row = that platform is BLOCKED for the source (no_route); never a fallback to Main. account_id = destinations.id (yt:/fb:/ig:/tt:...). Legacy source_destinations stays (deprecated, copied in by migrateLegacyRoutes).
+  `CREATE TABLE IF NOT EXISTS source_routes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT, source_id INTEGER NOT NULL, platform TEXT NOT NULL, account_id TEXT NOT NULL, enabled INTEGER NOT NULL DEFAULT 1, priority INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(source_id, platform, account_id));`,
+  // v27 (additive): uploads.created_at - the quota ledger must tell 'queued TODAY' from old backlog; updated_at is touched on every blocked tick so it cannot. Existing rows are backfilled from their first state_log entry; unknown stays NULL (= treated as old backlog).
+  `ALTER TABLE uploads ADD COLUMN created_at TEXT; UPDATE uploads SET created_at=(SELECT MIN(at) FROM state_log WHERE entity='upload' AND entity_id=uploads.id) WHERE created_at IS NULL;`,
 ];
 
 export type Row = Record<string, unknown>;

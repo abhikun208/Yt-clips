@@ -10,7 +10,7 @@ import { tmpDir } from './helpers.ts';
 // Regression: owner saw upload times keep increasing while nothing was ever uploaded (platforms without native scheduling).
 test('missed slot on a non-native-scheduling platform: new slot is SAVED, so the job is not re-planned on every tick', async () => {
   const store = new Store(':memory:'); const dataDir = tmpDir();
-  store.exec(`INSERT INTO sources(id, kind, uri, authorized) VALUES (1,'local','r',1)`); store.exec(`INSERT INTO videos(id, source_id, path, fingerprint) VALUES (1,1,'/x','f')`);
+  store.exec(`INSERT INTO sources(id, kind, uri, authorized, channel_id) VALUES (1,'local','r',1,(SELECT id FROM channels WHERE slug='main'))`); store.exec(`INSERT INTO videos(id, source_id, path, fingerprint) VALUES (1,1,'/x','f')`);
   store.exec(`INSERT INTO candidates(id, video_id, start_sec, end_sec, score, fingerprint) VALUES (1,1,0,6,.5,'c')`);
   store.exec(`INSERT INTO clips(id, candidate_id, output_id, edited_path, qc_pass, metadata_json) VALUES (1,1,'o1','/x.mp4',1,?)`, JSON.stringify({ title: 'T', description: 'd', tags: [] }));
   const file = join(tmpDir(), 'v.mp4'); const rr = await run('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=270x480:r=15:d=6', '-f', 'lavfi', '-i', 'sine=f=220:d=6', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', file]); assert.equal(rr.code, 0, rr.stderr); store.exec(`UPDATE clips SET edited_path=? WHERE id=1`, file);

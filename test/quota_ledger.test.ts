@@ -10,7 +10,7 @@ function world(platforms: string[]) {
   const cfg = loadConfig(process.cwd(), { dataDir: tmpDir(), overrides: { automation: { autoQueue: true, platforms, blockGenericMetadata: false, maxAdvancePerCycle: 3, fairMaxQueued: 2 }, schedule: { perDayCap: 7 } } as never });
   const s = new Store(':memory:'); let clip = 0;
   for (const src of [34, 2, 32, 64]) {
-    s.exec(`INSERT INTO sources(id, kind, uri) VALUES (?,?,?)`, src, 'local', `u${src}`); s.exec(`INSERT INTO videos(id, source_id, path, fingerprint) VALUES (?,?,?,?)`, src, src, `/v${src}`, `f${src}`);
+    s.exec(`INSERT INTO sources(id, kind, uri, channel_id) VALUES (?,?,?,1)`, src, 'local', `u${src}`); /* explicitly assigned to Main: unassigned sources are blocked (no_route) */ s.exec(`INSERT INTO videos(id, source_id, path, fingerprint) VALUES (?,?,?,?)`, src, src, `/v${src}`, `f${src}`);
     for (let i = 0; i < 5; i++) { clip++; s.exec(`INSERT INTO candidates(id, video_id, start_sec, end_sec, score, fingerprint) VALUES (?,?,0,10,.9,?)`, clip, src, `c${clip}`); s.exec(`INSERT INTO clips(id, candidate_id, output_id, qc_pass, review, edited_path, metadata_json) VALUES (?,?,?,1,'pending','/nope.mp4',?)`, clip, clip, `o${clip}`, JSON.stringify({ title: `Real title ${clip} from the clip`, description: 'd', tags: ['a'] })); }
   }
   return { cfg, s };
@@ -32,7 +32,7 @@ test('BUG A: 4 sources x cap 2 under a channel daily cap of 7 => exactly 7 are a
 
 test('BUG B: a full platform (instagram) never blocks another platform (youtube) - independent quota ledger and rotation per platform', async () => {
   const { cfg, s } = world(['instagram_reels', 'youtube_shorts']);
-  for (let i = 1; i <= 7; i++) { s.exec(`INSERT INTO uploads(clip_id, platform, state, idempotency_key, channel_id) VALUES (?,?,?,?,1)`, i, 'instagram_reels', 'QC_PASSED', `ig${i}`); }
+  for (let i = 1; i <= 7; i++) { s.exec(`INSERT INTO uploads(clip_id, platform, state, idempotency_key, channel_id, created_at) VALUES (?,?,?,?,1,datetime('now'))`, i, 'instagram_reels', 'QC_PASSED', `ig${i}`); }
   for (let i = 0; i < 3; i++) await automationTick(s, cfg);
   assert.equal(count(s, 'instagram_reels'), 7, 'instagram stays at its cap (nothing new)'); assert.ok(count(s, 'youtube_shorts') > 0, 'youtube still picked'); assert.ok(count(s, 'youtube_shorts') <= 7);
 });
@@ -59,4 +59,24 @@ test('today-window: in-flight + published today + due today count; tomorrow does
   add(3, 'PUBLISHED', null, '2000-01-01 00:00:00'); // published long ago
   add(4, 'SCHEDULED_OR_APPROVED', new Date(Date.now() + 36 * 3600_000).toISOString(), "2000-01-01 00:00:00"); // 36h ahead = never today
   assert.equal(channelQuota(s, cfg, ch, 'youtube_shorts').used, 2);
+});
+
+test('85-row mixed fixture (owner dataset): used = 7 exactly; old backlog TOUCHED today, future jobs and other accounts excluded; IST midnight boundary', () => {
+  const { cfg, s } = world(['youtube_shorts']); const ch = getChannel(s, 1);
+  s.exec(`INSERT INTO channels(id, slug, name) VALUES (2,'yashh','Yashh Comedy')`);
+  const now = new Date('2026-12-04T10:00:00Z'); // 15:30 IST; IST day = [2026-12-03T18:30Z, 2026-12-04T18:30Z)
+  const ts = (iso: string) => iso.slice(0, 19).replace('T', ' ');
+  let n = 0; const add = (state: string, o: { sched?: string | null; created?: string | null; upd?: string; ch?: number; remote?: string }) => { n++; s.exec(`INSERT INTO uploads(clip_id, platform, state, idempotency_key, channel_id, scheduled_at, created_at, updated_at, remote_id) VALUES (?,?,?,?,?,?,?,?,?)`, ((n - 1) % 20) + 1, 'youtube_shorts', state, `mix${n}`, o.ch ?? 1, o.sched ?? null, o.created ?? null, o.upd ?? ts(now.toISOString()), o.remote ?? null); };
+  for (let i = 0; i < 3; i++) { add('PUBLISHED', { upd: '2026-12-04 06:00:00', created: '2026-12-01 00:00:00', remote: `p${i}` }); } // published today
+  for (let i = 0; i < 2; i++) add('SCHEDULED_OR_APPROVED', { sched: '2026-12-04T14:00:00.000Z' }); // scheduled today
+  add('UNLISTED_VERIFIED', { sched: '2026-12-04T18:29:00.000Z' }); // 23:59 IST = still today
+  add('UPLOAD_PENDING', { sched: '2026-12-04T09:00:00.000Z', created: '2026-12-04 02:00:00' }); // queued today with schedule
+  for (let i = 0; i < 50; i++) add('QC_PASSED', { created: '2026-11-20 00:00:00', upd: ts(now.toISOString()) }); // OLD backlog, updated_at touched today
+  for (let i = 0; i < 20; i++) add('SCHEDULED_OR_APPROVED', { sched: new Date(now.getTime() + (9 + i * 12) * 3600_000).toISOString() }); // future (first = 00:30 IST tomorrow)
+  add('SCHEDULED_OR_APPROVED', { sched: '2026-12-04T18:31:00.000Z' }); // 00:01 IST tomorrow = NOT today
+  for (let i = 0; i < 8; i++) add('SCHEDULED_OR_APPROVED', { sched: '2026-12-04T14:00:00.000Z', ch: 2 }); // other account
+  (cfg as { timezone: string }).timezone = 'Asia/Kolkata';
+  const q = channelQuota(s, cfg, ch, 'youtube_shorts', now);
+  assert.equal(q.used, 7, JSON.stringify(q)); assert.equal(q.remaining, 0);
+  assert.equal(channelQuota(s, cfg, getChannel(s, 2), 'youtube_shorts', now).used, 8, 'other account counted separately');
 });
