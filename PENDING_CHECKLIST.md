@@ -186,3 +186,6 @@
 - [ ] Owner: .srt/.txt transcript (caption words), raw+edited clip (jump_cuts), title-strip skip needs render.ts unlock, approve commit/push. Run POST /api/learning/weights after >=12 judged clips.
 
 - [ ] Phone: git pull+restart, `node src/cli.ts routes-audit`, `quota-audit`, `reslot` (dry-run), `raw-cleanup` (dry-run) -> owner approval -> `--apply`.
+
+- [ ] Phone: `node src/cli.ts routes-audit` (read clip funnel for Yashh route), `node src/cli.ts facecam-find <source.mp4> --preview /sdcard/fc.jpg` on a real stream video; if box is right set edit.floatingFacecam=true.
+- [ ] Owner decision: raise throughput (minGap 180->120, cap) and/or route sources to Yashh Comedy to shrink the 345-job queue.

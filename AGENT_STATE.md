@@ -96,3 +96,5 @@ P1-P5 of the owner's "CONTINUE EXISTING YT-CLIPS" prompt done in code (see PROGR
 STATE: round BUG A-D + content #90 done, uncommitted (awaiting owner approval). Full suite 731 tests: 729 pass, 1 test-flake fixed (ui_destplatform duplicate-panel chips), 1 skip.
 
 State: round (90) done in working tree, uncommitted. Awaiting owner "APPROVED" to commit/push; reslot/raw-cleanup --apply await dry-run review.
+
+State: (91) done. floatingFacecam default OFF (awaiting phone verification). hook_first3s is warning-only. No --apply of reslot beyond what owner ran (4+ moves on old run).

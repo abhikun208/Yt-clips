@@ -716,3 +716,9 @@ Root causes found by code reading + reproduced by tests (all VERIFIED in sandbox
 - Task2 reslot: eligible states QC_PASSED/UPLOAD_PENDING/UNLISTED_VERIFIED/SCHEDULED_OR_APPROVED; `farFutureByState`/`onPlatformFuture` report; planner `fillHours` (cap 7 no longer limited to 3 baseline hours/day). `--apply` NOT run (needs owner approval after dry-run).
 - Task4: autowire uses atomic CAS 6h guard (test: 3 simultaneous ticks => 1 step).
 - Task6: GET /api/comments/drafts (review only, 0 posted).
+
+(91) Owner phone results analysed (b291881 on phone) — sandbox-verified, phone NOT yet verified
+- reslot dry-run on phone: only ~9 tiny moves (minutes), farFutureByState SCHEDULED_OR_APPROVED=190, onPlatformFuture=0. Root cause: NOT a filter bug - queue is already packed at the per-account-per-platform throughput. With minGap 180 + quiet 0-6, max posting hours = 6/day (6,9,12,15,18,21), cap 7 is unreachable; 3 platforms x 6 = 18/day => 345 jobs ~ 19 days. Moving 300+ jobs into Dec 5-7 is arithmetically impossible (3 days x 18 = 54) without raising throughput (minGap/quiet hours/cap = owner decision) or sending sources to Yashh Comedy.
+- routes-audit on phone shows route 1 -> Yashh Comedy yt:UCIbob..., channel youtube-account-2, channelId 2 (slug IS saved correctly), eligibleClips 0 => source 1 has no ready clip for that account. routeDiagnostics now prints the clip funnel (total -> qc -> metadata -> edited, rejected, already sent).
+- New edit/facefind.ts (facecam ANYWHERE: stable bordered box + person, fallback steady-face blob), CLI `facecam-find <video> [--preview out.jpg]`, render.ts fallback gated by cfg.edit.floatingFacecam (default OFF until verified on real footage; owner screenshots produced false positives on static CG frames).
+- New edit/hookcheck.ts + qc.ts warning check `hook_first3s` (warn only, never fails QC).

@@ -33,5 +33,6 @@ export async function qcClip(path: string, x: QcExpect): Promise<QcResult> {
   set('black_frames', black / m.duration <= (x.maxBlackRatio ?? 0.25), +(black / m.duration).toFixed(3), 'too much black');
   const dec = await run('ffmpeg', ['-v', 'error', '-i', path, '-f', 'null', '-'], { timeoutMs: 5 * 60_000 });
   set('decodes_clean', dec.code === 0 && dec.stderr.trim() === '', dec.stderr.trim().slice(0, 120) || 'ok');
+  try { const { measureHook, hookVerdict } = await import('./hookcheck.ts'); const hs = measureHook(path); if (hs) { const hv = hookVerdict(hs); checks['hook_first3s'] = { ok: true, value: hv.strong ? 'ok' : 'weak', ...(hv.strong ? {} : { note: 'WARNING (not a failure): ' + hv.reasons.join('; ') }) }; } } catch { /* warning-only check: never breaks QC */ }
   return { pass: fail.length === 0, checks, failures: fail };
 }
