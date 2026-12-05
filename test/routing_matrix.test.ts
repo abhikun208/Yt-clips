@@ -109,3 +109,9 @@ test('REAL-WORLD BUG: source with a saved policy (watched-channel default) + a m
   // an exclusive own_only source stays exclusive even with a route (owner's explicit stricter setting)
   setSourcePolicy(s, 1, { mode: 'own_only' }); assert.equal(sourceAllows(s, 1, team, 'instagram_reels').ok, false);
 });
+
+test('addRoute warns when the account has no channel (channel_slug empty) - the route could never publish', () => {
+  const { s } = world(); s.exec(`INSERT INTO destinations(id, platform, external_id, name, channel_slug, secret_ref) VALUES ('ig:X','instagram','X','Orphan IG',NULL,'sec')`);
+  const r = addRoute(s, { sourceId: 1, platform: 'instagram_reels', accountId: 'ig:X' }); assert.equal(r.created, true); assert.match(r.warning ?? '', /channel se juda nahi/);
+  assert.equal(addRoute(s, { sourceId: 1, platform: 'instagram_reels', accountId: 'ig:T' }).warning, undefined);
+});

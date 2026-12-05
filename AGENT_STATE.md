@@ -100,3 +100,5 @@ State: round (90) done in working tree, uncommitted. Awaiting owner "APPROVED" t
 State: (91) done. floatingFacecam default OFF (awaiting phone verification). hook_first3s is warning-only. No --apply of reslot beyond what owner ran (4+ moves on old run).
 
 State: (92) in working tree, uncommitted (no APPROVED for this round yet). Full suite not completed since (91).
+
+State: (93) pushed. Pending: owner runs reslot dry-run/apply on phone; LLM key must be set in Settings > AI keys.
