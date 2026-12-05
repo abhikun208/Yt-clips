@@ -55,3 +55,12 @@ export function routeVerdict(store: Store, sourceId: number, channelId: number |
   if (store.get('SELECT 1 FROM source_destinations WHERE source_id=? AND channel_id=? AND platform=? AND enabled=1', sourceId, channelId, platform)) return { ok: true };
   return noRoute;
 }
+
+/** Remove the hard channel lock of sources: FIRST turn the lock into explicit routes (the channel's enabled accounts => identical behaviour), THEN clear channel_id. Nothing is deleted. dry-run unless apply. */
+export function unlockSources(store: Store, ids: number[], apply: boolean): { sourceId: number; title: string; lockedTo: string; routes: string[]; routesCreated?: string[]; lockCleared?: boolean }[] {
+  const PL: Record<string, string> = { youtube: 'youtube_shorts', facebook: 'facebook_reels', instagram: 'instagram_reels' };
+  const srcs = store.all<{ id: number; title: string; slug: string }>(`SELECT s.id, s.title, c.slug FROM sources s JOIN channels c ON c.id=s.channel_id WHERE s.status<>'removed' ${ids.length ? `AND s.id IN (${ids.map((x) => Number(x)).join(',')})` : ''} ORDER BY s.id`);
+  return srcs.map((x) => { const accts = store.all<{ id: string; platform: string }>(`SELECT id, platform FROM destinations WHERE channel_slug=? AND enabled=1 AND platform IN ('youtube','facebook','instagram')`, x.slug); const made: string[] = [];
+    if (apply) { for (const a of accts) if (addRoute(store, { sourceId: x.id, platform: PL[a.platform]!, accountId: a.id }).created) made.push(a.id); store.exec('UPDATE sources SET channel_id=NULL WHERE id=?', x.id); }
+    return { sourceId: x.id, title: x.title, lockedTo: x.slug, routes: accts.map((a) => `${PL[a.platform]} -> ${a.id}`), ...(apply ? { routesCreated: made, lockCleared: true } : {}) }; });
+}

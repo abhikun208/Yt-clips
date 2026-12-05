@@ -103,3 +103,4 @@ State: (92) in working tree, uncommitted (no APPROVED for this round yet). Full 
 
 State: (93) pushed. Pending: owner runs reslot dry-run/apply on phone; LLM key must be set in Settings > AI keys.
 State: (94) in working tree, uncommitted.
+State: (95) pushed after owner approval 'Approved to push GitHub'.

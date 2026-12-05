@@ -18,3 +18,16 @@ test('source added without a channel is UNASSIGNED (no Main lock); only a route 
   // default (old callers / CLI) behaviour unchanged: still main
   const r2 = addYoutubeSource(s, 'https://www.youtube.com/@other', true); assert.ok(s.get<{ channel_id: number | null }>('SELECT channel_id FROM sources WHERE id=?', r2.id)!.channel_id);
 });
+
+import { unlockSources } from '../src/accounts/routes.ts';
+test('unlockSources: dry-run changes nothing; apply makes routes from the lock, then clears it (no jobs/routes deleted, idempotent)', () => {
+  const s = new Store(':memory:');
+  s.exec(`INSERT OR IGNORE INTO channels(slug, name) VALUES ('main','Main'), ('yashh','Yashh Comedy')`); const yid = s.get<{ id: number }>("SELECT id FROM channels WHERE slug='yashh'")!.id;
+  s.exec(`INSERT INTO destinations(id, platform, external_id, name, channel_slug, status, enabled, secret_ref) VALUES ('yt:Y','youtube','Y','Yashh YT','yashh','connected',1,'sec'), ('ig:Y','instagram','I','Yashh IG','yashh','connected',1,'sec')`);
+  s.exec(`INSERT INTO sources(id, kind, uri, title, authorized, status, channel_id) VALUES (33,'youtube_channel','u33','Carry',1,'active',?)`, yid);
+  const dry = unlockSources(s, [], false); assert.equal(dry.length, 1); assert.equal(dry[0]!.routes.length, 2);
+  assert.equal(s.get<{ channel_id: number | null }>('SELECT channel_id FROM sources WHERE id=33')!.channel_id, yid, 'dry-run keeps the lock'); assert.equal(s.get<{ n: number }>('SELECT COUNT(*) n FROM source_routes')!.n, 0);
+  const ap = unlockSources(s, [33], true); assert.deepEqual(ap[0]!.routesCreated!.sort(), ['ig:Y', 'yt:Y']);
+  assert.equal(s.get<{ channel_id: number | null }>('SELECT channel_id FROM sources WHERE id=33')!.channel_id, null); assert.equal(s.get<{ n: number }>('SELECT COUNT(*) n FROM source_routes')!.n, 2);
+  assert.equal(unlockSources(s, [33], true).length, 0, 'already unlocked => nothing to do');
+});
