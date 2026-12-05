@@ -55,6 +55,7 @@ export function sourceAllows(store: Store, sourceId: number | null, channelId: n
   if (ch === ownId) return pol.skipOwn ? { ok: false, reason: store.get('SELECT 1 FROM source_destinations WHERE source_id=? AND enabled=1', sourceId) ? 'source policy: is source ki clips apne channel par nahi jaani (sirf mapped channels)' : 'Is source ke liye abhi koi channel chuna nahi hai - Sources tab me is source par jaakar "Kahan upload ho" me channel tick karo' } : { ok: true };
   if (pol.mode === 'own_only') return { ok: false, reason: 'source policy: ye source sirf apne channel par upload ho sakta hai (exclusive)' };
   if (explicit || store.get('SELECT 1 FROM source_destinations WHERE source_id=? AND channel_id=? AND platform=? AND enabled=1', sourceId, ch, platform)) return { ok: true };
+  if (store.get(`SELECT 1 FROM source_routes r JOIN destinations d ON d.id=r.account_id JOIN channels c ON c.slug=d.channel_slug WHERE r.source_id=? AND r.platform=? AND r.enabled=1 AND c.id=? AND d.enabled=1 AND d.status!='disconnected'`, sourceId, platform, ch)) return { ok: true }; // a Routing-matrix route IS the owner's permission (it used to be blocked here because only legacy source_destinations counted)
   return { ok: false, reason: 'source policy: is channel ki permission is source ko nahi di gayi' };
 }
 export const sourceOfClip = (store: Store, clipId: number): number | null => store.get<{ sid: number | null }>('SELECT v.source_id sid FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id WHERE c.id=?', clipId)?.sid ?? null;

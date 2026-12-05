@@ -4,7 +4,7 @@ import { Store } from '../src/db.ts';
 import { loadConfig } from '../src/config.ts';
 import { automationTick, routeDiagnostics } from '../src/publish/service.ts';
 import { addRoute, listRoutes, disableRoutesForAccount, migrateLegacyRoutes, routeVerdict } from '../src/accounts/routes.ts';
-import { sourceAllows } from '../src/accounts/sourcepolicy.ts';
+import { sourceAllows, setSourcePolicy, NEW_SOURCE_POLICY } from '../src/accounts/sourcepolicy.ts';
 import { tmpDir } from './helpers.ts';
 
 function world() {
@@ -95,4 +95,17 @@ test('a reconnect brings routes back by itself: a temporary disconnect never lea
   const { cfg, s } = world(); addRoute(s, { sourceId: 1, platform: 'instagram_reels', accountId: 'ig:T' });
   s.exec(`UPDATE destinations SET status='disconnected' WHERE id='ig:T'`); assert.match(routeDiagnostics(s, cfg)[0]!.verdict, /disconnected/); assert.equal(listRoutes(s, 1)[0]!.enabled, true, 'route flag untouched');
   s.exec(`UPDATE destinations SET status='connected' WHERE id='ig:T'`); assert.equal(routeDiagnostics(s, cfg)[0]!.verdict, 'ok');
+});
+
+test('REAL-WORLD BUG: source with a saved policy (watched-channel default) + a matrix route => route counts as permission (was "channel ki permission nahi di gayi")', async () => {
+  const { cfg, s } = world();
+  setSourcePolicy(s, 1, NEW_SOURCE_POLICY); // what every new watched-channel source gets: open + skipOwn
+  const team = s.get<{ id: number }>("SELECT id FROM channels WHERE slug='team'")!.id;
+  assert.equal(sourceAllows(s, 1, team, 'instagram_reels').ok, false, 'no route yet => blocked');
+  addRoute(s, { sourceId: 1, platform: 'instagram_reels', accountId: 'ig:T' });
+  assert.equal(sourceAllows(s, 1, team, 'instagram_reels').ok, true, 'route = permission');
+  const d = routeDiagnostics(s, cfg).find((r) => r.accountId === 'ig:T')!; assert.doesNotMatch(d.verdict, /permission/, d.verdict);
+  await automationTick(s, cfg); const j = jobs(s); assert.ok(j.some((x) => x.destination_id === 'ig:T'), JSON.stringify(j));
+  // an exclusive own_only source stays exclusive even with a route (owner's explicit stricter setting)
+  setSourcePolicy(s, 1, { mode: 'own_only' }); assert.equal(sourceAllows(s, 1, team, 'instagram_reels').ok, false);
 });

@@ -16,13 +16,15 @@ export function listRoutes(store: Store, sourceId: number): Route[] {
       /* independent job history of THIS destination for this source (each destination has its own upload row, state, error, retry) */
       recent: store.all<{ id: number; state: string; error: string | null; at: string }>(`SELECT u.id, u.state, u.error, u.updated_at at FROM uploads u JOIN clips c ON c.id=u.clip_id JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id WHERE v.source_id=? AND u.platform=? AND u.destination_id=? ORDER BY u.id DESC LIMIT 5`, r.source_id, r.platform, r.account_id) }));
 }
-export function addRoute(store: Store, o: { sourceId: number; platform: string; accountId: string; enabled?: boolean; priority?: number }): { created: boolean; id: number } {
+export function addRoute(store: Store, o: { sourceId: number; platform: string; accountId: string; enabled?: boolean; priority?: number }): { created: boolean; id: number; warning?: string } {
   if (!store.get('SELECT 1 FROM sources WHERE id=?', o.sourceId)) throw new Error('not found: source');
   const d = store.get<{ platform: string }>('SELECT platform FROM destinations WHERE id=?', o.accountId); if (!d) throw new Error('not found: account');
   if (destPlatformOf(o.platform) !== d.platform) throw new Error(`invalid: account ${o.accountId} is ${d.platform}, not ${o.platform}`);
   const r = store.exec('INSERT INTO source_routes(source_id, platform, account_id, enabled, priority) VALUES (?,?,?,?,?) ON CONFLICT(source_id, platform, account_id) DO NOTHING', o.sourceId, o.platform, o.accountId, o.enabled === false ? 0 : 1, o.priority ?? 0);
   if (!r.changes) return { created: false, id: store.get<{ id: number }>('SELECT id FROM source_routes WHERE source_id=? AND platform=? AND account_id=?', o.sourceId, o.platform, o.accountId)!.id };
-  return { created: true, id: r.lastId };
+  const slug = store.get<{ channel_slug: string | null }>('SELECT channel_slug FROM destinations WHERE id=?', o.accountId)?.channel_slug; // a Meta page/IG without a channel can never publish
+  const warning = !slug || !store.get('SELECT 1 FROM channels WHERE slug=?', slug) ? `warning: ye account kisi channel se juda nahi hai (channel_slug "${slug ?? ''}"), isliye route chalega nahi. Accounts tab me us channel ke liye Facebook/Instagram assign karo.` : undefined;
+  return { created: true, id: r.lastId, ...(warning ? { warning } : {}) };
 }
 export function setRouteEnabled(store: Store, routeId: number, enabled: boolean): boolean { return store.exec('UPDATE source_routes SET enabled=? WHERE id=?', enabled ? 1 : 0, routeId).changes > 0; }
 export function removeRoute(store: Store, routeId: number): boolean { return store.exec('DELETE FROM source_routes WHERE id=?', routeId).changes > 0; }

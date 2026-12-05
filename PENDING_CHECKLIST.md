@@ -189,3 +189,5 @@
 
 - [ ] Phone: `node src/cli.ts routes-audit` (read clip funnel for Yashh route), `node src/cli.ts facecam-find <source.mp4> --preview /sdcard/fc.jpg` on a real stream video; if box is right set edit.floatingFacecam=true.
 - [ ] Owner decision: raise throughput (minGap 180->120, cap) and/or route sources to Yashh Comedy to shrink the 345-job queue.
+
+- [ ] Phone after pull: `node src/cli.ts routes-audit` -> Yashh routes should no longer say "permission nahi di gayi"; Accounts tab: assign IG/FB pages to a channel (channel_slug must not be empty).

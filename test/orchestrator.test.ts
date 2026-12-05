@@ -187,3 +187,9 @@ test('an AI is configured but did not answer -> metadata is marked generic so au
   assert.equal(md.generatedBy, 'rules (no AI answered)'); assert.equal(md.generic, true);
   } finally { delete process.env.LLM_API_BASE; delete process.env.LLM_API_KEY; }
 });
+
+test('boring template titles are flagged, curiosity titles pass', async () => {
+  const { titleIssues } = await import('../src/seo/titlegate.ts');
+  assert.ok(titleIssues('Did Ben 10 Bundle Change My Game? #Shorts').some((i) => /boring template/.test(i)));
+  assert.deepEqual(titleIssues('YE BUNDLE DEKH KAR FREE FIRE PLAYERS RO PADENGE! 😱 #Shorts'), []);
+});
