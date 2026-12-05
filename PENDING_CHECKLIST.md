@@ -184,3 +184,5 @@
 - [ ] (2026-12-02) OWNER: IG/FB still need PUBLIC_URL/tunnel (config, not code). Backlog of 100+ queued clips: consider letting it drain; DAILY_CAP now counts next-24h only.
 
 - [ ] Owner: .srt/.txt transcript (caption words), raw+edited clip (jump_cuts), title-strip skip needs render.ts unlock, approve commit/push. Run POST /api/learning/weights after >=12 judged clips.
+
+- [ ] Phone: git pull+restart, `node src/cli.ts routes-audit`, `quota-audit`, `reslot` (dry-run), `raw-cleanup` (dry-run) -> owner approval -> `--apply`.

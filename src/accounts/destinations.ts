@@ -68,7 +68,7 @@ export function syncDestinations(store: Store, cfg: Config): void {
   }
   for (const r of store.all<{ id: string }>(`SELECT id FROM destinations WHERE platform!='youtube' AND status='connected'`)) if (seen.has(r.id) && rd<{ bad?: string }>(cfg, healthName(r.id))?.bad) store.exec(`UPDATE destinations SET status='expired' WHERE id=?`, r.id);
   // anything registered earlier whose evidence is gone is disconnected (row + history stay; other rows untouched)
-  for (const r of store.all<{ id: string }>(`SELECT id FROM destinations WHERE status!='disconnected'`)) if (!seen.has(r.id)) { store.exec(`UPDATE destinations SET status='disconnected', updated_at=datetime('now') WHERE id=?`, r.id); store.exec('UPDATE source_routes SET enabled=0 WHERE account_id=? AND enabled=1', r.id); }
+  for (const r of store.all<{ id: string }>(`SELECT id FROM destinations WHERE status!='disconnected'`)) if (!seen.has(r.id)) { store.exec(`UPDATE destinations SET status='disconnected', updated_at=datetime('now') WHERE id=?`, r.id); /* routes stay enabled: they are inactive while the account is disconnected and resume by themselves on reconnect */ }
 }
 
 export function listDestinations(store: Store, cfg: Config): Destination[] {
@@ -124,7 +124,7 @@ export function disconnectDestination(store: Store, cfg: Config, id: string): vo
     else { const ig = (mp?.pages ?? []).find((p) => p.id === pid)?.ig_user_id; if (ig) { for (const ch of listChannels(store, true)) if (rd<{ page_token?: string; ig_user_id?: string }>(cfg, `instagram-${ch.slug}`)?.ig_user_id === ig) sec.delete(`instagram-${ch.slug}`); } }
   }
   store.exec(`UPDATE destinations SET status='disconnected', updated_at=datetime('now') WHERE id=?`, id); store.logState('destination', 0, null, 'disconnected', id);
-  store.exec('UPDATE source_routes SET enabled=0 WHERE account_id=? AND enabled=1', id); // only THIS account's routes; every other route is untouched
+  // this account's routes become inactive (routeVerdict/routeDiagnostics check its status) and resume by themselves on reconnect; every other route is untouched
   syncDestinations(store, cfg);
 }
 

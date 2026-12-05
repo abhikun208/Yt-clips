@@ -521,6 +521,7 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
       if (p === '/api/youtube/connect' && m === 'POST') { const d = await youtubeConnectStart(store, cfg); return json(res, 200, { userCode: d.user_code, verificationUrl: d.verification_url, expiresIn: d.expires_in, interval: d.interval }); }
       if (p === '/api/youtube/connect/poll' && m === 'POST') return json(res, 200, await youtubeConnectPoll(store, cfg));
       if (p === '/api/comments' && m === 'GET') return json(res, 200, { comments: store.all(`SELECT id, platform, remote_id, text, class, draft, status, created_at FROM comments ORDER BY id DESC LIMIT 200`) });
+      if (p === '/api/comments/drafts' && m === 'GET') return json(res, 200, { drafts: store.all(`SELECT id, platform, remote_id, text, class, draft, status, created_at FROM comments WHERE status='draft' AND COALESCE(draft,'')<>'' ORDER BY id DESC LIMIT 200`), posted: 0, note: 'Review only - nothing is posted without your approval' });
       if (p === '/api/comments/collect' && m === 'POST') return json(res, 200, await collectYoutubeComments(store, cfg));
       const cm = /^\/api\/comments\/(\d+)\/(approve|reject|edit|post)$/.exec(p);
       if (cm && m === 'POST') {
@@ -568,6 +569,7 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
       if (p === '/api/learning' && m === 'GET') { const L = await import('../analytics/learn.ts'); return json(res, 200, L.learningReport(store)); }
       if (p === '/api/reslot' && m === 'POST') { const b = JSON.parse((await readBody(req, 1024)).toString('utf8') || '{}') as { apply?: boolean; horizonDays?: number }; const { reslotFarFuture } = await import('../publish/reslot.ts'); const r = reslotFarFuture(store, cfg, { apply: b.apply === true, horizonDays: b.horizonDays }); return json(res, 200, { ...r, moves: r.moves.slice(0, 200), totalMoves: r.moves.length }); }
       if (p === '/api/storage/raw-clips' && m === 'POST') { const b = JSON.parse((await readBody(req, 512)).toString('utf8') || '{}') as { apply?: boolean }; const { cleanupRawClips } = await import('../storage/rawclips.ts'); return json(res, 200, cleanupRawClips(store, { apply: b.apply === true })); }
+      if (p === '/api/routes-audit' && m === 'GET') { const { routeDiagnostics } = await import('../publish/service.ts'); return json(res, 200, { routes: routeDiagnostics(store, cfg) }); }
       if (p === '/api/quota-audit' && m === 'GET') { const { quotaAudit } = await import('../publish/service.ts'); return json(res, 200, quotaAudit(store, cfg)); }
       if (p === '/api/learning/weights' && m === 'POST') { const L = await import('../analytics/learn.ts'); return json(res, 200, { channels: listChannels(store).map((ch) => ({ slug: ch.slug, ...L.updateCategoryWeights(store, ch.id), weights: L.categoryWeights(store, ch.id) })) }); }
       if (p === '/api/learning/propose' && m === 'POST') { const L = await import('../analytics/learn.ts'); return json(res, 200, { proposed: L.proposeChanges(store) }); }

@@ -94,3 +94,5 @@ P1-P5 of the owner's "CONTINUE EXISTING YT-CLIPS" prompt done in code (see PROGR
 - (2026-12-03) PROGRESS (85): items A-D + editing 1/2 done in working tree; pending owner decision on render.ts (A) and approval to commit/push.
 
 STATE: round BUG A-D + content #90 done, uncommitted (awaiting owner approval). Full suite 731 tests: 729 pass, 1 test-flake fixed (ui_destplatform duplicate-panel chips), 1 skip.
+
+State: round (90) done in working tree, uncommitted. Awaiting owner "APPROVED" to commit/push; reslot/raw-cleanup --apply await dry-run review.

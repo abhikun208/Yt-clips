@@ -16,11 +16,21 @@ const inQuiet = (h: number, q: [number, number]) => (q[0] <= q[1] ? h >= q[0] &&
  * Preferred posting hours: evidence-based when >= minSamples analytics rows exist (top hours by mean views),
  * otherwise the conservative configured baseline. Returns also `basis` so the plan is auditable (measured vs baseline).
  */
+/** perDayCap larger than the hour list (e.g. cap 7 with 3 baseline hours) used to cap real throughput at hours/day: add more posting hours, each as far from the others as possible, never in quiet hours and never closer than minGap. */
+export function fillHours(hours: number[], cfg: SchedConfig): number[] {
+  const out = [...hours]; const gapH = Math.max(1, Math.ceil(cfg.minGapMinutes / 60)); const dist = (a: number, b: number) => { const d = Math.abs(a - b) % 24; return Math.min(d, 24 - d); };
+  while (out.length < cfg.perDayCap) {
+    let best = -1, bestD = 0;
+    for (let h = 0; h < 24; h++) { if (out.includes(h) || inQuiet(h, cfg.quietHours)) continue; const d = out.length ? Math.min(...out.map((x) => dist(x, h))) : 24; if (d >= gapH && d > bestD) { best = h; bestD = d; } }
+    if (best < 0) break; out.push(best);
+  }
+  return out.sort((a, b) => a - b);
+}
 export function preferredHours(stats: HourStat[], cfg: SchedConfig, minSamples = 8): { hours: number[]; basis: 'measured' | 'baseline' } {
   const total = stats.reduce((a, s) => a + s.samples, 0);
-  if (total < minSamples) return { hours: cfg.baselineHours, basis: 'baseline' };
+  if (total < minSamples) return { hours: fillHours(cfg.baselineHours, cfg), basis: 'baseline' };
   const ranked = stats.filter((s) => s.samples > 0 && !inQuiet(s.hour, cfg.quietHours)).sort((a, b) => b.views / b.samples - a.views / a.samples).slice(0, Math.max(cfg.perDayCap, 3)).map((s) => s.hour);
-  return ranked.length ? { hours: ranked.sort((a, b) => a - b), basis: 'measured' } : { hours: cfg.baselineHours, basis: 'baseline' };
+  return ranked.length ? { hours: fillHours(ranked.sort((a, b) => a - b), cfg), basis: 'measured' } : { hours: fillHours(cfg.baselineHours, cfg), basis: 'baseline' };
 }
 
 /**

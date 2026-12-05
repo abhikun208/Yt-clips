@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Store } from '../src/db.ts';
 import { loadConfig } from '../src/config.ts';
-import { automationTick } from '../src/publish/service.ts';
+import { automationTick, routeDiagnostics } from '../src/publish/service.ts';
 import { addRoute, listRoutes, disableRoutesForAccount, migrateLegacyRoutes, routeVerdict } from '../src/accounts/routes.ts';
 import { sourceAllows } from '../src/accounts/sourcepolicy.ts';
 import { tmpDir } from './helpers.ts';
@@ -70,4 +70,29 @@ test('owner example: 4 supported routes resolve exactly, Pinterest refused (no a
   assert.equal(new Set(all.map((u) => `${u.clip_id}|${u.platform}|${u.destination_id}`)).size, all.length, 'no duplicate (clip, platform, account)');
   assert.equal(all.find((u) => u.destination_id === 'ig:T' && u.clip_id === first.find((f) => f.destination_id === 'ig:T')!.clip_id)!.state, 'FAILED', 'failed job stays failed independently');
   for (const d of ['yt:D', 'ig:D', 'fb:T']) assert.ok(all.filter((u) => u.destination_id === d).length >= 1, `${d} still has its own job`);
+});
+
+test('owner config: source assigned to Main (channel 1) + route to Yashh-like channel 2 => BOTH jobs exist, the routed one has channel_id=2 and its own destination; Main does not swallow it', async () => {
+  const { cfg, s } = world(); s.exec(`UPDATE sources SET channel_id=1 WHERE id=1`);
+  const decider = s.get<{ id: number }>("SELECT id FROM channels WHERE slug='decider'")!.id;
+  addRoute(s, { sourceId: 1, platform: 'youtube_shorts', accountId: 'yt:D' });
+  assert.equal(routeDiagnostics(s, cfg).find((d) => d.accountId === 'yt:D')!.channelId, decider);
+  await automationTick(s, cfg);
+  const j = s.all<{ channel_id: number; destination_id: string | null; platform: string }>(`SELECT channel_id, destination_id, platform FROM uploads WHERE platform='youtube_shorts' ORDER BY id`);
+  assert.ok(j.some((x) => x.channel_id === 1 && x.destination_id === null), 'own-channel (Main) job still exists: ' + JSON.stringify(j));
+  assert.ok(j.some((x) => x.channel_id === decider && x.destination_id === 'yt:D'), 'routed job has channel_id=' + decider + ': ' + JSON.stringify(j));
+});
+
+test('routes-audit gives the exact reason a route is not queuing (disconnected account / unknown channel slug / no clip ready)', async () => {
+  const { cfg, s } = world(); addRoute(s, { sourceId: 1, platform: 'youtube_shorts', accountId: 'yt:D' });
+  s.exec(`UPDATE destinations SET status='disconnected' WHERE id='yt:D'`); assert.match(routeDiagnostics(s, cfg)[0]!.verdict, /disconnected/);
+  s.exec(`UPDATE destinations SET status='connected', channel_slug='nope' WHERE id='yt:D'`); assert.match(routeDiagnostics(s, cfg)[0]!.verdict, /no channel with that slug/);
+  s.exec(`UPDATE destinations SET channel_slug='decider' WHERE id='yt:D'`); s.exec(`UPDATE clips SET qc_pass=0`); assert.match(routeDiagnostics(s, cfg)[0]!.verdict, /no clip ready/);
+  s.exec(`UPDATE clips SET qc_pass=1`); const d = routeDiagnostics(s, cfg)[0]!; assert.equal(d.verdict, 'ok'); assert.equal(d.eligibleClips, 4);
+});
+
+test('a reconnect brings routes back by itself: a temporary disconnect never leaves routes switched off', async () => {
+  const { cfg, s } = world(); addRoute(s, { sourceId: 1, platform: 'instagram_reels', accountId: 'ig:T' });
+  s.exec(`UPDATE destinations SET status='disconnected' WHERE id='ig:T'`); assert.match(routeDiagnostics(s, cfg)[0]!.verdict, /disconnected/); assert.equal(listRoutes(s, 1)[0]!.enabled, true, 'route flag untouched');
+  s.exec(`UPDATE destinations SET status='connected' WHERE id='ig:T'`); assert.equal(routeDiagnostics(s, cfg)[0]!.verdict, 'ok');
 });

@@ -184,11 +184,36 @@ export interface TickResult { queued: number; advanced: number; published: numbe
  * assertPublishAllowed (gates), so with gates off nothing touches a platform. Scheduling uses measured hours when enough evidence exists.
  */
 const lastTried = new Map<number, number>(); // process-local turn memory for the round-robin (rn order from SQL is kept for ties: sort is stable)
+/** Every enabled source route with the exact reason it will or will not queue a job right now (`ok` = will queue). `expected` = a normal reason (already served by another loop / quota full), not a misconfiguration. */
+export interface RouteDiag { routeId: number; sourceId: number; platform: string; accountId: string; accountName: string | null; channel: string | null; channelId: number | null; verdict: string; expected: boolean; eligibleClips: number }
+export function routeDiagnostics(store: Store, cfg: Config): RouteDiag[] {
+  const bySlug = new Map(listChannels(store).map((c) => [c.slug, c])); const out: RouteDiag[] = [];
+  for (const rt of store.all<{ id: number; source_id: number; platform: string; account_id: string; enabled: number; name: string | null; status: string | null; denabled: number | null; channel_slug: string | null }>(`SELECT r.id, r.source_id, r.platform, r.account_id, r.enabled, d.name, d.status, d.enabled denabled, d.channel_slug FROM source_routes r LEFT JOIN destinations d ON d.id=r.account_id WHERE r.enabled=1 ORDER BY r.priority DESC, r.id`)) {
+    const rch = rt.channel_slug ? bySlug.get(rt.channel_slug) : undefined;
+    const base = { routeId: rt.id, sourceId: rt.source_id, platform: rt.platform, accountId: rt.account_id, accountName: rt.name, channel: rt.channel_slug, channelId: rch?.id ?? null, eligibleClips: 0 };
+    const no = (verdict: string, expected = false): void => { out.push({ ...base, verdict, expected }); };
+    if (rt.status === null) { no('account row missing (destinations)'); continue; }
+    if (rt.status === 'disconnected' || rt.denabled === 0) { no(`account ${rt.status === 'disconnected' ? 'disconnected' : 'disabled'} - reconnect it`); continue; }
+    if (!rch) { no(`account has channel_slug "${rt.channel_slug ?? ''}" but no channel with that slug exists`); continue; }
+    if (!platformAllowed(cfg, rch, rt.platform)) { no(`platform ${rt.platform} is not enabled for channel ${rch.slug}`); continue; }
+    const src = store.get<{ channel_id: number | null }>('SELECT channel_id FROM sources WHERE id=?', rt.source_id); if (!src) { no('source missing'); continue; }
+    if (src.channel_id === rch.id && destinationFor(store, cfg, rch.slug, rt.platform)?.id === rt.account_id) { no('served by the source own-channel job', true); continue; }
+    if (store.get('SELECT 1 FROM source_destinations WHERE source_id=? AND channel_id=? AND platform=? AND enabled=1', rt.source_id, rch.id, rt.platform)) { no('served by legacy mapping loop', true); continue; }
+    const sa = sourceAllows(store, rt.source_id, rch.id, rt.platform); if (!sa.ok) { no(`source policy: ${sa.reason ?? 'blocked'}`); continue; }
+    if (channelQuota(store, cfg, rch, rt.platform).remaining <= 0) { no('channel daily quota full', true); continue; }
+    const n = store.get<{ n: number }>(`SELECT COUNT(*) n FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id WHERE v.source_id=? AND c.qc_pass=1 AND c.metadata_json IS NOT NULL AND c.edited_path IS NOT NULL AND c.review<>'rejected' AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND u.destination_id=? AND u.platform=?)`, rt.source_id, rt.account_id, rt.platform)?.n ?? 0;
+    if (!n) { out.push({ ...base, verdict: 'no clip ready for this source (needs QC pass + metadata + edited file, not yet sent to this account)', expected: true, eligibleClips: 0 }); continue; }
+    out.push({ ...base, verdict: 'ok', expected: false, eligibleClips: n });
+  }
+  return out;
+}
 export async function automationTick(store: Store, cfg: Config, now = new Date()): Promise<TickResult> {
   const r: TickResult = { queued: 0, advanced: 0, published: 0, blocked: {}, errors: [] };
   try { // analytics loop auto-wire: every 6h refresh category SELECTION weights from real results (>=8 judged clips per category). Never touches schedule/route policy; each change is logged with its reason.
-    const last = Number(store.get<{ v: string }>(`SELECT v FROM kv WHERE k='learn:catw:last'`)?.v ?? 0);
-    if (now.getTime() - last >= 6 * 3_600_000) { store.exec(`INSERT INTO kv(k,v) VALUES('learn:catw:last',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, String(now.getTime())); let ch = 0; for (const c of listChannels(store)) ch += updateCategoryWeights(store, c.id, now.getTime()).applied.length; if (ch) info('learning: auto category-weight update', { changes: ch }); }
+    store.exec(`INSERT OR IGNORE INTO kv(k,v) VALUES('learn:catw:last','0')`);
+    const stamp = now.getTime(); // atomic compare-and-set: only ONE overlapping tick/process wins the 6h window (the others see changes=0 and skip)
+    const won = store.exec(`UPDATE kv SET v=? WHERE k='learn:catw:last' AND CAST(v AS INTEGER) <= ?`, String(stamp), stamp - 6 * 3_600_000).changes;
+    if (won) { let ch = 0; for (const c of listChannels(store)) ch += updateCategoryWeights(store, c.id, now.getTime()).applied.length; if (ch) info('learning: auto category-weight update', { changes: ch }); }
   } catch (e) { r.errors.push(`learning: ${(e as Error).message}`); }
   try { sweepSources(store, cfg); } catch (e) { r.errors.push(`cleanup: ${(e as Error).message}`); } // free disk of finished videos (storage.autoCleanup)
   try { // one-time self-heal: clips whose metadata job died on the old ">15 hashtags" rule (they sat at NOT_READY forever) are generated again
@@ -224,16 +249,11 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
   }
   // source -> (platform, account) routes (routing matrix). One job per route per tick, own idempotency key per account; the account's channel quota still applies.
   if (queueOn) {
-    const bySlug = new Map(listChannels(store).map((c) => [c.slug, c]));
-    for (const rt of store.all<{ source_id: number; platform: string; account_id: string; channel_slug: string | null }>(`SELECT r.source_id, r.platform, r.account_id, d.channel_slug FROM source_routes r JOIN destinations d ON d.id=r.account_id WHERE r.enabled=1 AND d.enabled=1 AND d.status!='disconnected' ORDER BY r.priority DESC, r.id`)) {
-      const rch = rt.channel_slug ? bySlug.get(rt.channel_slug) : undefined; if (!rch || !platformAllowed(cfg, rch, rt.platform)) continue;
-      const src = store.get<{ channel_id: number | null }>('SELECT channel_id FROM sources WHERE id=?', rt.source_id); if (!src) continue;
-      if (src.channel_id === rch.id && destinationFor(store, cfg, rch.slug, rt.platform)?.id === rt.account_id) continue; // the source's own channel job already goes to this very account
-      if (store.get('SELECT 1 FROM source_destinations WHERE source_id=? AND channel_id=? AND platform=? AND enabled=1', rt.source_id, rch.id, rt.platform)) continue; // legacy mapping loop above serves it (with its delay)
-      if (!sourceAllows(store, rt.source_id, rch.id, rt.platform).ok) continue;
-      if (channelQuota(store, cfg, rch, rt.platform).remaining <= 0) { info('quota ledger: route skipped - channel daily quota full', { source: rt.source_id, account: rt.account_id, platform: rt.platform }); continue; }
-      const c = store.get<{ id: number }>(`SELECT c.id FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id WHERE v.source_id=? AND c.qc_pass=1 AND c.metadata_json IS NOT NULL AND c.edited_path IS NOT NULL AND c.review<>'rejected' AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND u.destination_id=? AND u.platform=?) ORDER BY c.id LIMIT 1`, rt.source_id, rt.account_id, rt.platform);
-      if (c) { queueUpload(store, c.id, rt.platform, rch.id, rt.account_id); r.queued++; }
+    for (const d of routeDiagnostics(store, cfg)) {
+      if (d.verdict !== 'ok') { if (!d.expected) info('routing: route not queued', { source: d.sourceId, platform: d.platform, account: d.accountId, channel: d.channel, why: d.verdict }); continue; }
+      const rch = getChannel(store, d.channelId!);
+      const c = store.get<{ id: number }>(`SELECT c.id FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id WHERE v.source_id=? AND c.qc_pass=1 AND c.metadata_json IS NOT NULL AND c.edited_path IS NOT NULL AND c.review<>'rejected' AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND u.destination_id=? AND u.platform=?) ORDER BY c.id LIMIT 1`, d.sourceId, d.accountId, d.platform);
+      if (c) { queueUpload(store, c.id, d.platform, rch.id, d.accountId); r.queued++; info('routing: queued for routed account', { clip: c.id, source: d.sourceId, channel: rch.slug, channelId: rch.id, platform: d.platform, account: d.accountId }); }
     }
     const unrouted = store.get<{ n: number; s: number }>(`SELECT COUNT(*) n, COUNT(DISTINCT s.id) s FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id JOIN sources s ON s.id=v.source_id WHERE s.channel_id IS NULL AND c.qc_pass=1 AND NOT EXISTS (SELECT 1 FROM source_routes r WHERE r.source_id=s.id AND r.enabled=1) AND NOT EXISTS (SELECT 1 FROM source_destinations d WHERE d.source_id=s.id AND d.enabled=1) AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id)`);
     if (unrouted && unrouted.n > 0) { r.blocked.no_route = unrouted.n; info('routing: clips BLOCKED no_route (source has no channel/route - nothing falls back to Main)', { clips: unrouted.n, sources: unrouted.s }); }
