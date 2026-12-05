@@ -33,7 +33,7 @@ import { destinationBlock, destinationFor, destinationBlockById, stampUpload } f
 import { getChannel, listChannels, scheduleFor, ytSecretName, mainChannel, type Channel } from '../channels.ts';
 import { info } from '../util/log.ts';
 import { execFileSync } from 'node:child_process';
-import { categoryWeights } from '../analytics/learn.ts';
+import { categoryWeights, updateCategoryWeights } from '../analytics/learn.ts';
 
 export const secretsFor = (cfg: Config) => SecretStore.forData(cfg.dataDir);
 
@@ -186,6 +186,10 @@ export interface TickResult { queued: number; advanced: number; published: numbe
 const lastTried = new Map<number, number>(); // process-local turn memory for the round-robin (rn order from SQL is kept for ties: sort is stable)
 export async function automationTick(store: Store, cfg: Config, now = new Date()): Promise<TickResult> {
   const r: TickResult = { queued: 0, advanced: 0, published: 0, blocked: {}, errors: [] };
+  try { // analytics loop auto-wire: every 6h refresh category SELECTION weights from real results (>=8 judged clips per category). Never touches schedule/route policy; each change is logged with its reason.
+    const last = Number(store.get<{ v: string }>(`SELECT v FROM kv WHERE k='learn:catw:last'`)?.v ?? 0);
+    if (now.getTime() - last >= 6 * 3_600_000) { store.exec(`INSERT INTO kv(k,v) VALUES('learn:catw:last',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, String(now.getTime())); let ch = 0; for (const c of listChannels(store)) ch += updateCategoryWeights(store, c.id, now.getTime()).applied.length; if (ch) info('learning: auto category-weight update', { changes: ch }); }
+  } catch (e) { r.errors.push(`learning: ${(e as Error).message}`); }
   try { sweepSources(store, cfg); } catch (e) { r.errors.push(`cleanup: ${(e as Error).message}`); } // free disk of finished videos (storage.autoCleanup)
   try { // one-time self-heal: clips whose metadata job died on the old ">15 hashtags" rule (they sat at NOT_READY forever) are generated again
     if (!store.get(`SELECT 1 FROM kv WHERE k='heal:meta-hashtags:v1'`)) { const n = store.exec(`UPDATE jobs SET state='PENDING', attempts=0, run_after=0, lease_until=NULL, last_error=NULL, updated_at=datetime('now') WHERE kind='meta' AND state IN ('FAILED','DEAD') AND last_error LIKE '%too many #hashtags%'`).changes; store.exec(`INSERT INTO kv(k,v) VALUES('heal:meta-hashtags:v1', ?)`, String(n)); if (n) info('re-queued metadata jobs that failed on the hashtag limit', { n }); }
