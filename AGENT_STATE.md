@@ -102,3 +102,4 @@ State: (91) done. floatingFacecam default OFF (awaiting phone verification). hoo
 State: (92) in working tree, uncommitted (no APPROVED for this round yet). Full suite not completed since (91).
 
 State: (93) pushed. Pending: owner runs reslot dry-run/apply on phone; LLM key must be set in Settings > AI keys.
+State: (94) in working tree, uncommitted.

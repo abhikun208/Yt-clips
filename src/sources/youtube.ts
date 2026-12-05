@@ -139,13 +139,13 @@ export function parseRange(raw: string | undefined | null): { start: number; end
   const start = sec(m[0]!), end = sec(m[1]!); if (end <= start) throw new Error('invalid time range: end must be after start'); if (end - start > 4 * 3600) throw new Error('time range too long (max 4 hours)');
   return { start, end };
 }
-export function addYoutubeSource(store: Store, rawUrl: string, authorized: boolean, channelId?: number, opt: { audioLang?: string; range?: { start: number; end: number } | null } = {}): { id: number; kind: YtKind; duplicate: boolean } {
+export function addYoutubeSource(store: Store, rawUrl: string, authorized: boolean, channelId?: number, opt: { audioLang?: string; range?: { start: number; end: number } | null; unassigned?: boolean } = {}): { id: number; kind: YtKind; duplicate: boolean } {
   if (!authorized) throw new Error('authorization required: confirm you own or have permission to reuse this content');
   const p = parseYoutubeUrl(rawUrl);
   const kind = p.kind === 'channel' ? 'youtube_channel' : 'youtube_video';
   const ex = store.get<{ id: number; status: string }>('SELECT id, status FROM sources WHERE uri=?', p.url);
   if (ex) { if (ex.status === 'removed') store.exec(`UPDATE sources SET status=?, meta_json=?, channel_id=COALESCE(?, channel_id) WHERE id=?`, p.kind === 'video' ? 'pending' : 'active', JSON.stringify(p.kind === 'video' ? { videoId: p.videoId, tries: 0, ...(opt.audioLang ? { audioLang: opt.audioLang } : {}), ...(opt.range ? { range: opt.range } : {}) } : {}), channelId ?? null, ex.id); return { id: ex.id, kind: p.kind, duplicate: ex.status !== 'removed' }; } // a removed link added again is switched back on
-  const chId = channelId ?? store.get<{ id: number }>(`SELECT id FROM channels WHERE slug='main'`)!.id;
+  const chId = channelId ?? (opt.unassigned ? null : store.get<{ id: number }>(`SELECT id FROM channels WHERE slug='main'`)!.id); // unassigned = no channel lock: ONLY the Routing matrix decides where its clips go
   const r = store.exec('INSERT INTO sources(kind, uri, title, authorized, status, meta_json, channel_id) VALUES (?,?,?,?,?,?,?)', kind, p.url, prettySource(p.url), 1, p.kind === 'video' ? 'pending' : 'active', JSON.stringify(p.kind === 'video' ? { videoId: p.videoId, tries: 0, ...(opt.audioLang ? { audioLang: opt.audioLang } : {}), ...(opt.range ? { range: opt.range } : {}) } : {}), chId);
   if (p.kind === 'channel' && process.env.YT_CLIPS_NEW_SOURCE_OPEN !== '1') { const m = JSON.parse(store.get<{ meta_json: string }>('SELECT meta_json FROM sources WHERE id=?', r.lastId)!.meta_json || '{}'); m.uploadPolicy = { mode: 'open', skipOwn: true }; store.exec('UPDATE sources SET meta_json=? WHERE id=?', JSON.stringify(m), r.lastId); } // explicit mapping first: nothing auto-uploads to the default channel
   return { id: r.lastId, kind: p.kind, duplicate: false };

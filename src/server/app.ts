@@ -476,7 +476,7 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
         const b = JSON.parse((await readBody(req, 16 * 1024)).toString('utf8') || '{}') as { url?: string; authorized?: boolean; channel?: string; audioLang?: string; range?: string };
         const audioLang = String(b.audioLang ?? '').trim().toLowerCase(); if (audioLang && !/^[a-z]{2,3}(-[a-z0-9]{2,8})?$/.test(audioLang)) return json(res, 400, { error: 'audioLang: use a language code like hi or en' });
         let range: { start: number; end: number } | null = null; try { range = parseRange(b.range); } catch (e) { return json(res, 400, { error: (e as Error).message }); }
-        const r = addYoutubeSource(store, String(b.url ?? ''), b.authorized === true, b.channel ? getChannel(store, String(b.channel)).id : undefined, { ...(audioLang ? { audioLang } : {}), range }); lastPoll = 0; void runOnce(); return json(res, 200, { ok: true, ...r, ytdlp: await ytdlpAvailable() });
+        const r = addYoutubeSource(store, String(b.url ?? ''), b.authorized === true, b.channel ? getChannel(store, String(b.channel)).id : undefined, { ...(audioLang ? { audioLang } : {}), range, unassigned: !b.channel }); lastPoll = 0; void runOnce(); return json(res, 200, { ok: true, ...r, ytdlp: await ytdlpAvailable() });
       }
       if (p === '/api/stream' && m === 'GET') {
         // Server-Sent Events: pushes only NEW log lines + queue state (no 6 s polling). UI falls back to polling if EventSource fails.
