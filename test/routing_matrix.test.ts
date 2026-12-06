@@ -6,6 +6,8 @@ import { automationTick, routeDiagnostics } from '../src/publish/service.ts';
 import { addRoute, listRoutes, disableRoutesForAccount, migrateLegacyRoutes, routeVerdict } from '../src/accounts/routes.ts';
 import { sourceAllows, setSourcePolicy, NEW_SOURCE_POLICY } from '../src/accounts/sourcepolicy.ts';
 import { tmpDir } from './helpers.ts';
+import { execFileSync } from 'node:child_process';
+import { join } from 'node:path';
 
 function world() {
   const cfg = loadConfig(process.cwd(), { dataDir: tmpDir(), overrides: { automation: { autoQueue: true, platforms: ['youtube_shorts', 'instagram_reels', 'facebook_reels'], blockGenericMetadata: false, maxAdvancePerCycle: 9 }, schedule: { perDayCap: 7 } } as never });
@@ -125,4 +127,27 @@ test('removing a route stops its already-queued (pending) job: MAPPING_REMOVED, 
   const { advance } = await import('../src/publish/service.ts');
   const r = await advance(s, cfg, before[0]!.id); assert.equal((r as { blocked?: string }).blocked, 'MAPPING_REMOVED');
   assert.equal(s.get<{ n: number }>('SELECT COUNT(*) n FROM uploads')!.n, before.length, 'jobs kept');
+});
+
+test('routing guarantees: repeated legacy copy never duplicates; a removed route stays removed; unrelated + manual jobs are not touched by MAPPING_REMOVED; disconnected account is named, never rerouted', async () => {
+  const { cfg, s } = world();
+  s.exec(`INSERT INTO sources(id, kind, uri) VALUES (2,'local','u2')`); s.exec(`INSERT INTO videos(id, source_id, path, fingerprint) VALUES (2,2,'/v2','f2')`);
+  const chId = s.get<{ id: number }>("SELECT id FROM channels WHERE slug='team'")!.id;
+  s.exec(`INSERT INTO source_destinations(source_id, channel_id, platform, enabled) VALUES (1,?,'instagram_reels',1)`, chId);
+  assert.equal(migrateLegacyRoutes(s), 1); for (let i = 0; i < 3; i++) migrateLegacyRoutes(s); assert.equal(listRoutes(s, 1).length, 1, 'opening the matrix repeatedly never duplicates');
+  s.exec('DELETE FROM source_routes WHERE source_id=1'); migrateLegacyRoutes(s); assert.equal(listRoutes(s, 1).length, 0, 'removed route does not come back');
+  // two sources, two routes; remove only source 1's route
+  addRoute(s, { sourceId: 1, platform: 'instagram_reels', accountId: 'ig:T' });
+  s.exec(`INSERT INTO candidates(id, video_id, start_sec, end_sec, score, fingerprint) VALUES (50,2,0,10,.9,'c50')`);
+  s.exec(`INSERT INTO clips(id, candidate_id, output_id, qc_pass, review, edited_path, metadata_json) SELECT 50, 50, 'o50', qc_pass, review, edited_path, metadata_json FROM clips WHERE id=1`);
+  addRoute(s, { sourceId: 2, platform: 'instagram_reels', accountId: 'ig:T' });
+  await automationTick(s, cfg);
+  const up = (src: number) => s.get<{ id: number }>(`SELECT u.id FROM uploads u JOIN clips c ON c.id=u.clip_id JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id WHERE v.source_id=? ORDER BY u.id LIMIT 1`, src)!.id;
+  const mp4 = join(tmpDir(), 'e.mp4'); execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=360x640:d=2:r=30', '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=mono', '-t', '2', '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', mp4]); s.exec('UPDATE clips SET edited_path=?', mp4);
+  const u1 = up(1), u2 = up(2); (await import('../src/accounts/routes.ts')).clearRoutes(s, [1], true);
+  const { advance } = await import('../src/publish/service.ts');
+  assert.equal(((await advance(s, cfg, u1)) as { blocked?: string }).blocked, 'MAPPING_REMOVED');
+  const r2 = (await advance(s, cfg, u2)) as { blocked?: string }; assert.ok(!/MAPPING_REMOVED/.test(r2.blocked ?? ''), 'unrelated source job untouched: ' + r2.blocked);
+  assert.match(r2.blocked ?? '', /disconnected/i, 'the real account problem is named'); assert.equal(s.get<{ d: string }>('SELECT destination_id d FROM uploads WHERE id=?', u2)!.d, 'ig:T', 'never rerouted to another account');
+  s.exec(`UPDATE uploads SET origin='manual' WHERE id=?`, u1); assert.ok(!/MAPPING_REMOVED/.test(((await advance(s, cfg, u1)) as { blocked?: string }).blocked ?? ''), 'manual jobs are independent of routes');
 });

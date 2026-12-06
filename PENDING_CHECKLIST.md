@@ -196,3 +196,6 @@
 - [ ] Open (96): per-account (not per-channel) daily cap for route jobs; comments auto-post is a server-config gate (owner config); Moments box kept; full suite + phone verification NOT RUN.
 
 - [ ] Phone after pull (round 97): open Sources tab once (one-time legacy->route copy runs), then `node src/cli.ts routes-clear` (dry-run: shows sources, routes, legacy mappings) -> `--apply` -> map each source to its accounts in Routing matrix. Removed UI: Extra destinations (prefix/suffix/tags/delay), Upload permission, channel dropdown (backend/API kept).
+
+- [ ] Phone (round 98): `node src/cli.ts media-audit --limit 10` (read-only) -> send output; review defective clips/thumbnails. Re-run full suite on a stable session (last run partial: 722 results, 0 failures, killed before summary).
+- [ ] Still owner/external: Telegram chat id + bot membership, comments auto-post server config (approval rule kept), IG/FB token reconnect, AI keys for SEO/title samples, Kick/Pinterest/TikTok adapters (not built/credentials).

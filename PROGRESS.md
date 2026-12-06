@@ -758,3 +758,13 @@ Root causes found by code reading + reproduced by tests (all VERIFIED in sandbox
 - Root cause of "sab udhar udhar bann raha hai": every source carried the same 5-6 routes (leftover from source-unlock --apply of the old default + migrateLegacyRoutes copying legacy rows). migrateLegacyRoutes ran on EVERY matrix GET, so a deleted route could reappear. Now one-time (kv routes:legacy_migrated) and copies enabled rows only.
 - routes-clear --apply now also sets source_destinations.enabled=0 for the cleared sources (rows kept) because legacy mappings were a second permission path in the gates.
 - Test: source_unlock 4/4 (new: legacy off + nothing resurrects), ui_sources_clean 1/1.
+
+(98) Verification round (owner Dec 6 17:04: "approve hai, push dena", finish pending) — sandbox only
+- Pushed (97) as ba9df65.
+- Typecheck: tsc 5 + @types/node 22 installed in a temp dir (project itself has zero deps): 193 src files, 0 errors.
+- New routing guarantee test (routing_matrix #11): repeated legacy copy no duplicates; removed route stays removed; unrelated source job not blocked by MAPPING_REMOVED; disconnected account is named and the job is never rerouted; manual-origin jobs independent of routes; clearRoutes turns legacy off.
+- New read-only `media-audit [--clip ID] [--limit N]` (src/ops/mediaaudit.ts): ffprobe/ffmpeg checks on REAL rendered files: aspect, resolution, audio, duration, black/frozen/silent segments with timestamps, thumbnail size/readability. Tested on generated files (test/mediaaudit.test.ts 2/2). NOT run on the owner's real clips (they live on the phone).
+- Titles: "(Part n/N)" is the clip.series feature (config clip.series.enabled), not a bug; titles like "Ben 10 Bundle" come from LLM title generation (needs AI key + transcript) - cannot be verified without real transcripts. No change made.
+- Cleanup: removed orphaned UI css/js left by the Sources cleanup; no unreferenced src files found. Nothing else deleted (no proof of safety).
+- NOT done / external: real video + thumbnail inspection (phone), Telegram chat id (owner config), comments auto-post (server config gate, approval rule kept), per-platform SEO live samples (needs AI keys), Kick/Pinterest/TikTok publishing (no adapters/credentials).
+- Full suite run: 722 test results seen, 0 "not ok", but the run was killed by a session pause before the final summary line -> counted as PARTIAL, not a pass. Targeted batches for every changed area passed (routing_matrix 11/11, source_unlock 4/4, mediaaudit 2/2, ui_sources_clean 1/1, 71-test batch).
