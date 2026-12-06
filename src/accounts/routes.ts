@@ -33,12 +33,14 @@ export function disableRoutesForAccount(store: Store, accountId: string): number
 
 /** Copy legacy source_destinations (channel+platform) into source_routes using the channel's registered account. The old table is kept (deprecated). Idempotent. */
 export function migrateLegacyRoutes(store: Store): number {
+  if (store.get(`SELECT 1 FROM kv WHERE k='routes:legacy_migrated'`)) return 0; // ONE-TIME: otherwise a route the owner removed (routes-clear / X) would silently come back from the legacy table
   let n = 0;
-  for (const m of store.all<{ source_id: number; channel_id: number; platform: string; enabled: number; priority: number }>('SELECT source_id, channel_id, platform, enabled, priority FROM source_destinations')) {
+  for (const m of store.all<{ source_id: number; channel_id: number; platform: string; enabled: number; priority: number }>('SELECT source_id, channel_id, platform, enabled, priority FROM source_destinations WHERE enabled=1')) {
     const dp = destPlatformOf(m.platform); if (!dp) continue;
     const d = store.get<{ id: string }>(`SELECT d.id FROM destinations d JOIN channels c ON c.slug=d.channel_slug WHERE c.id=? AND d.platform=? AND d.status!='disconnected' ORDER BY d.created_at, d.id LIMIT 1`, m.channel_id, dp); if (!d) continue;
     if (addRoute(store, { sourceId: m.source_id, platform: m.platform, accountId: d.id, enabled: !!m.enabled, priority: m.priority }).created) n++;
   }
+  store.exec(`INSERT INTO kv(k, v) VALUES ('routes:legacy_migrated', '1') ON CONFLICT(k) DO UPDATE SET v='1'`);
   return n;
 }
 
@@ -66,9 +68,12 @@ export function unlockSources(store: Store, ids: number[], apply: boolean, keepR
 }
 
 /** Remove ALL routes of the given sources (or every source when ids is empty). Dry-run by default. Never touches jobs/uploads/media: pending route jobs simply stop leaving (MAPPING_REMOVED). */
-export function clearRoutes(store: Store, ids: number[], apply: boolean): { sourceId: number; routes: string[]; removed?: number }[] {
+export function clearRoutes(store: Store, ids: number[], apply: boolean): { sourceId: number; routes: string[]; legacyMappings: boolean; removed?: number; legacyOff?: number }[] {
   const filt = ids.length ? `WHERE source_id IN (${ids.map((x) => Number(x)).join(',')})` : '';
   const rows = store.all<{ source_id: number; platform: string; account_id: string }>(`SELECT source_id, platform, account_id FROM source_routes ${filt} ORDER BY source_id`);
   const by = new Map<number, string[]>(); for (const x of rows) (by.get(x.source_id) ?? by.set(x.source_id, []).get(x.source_id)!).push(`${x.platform} -> ${x.account_id}`);
-  return [...by].map(([sourceId, routes]) => ({ sourceId, routes, ...(apply ? { removed: store.exec('DELETE FROM source_routes WHERE source_id=?', sourceId).changes } : {}) }));
+  // legacy source_destinations (the old "Extra destinations") is a second permission path: switch it OFF too (rows kept, enabled=0), else the cleared source would still publish through it
+  const leg = store.all<{ source_id: number }>(`SELECT DISTINCT source_id FROM source_destinations WHERE enabled=1 ${ids.length ? `AND source_id IN (${ids.map((x) => Number(x)).join(',')})` : ''}`).map((x) => x.source_id);
+  for (const sid of leg) if (!by.has(sid)) by.set(sid, []);
+  return [...by].map(([sourceId, routes]) => ({ sourceId, routes, legacyMappings: !!leg.includes(sourceId), ...(apply ? { removed: store.exec('DELETE FROM source_routes WHERE source_id=?', sourceId).changes, legacyOff: store.exec('UPDATE source_destinations SET enabled=0 WHERE source_id=? AND enabled=1', sourceId).changes } : {}) }));
 }

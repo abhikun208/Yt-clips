@@ -44,3 +44,19 @@ test('unlock default creates NO routes (idle until mapped); clearRoutes dry-run/
   assert.equal(clearRoutes(s, [], false)[0]!.routes.length, 1); assert.equal(s.get<{ n: number }>('SELECT COUNT(*) n FROM source_routes')!.n, 1, 'dry-run');
   clearRoutes(s, [], true); assert.equal(s.get<{ n: number }>('SELECT COUNT(*) n FROM source_routes')!.n, 0);
 });
+
+import { migrateLegacyRoutes } from '../src/accounts/routes.ts';
+test('routes-clear also switches OFF legacy mappings and the legacy->route copy is one-time (a cleared route never comes back)', () => {
+  const s = new Store(':memory:');
+  s.exec(`INSERT OR IGNORE INTO channels(slug, name) VALUES ('main','Main'), ('yashh','Yashh')`); const yid = s.get<{ id: number }>("SELECT id FROM channels WHERE slug='yashh'")!.id;
+  s.exec(`INSERT INTO destinations(id, platform, external_id, name, channel_slug, status, enabled, secret_ref) VALUES ('yt:Y','youtube','Y','Yashh YT','yashh','connected',1,'sec')`);
+  s.exec(`INSERT INTO sources(id, kind, uri, title, authorized, status) VALUES (7,'youtube_channel','u7','Z',1,'active')`);
+  s.exec(`INSERT INTO source_destinations(source_id, channel_id, platform, enabled) VALUES (7,?,'youtube_shorts',1)`, yid);
+  assert.equal(migrateLegacyRoutes(s), 1);
+  const dry = clearRoutes(s, [], false); assert.equal(dry[0]!.routes.length, 1); assert.equal(dry[0]!.legacyMappings, true);
+  assert.equal(s.get<{ e: number }>('SELECT enabled e FROM source_destinations WHERE source_id=7')!.e, 1, 'dry-run changes nothing');
+  clearRoutes(s, [], true);
+  assert.equal(s.get<{ e: number }>('SELECT enabled e FROM source_destinations WHERE source_id=7')!.e, 0, 'legacy off, row kept');
+  assert.equal(migrateLegacyRoutes(s), 0); assert.equal(s.get<{ n: number }>('SELECT COUNT(*) n FROM source_routes')!.n, 0, 'nothing resurrects');
+  s.exec(`UPDATE source_destinations SET enabled=1 WHERE source_id=7`); assert.equal(migrateLegacyRoutes(s), 0, 'one-time: later legacy edits are not copied');
+});

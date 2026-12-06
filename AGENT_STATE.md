@@ -106,3 +106,5 @@ State: (94) in working tree, uncommitted.
 State: (95) pushed after owner approval 'Approved to push GitHub'.
 
 State: (96) mapping-only permission: unlock creates no routes, routes-clear CLI, uploads.origin (migration v28) + MAPPING_REMOVED gate in advance(), UI account names/SCHEDULED label. Pushed after owner 'APPROVED' (Dec 6 15:05). Targeted tests pass; full suite not run.
+
+State: (97) Sources UI cleanup + one-time legacy route copy + routes-clear also disables legacy source_destinations. Owner said "approve hai, push dena" (Dec 6 17:04). Targeted tests 71/71; full suite/typecheck/phone not yet verified.

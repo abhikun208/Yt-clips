@@ -194,3 +194,5 @@
 
 - [ ] Phone after pull+restart (round 96): `node src/cli.ts routes-clear` (dry-run) -> `--apply` to remove the Main routes made by the old source-unlock; then Routing matrix: map each source to its accounts. Unmapped source = idle (no uploads). Removed mapping = pending job shows MAPPING_REMOVED.
 - [ ] Open (96): per-account (not per-channel) daily cap for route jobs; comments auto-post is a server-config gate (owner config); Moments box kept; full suite + phone verification NOT RUN.
+
+- [ ] Phone after pull (round 97): open Sources tab once (one-time legacy->route copy runs), then `node src/cli.ts routes-clear` (dry-run: shows sources, routes, legacy mappings) -> `--apply` -> map each source to its accounts in Routing matrix. Removed UI: Extra destinations (prefix/suffix/tags/delay), Upload permission, channel dropdown (backend/API kept).

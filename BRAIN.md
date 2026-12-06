@@ -31,3 +31,6 @@ Step failures in `advanceUpload` are no longer instantly FAILED: `uploads.retry_
 
 ## Mapping is the only permission (2026-12-06)
 A source with no channel and no route is idle; never auto-create routes (unlock does not). Route/mapping-born jobs carry `uploads.origin` ('route'|'mapping'); advance() re-checks that exact mapping each step and blocks with MAPPING_REMOVED if gone (job kept, never deleted). Manual jobs (origin 'manual') and legacy NULL-origin jobs are not affected. Check order in advance(): mapping gone -> destination block -> sourceAllows.
+
+## One authoritative routing path (2026-12-06)
+Legacy `source_destinations` is copied into `source_routes` ONCE (kv `routes:legacy_migrated`, enabled rows only); never on every GET (that resurrected deleted routes). `routes-clear --apply` deletes source_routes AND sets legacy rows enabled=0 (kept), because gates still honour legacy rows. Sources UI shows only the Routing matrix; per-destination prefix/suffix/tags/delay UI removed on owner request (API kept).
