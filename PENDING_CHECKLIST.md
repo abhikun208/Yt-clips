@@ -199,3 +199,5 @@
 
 - [ ] Phone (round 98): `node src/cli.ts media-audit --limit 10` (read-only) -> send output; review defective clips/thumbnails. Re-run full suite on a stable session (last run partial: 722 results, 0 failures, killed before summary).
 - [ ] Still owner/external: Telegram chat id + bot membership, comments auto-post server config (approval rule kept), IG/FB token reconnect, AI keys for SEO/title samples, Kick/Pinterest/TikTok adapters (not built/credentials).
+
+- [ ] Phone (round 99): `node src/cli.ts live-status` and send output (live capture error reason). Then routes-clear dry-run -> apply. Accounts tab: give Anime Akkio FB/IG a channel. Server junk: `node src/cli.ts raw-cleanup` (DRY-RUN) and review before any --apply.
