@@ -510,7 +510,7 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
       if (p === '/api/uploads' && m === 'POST') {
         const b = JSON.parse((await readBody(req, 4096)).toString('utf8') || '{}') as { clipId?: number; platform?: string; channel?: string; destinationId?: string };
         if (!Number.isInteger(b.clipId) || !b.platform) return json(res, 400, { error: 'invalid: clipId (int) and platform required' });
-        return json(res, 200, { ok: true, id: queueUpload(store, b.clipId!, String(b.platform), b.channel ? getChannel(store, String(b.channel)).id : undefined, b.destinationId) });
+        return json(res, 200, { ok: true, id: queueUpload(store, b.clipId!, String(b.platform), b.channel ? getChannel(store, String(b.channel)).id : undefined, b.destinationId, 'manual') });
       }
       const adv = /^\/api\/uploads\/(\d+)\/advance$/.exec(p);
       if (adv && m === 'POST') {
@@ -659,7 +659,7 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
         return json(res, 200, { ok: true, channel: ch.slug, videosMoved: kids, uploadsMoved: ups }); // finished uploads keep their channel; unsent ones follow
       }
       if (p === '/api/calendar' && m === 'GET') {
-        const rows = store.all<{ id: number; platform: string; state: string; scheduled_at: string; slug: string | null; name: string | null; output_id: string; metadata_json: string | null }>(`SELECT u.id, u.platform, u.state, u.scheduled_at, ch.slug, ch.name, c.output_id, c.metadata_json FROM uploads u JOIN clips c ON c.id=u.clip_id LEFT JOIN channels ch ON ch.id=u.channel_id WHERE u.scheduled_at IS NOT NULL AND u.state IN ('SCHEDULED_OR_APPROVED','PUBLISHED') AND u.scheduled_at >= datetime('now','-1 day') ORDER BY u.scheduled_at LIMIT 300`);
+        const rows = store.all<{ id: number; platform: string; state: string; scheduled_at: string; slug: string | null; name: string | null; output_id: string; metadata_json: string | null }>(`SELECT u.id, u.platform, u.state, u.scheduled_at, ch.slug, ch.name, dd.name AS account, c.output_id, c.metadata_json FROM uploads u JOIN clips c ON c.id=u.clip_id LEFT JOIN channels ch ON ch.id=u.channel_id LEFT JOIN destinations dd ON dd.id=u.destination_id WHERE u.scheduled_at IS NOT NULL AND u.state IN ('SCHEDULED_OR_APPROVED','PUBLISHED') AND u.scheduled_at >= datetime('now','-1 day') ORDER BY u.scheduled_at LIMIT 300`);
         return json(res, 200, { timezone: cfg.timezone, items: rows.map((r) => { let title = ''; try { title = (JSON.parse(String((r as { metadata_json?: string }).metadata_json ?? '{}')) as { title?: string }).title ?? ''; } catch { /* none */ } const { metadata_json: _m, ...rest } = r as typeof r & { metadata_json?: string }; return { ...rest, title }; }) });
       }
       if (p === '/api/schedule' && m === 'GET') { const sch = url.searchParams.get('channel') ? getChannel(store, url.searchParams.get('channel')) : null; const pl = planFromStore(store, { n: Math.min(30, Math.max(1, Number(url.searchParams.get('n') ?? 3))), tz: (sch ? scheduleFor(cfg, sch, url.searchParams.get('platform') ?? undefined).timezone : undefined) ?? cfg.timezone, cfg: sch ? scheduleFor(cfg, sch, url.searchParams.get('platform') ?? undefined) : cfg.schedule, channelId: sch?.id, platform: url.searchParams.get('platform') ?? undefined }); return json(res, 200, { samples: pl.samples, slots: pl.slots.map((x) => ({ at: x.at.toISOString(), hour: x.hour, basis: x.basis })) }); }

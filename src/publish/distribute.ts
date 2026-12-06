@@ -30,7 +30,7 @@ export function distribute(store: Store, cfg: Config, req: { clipIds: number[]; 
       const channelId = ch?.id ?? own ?? undefined; const key = `${platform}:${clip.output_id}@dest:${did}`;
       const dup = store.get('SELECT 1 FROM uploads WHERE idempotency_key=?', key);
       const item: DistItem = { ...base, timezone: tz, plannedAt, status: dup ? 'duplicate' : 'new', ...(dup ? { reason: 'is account par pehle se queue hai' } : {}) }; items.push(item);
-      if (req.confirm && !dup) { queueUpload(store, clipId, platform, channelId, did); created++; }
+      if (req.confirm && !dup) { queueUpload(store, clipId, platform, channelId, did, 'manual'); created++; }
     }
   }
   return { items, created };

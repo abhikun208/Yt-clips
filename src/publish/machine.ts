@@ -99,7 +99,7 @@ function channelIdOfClip(store: Store, clipId: number): number | null {
   return r?.cid ?? store.get<{ id: number }>(`SELECT id FROM channels WHERE slug='main'`)?.id ?? null;
 }
 
-export function queueUpload(store: Store, clipId: number, platform: string, channelId?: number, destinationId?: string): number {
+export function queueUpload(store: Store, clipId: number, platform: string, channelId?: number, destinationId?: string, origin?: 'route' | 'mapping' | 'manual'): number {
   const clip = store.get<{ output_id: string; qc_pass: number | null }>('SELECT output_id, qc_pass FROM clips WHERE id=?', clipId);
   if (!clip) throw new Error(`Unknown clip ${clipId}`);
   const own = channelIdOfClip(store, clipId);
@@ -108,7 +108,7 @@ export function queueUpload(store: Store, clipId: number, platform: string, chan
   if (ex) return ex.id; // never queue duplicates
   const chId = channelId ?? own;
   // UNIQUE(idempotency_key) is the real guard: when another tick/process inserted the same job between our SELECT and INSERT, return that job (never throw, never a second row)
-  const r = store.exec('INSERT INTO uploads(clip_id, platform, state, idempotency_key, channel_id, destination_id, created_at) VALUES (?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(idempotency_key) DO NOTHING', clipId, platform, clip.qc_pass ? 'QC_PASSED' : 'QC_FAILED', key, chId, destinationId ?? null);
+  const r = store.exec('INSERT INTO uploads(clip_id, platform, state, idempotency_key, channel_id, destination_id, origin, created_at) VALUES (?,?,?,?,?,?,?,CURRENT_TIMESTAMP) ON CONFLICT(idempotency_key) DO NOTHING', clipId, platform, clip.qc_pass ? 'QC_PASSED' : 'QC_FAILED', key, chId, destinationId ?? null, origin ?? null);
   if (!r.changes) return store.get<{ id: number }>('SELECT id FROM uploads WHERE idempotency_key=?', key)!.id;
   store.logState('upload', r.lastId, null, clip.qc_pass ? 'QC_PASSED' : 'QC_FAILED', 'queued');
   return r.lastId;

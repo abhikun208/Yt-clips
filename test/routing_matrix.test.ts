@@ -115,3 +115,14 @@ test('addRoute warns when the account has no channel (channel_slug empty) - the 
   const r = addRoute(s, { sourceId: 1, platform: 'instagram_reels', accountId: 'ig:X' }); assert.equal(r.created, true); assert.match(r.warning ?? '', /channel se juda nahi/);
   assert.equal(addRoute(s, { sourceId: 1, platform: 'instagram_reels', accountId: 'ig:T' }).warning, undefined);
 });
+
+test('removing a route stops its already-queued (pending) job: MAPPING_REMOVED, nothing leaves, nothing deleted', async () => {
+  const { cfg, s } = world();
+  addRoute(s, { sourceId: 1, platform: 'instagram_reels', accountId: 'ig:T' });
+  await automationTick(s, cfg);
+  const before = s.all<{ id: number; origin: string | null }>('SELECT id, origin FROM uploads'); assert.ok(before.length > 0); assert.ok(before.every((x) => x.origin === 'route'));
+  s.exec('DELETE FROM source_routes WHERE source_id=1');
+  const { advance } = await import('../src/publish/service.ts');
+  const r = await advance(s, cfg, before[0]!.id); assert.equal((r as { blocked?: string }).blocked, 'MAPPING_REMOVED');
+  assert.equal(s.get<{ n: number }>('SELECT COUNT(*) n FROM uploads')!.n, before.length, 'jobs kept');
+});

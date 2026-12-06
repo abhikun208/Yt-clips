@@ -28,3 +28,6 @@ Non-native-scheduling adapters throw WAIT_SCHEDULE until the slot, so state stay
 
 ## Upload retry & ASAP slots (2026-12-02)
 Step failures in `advanceUpload` are no longer instantly FAILED: `uploads.retry_count/retry_at` give 1m/5m/1h backoff (3 retries), `setState` resets them, automation's `pending` query skips rows until `retry_at`. Manual advance ignores retry_at. `planFromStore` goes ASAP (slot = now) when < 5 future slots exist for that account+platform. Source platform allowlist lives in `sources.allowed_platforms` and is checked first in `sourceAllows`.
+
+## Mapping is the only permission (2026-12-06)
+A source with no channel and no route is idle; never auto-create routes (unlock does not). Route/mapping-born jobs carry `uploads.origin` ('route'|'mapping'); advance() re-checks that exact mapping each step and blocks with MAPPING_REMOVED if gone (job kept, never deleted). Manual jobs (origin 'manual') and legacy NULL-origin jobs are not affected. Check order in advance(): mapping gone -> destination block -> sourceAllows.

@@ -57,10 +57,18 @@ export function routeVerdict(store: Store, sourceId: number, channelId: number |
 }
 
 /** Remove the hard channel lock of sources: FIRST turn the lock into explicit routes (the channel's enabled accounts => identical behaviour), THEN clear channel_id. Nothing is deleted. dry-run unless apply. */
-export function unlockSources(store: Store, ids: number[], apply: boolean): { sourceId: number; title: string; lockedTo: string; routes: string[]; routesCreated?: string[]; lockCleared?: boolean }[] {
+export function unlockSources(store: Store, ids: number[], apply: boolean, keepRoutes = false): { sourceId: number; title: string; lockedTo: string; routes: string[]; routesCreated?: string[]; lockCleared?: boolean }[] {
   const PL: Record<string, string> = { youtube: 'youtube_shorts', facebook: 'facebook_reels', instagram: 'instagram_reels' };
   const srcs = store.all<{ id: number; title: string; slug: string }>(`SELECT s.id, s.title, c.slug FROM sources s JOIN channels c ON c.id=s.channel_id WHERE s.status<>'removed' ${ids.length ? `AND s.id IN (${ids.map((x) => Number(x)).join(',')})` : ''} ORDER BY s.id`);
   return srcs.map((x) => { const accts = store.all<{ id: string; platform: string }>(`SELECT id, platform FROM destinations WHERE channel_slug=? AND enabled=1 AND platform IN ('youtube','facebook','instagram')`, x.slug); const made: string[] = [];
-    if (apply) { for (const a of accts) if (addRoute(store, { sourceId: x.id, platform: PL[a.platform]!, accountId: a.id }).created) made.push(a.id); store.exec('UPDATE sources SET channel_id=NULL WHERE id=?', x.id); }
+    if (apply) { if (keepRoutes) for (const a of accts) if (addRoute(store, { sourceId: x.id, platform: PL[a.platform]!, accountId: a.id }).created) made.push(a.id); store.exec('UPDATE sources SET channel_id=NULL WHERE id=?', x.id); }
     return { sourceId: x.id, title: x.title, lockedTo: x.slug, routes: accts.map((a) => `${PL[a.platform]} -> ${a.id}`), ...(apply ? { routesCreated: made, lockCleared: true } : {}) }; });
+}
+
+/** Remove ALL routes of the given sources (or every source when ids is empty). Dry-run by default. Never touches jobs/uploads/media: pending route jobs simply stop leaving (MAPPING_REMOVED). */
+export function clearRoutes(store: Store, ids: number[], apply: boolean): { sourceId: number; routes: string[]; removed?: number }[] {
+  const filt = ids.length ? `WHERE source_id IN (${ids.map((x) => Number(x)).join(',')})` : '';
+  const rows = store.all<{ source_id: number; platform: string; account_id: string }>(`SELECT source_id, platform, account_id FROM source_routes ${filt} ORDER BY source_id`);
+  const by = new Map<number, string[]>(); for (const x of rows) (by.get(x.source_id) ?? by.set(x.source_id, []).get(x.source_id)!).push(`${x.platform} -> ${x.account_id}`);
+  return [...by].map(([sourceId, routes]) => ({ sourceId, routes, ...(apply ? { removed: store.exec('DELETE FROM source_routes WHERE source_id=?', sourceId).changes } : {}) }));
 }

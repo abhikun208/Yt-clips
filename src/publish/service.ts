@@ -22,7 +22,7 @@ import { probe } from '../media/probe.ts';
 import { ingestComment, postApprovedReply } from '../comments/comments.ts';
 import { connectedScope, YT_FORCE_SSL_SCOPE, YT_ANALYTICS_SCOPE } from './oauth.ts';
 import { tiktokAccessToken } from './socialOauth.ts';
-import { sourceAllows, sourceOfClip } from '../accounts/sourcepolicy.ts';
+import { sourceAllows, sourceOfClip, policyOwner } from '../accounts/sourcepolicy.ts';
 import { editorialQc } from '../analysis/moments-store.ts';
 import { FacebookReelsAdapter, InstagramReelsAdapter, metaCanPublish, metaDestCred } from './meta.ts';
 import { TelegramAdapter, DiscordAdapter, MastodonAdapter, BlueskyAdapter, KickAdapter, ManualAdapter, isManual, platformInfo } from './direct.ts';
@@ -85,6 +85,15 @@ export function adapterFor(store: Store, cfg: Config, platform: string, ch?: Cha
   throw new Error(`AUTH_NOT_CONNECTED: no adapter for platform "${platform}" (only youtube_shorts has a real adapter; others need owner credentials)`);
 }
 
+/** route/mapping-born jobs may only leave while that exact mapping still exists (owner: "mapping se hata diya to uspe nahi jaana chahiye"). Returns the reason when the mapping is gone, else null. */
+function mappingGone(store: Store, sourceId: number | null, origin: string | null, platform: string, destinationId: string | null, channelId: number | null): string | null {
+  if (!sourceId || !origin) return null;
+  const sid = policyOwner(store, sourceId);
+  if (origin === 'route') return destinationId && !store.get('SELECT 1 FROM source_routes WHERE source_id=? AND platform=? AND account_id=? AND enabled=1', sid, platform, destinationId) ? `route hata diya gaya (${destinationId}) - is account par ab nahi jaayega` : null;
+  if (origin === 'mapping') return !store.get('SELECT 1 FROM source_destinations WHERE source_id=? AND channel_id=? AND platform=? AND enabled=1', sid, channelId, platform) && !store.get('SELECT 1 FROM source_destinations WHERE source_id=? AND channel_id=? AND platform=? AND enabled=1', sourceId, channelId, platform) ? 'mapping hata di gayi - is channel par ab nahi jaayega' : null;
+  return null;
+}
+
 export function listUploads(store: Store) {
   return store.all(`SELECT u.id, u.clip_id, u.platform, u.state, u.remote_id, u.visibility, u.scheduled_at, u.error, u.updated_at, c.output_id, c.metadata_json, ch.slug AS channel, ch.name AS channel_name FROM uploads u JOIN clips c ON c.id=u.clip_id LEFT JOIN channels ch ON ch.id=u.channel_id ORDER BY u.id DESC LIMIT 200`).map((r) => { const x = r as Record<string, unknown>; let title = ''; try { title = (JSON.parse(String(x.metadata_json ?? '{}')) as { title?: string }).title ?? ''; } catch { /* no metadata */ } delete x.metadata_json; return { ...x, id: Number(x.id), title }; });
 }
@@ -94,6 +103,7 @@ export async function advance(store: Store, cfg: Config, uploadId: number, o: { 
   if (!u) throw new Error(`Unknown upload ${uploadId}`);
   const dch = channelByUpload(store, uploadId);
   try { stampUpload(store, cfg, uploadId, dch.slug, u.platform); } catch { /* history label only */ }
+  { const o = store.get<{ origin: string | null; channel_id: number | null; destination_id: string | null }>('SELECT origin, channel_id, destination_id FROM uploads WHERE id=?', uploadId); const why = o ? mappingGone(store, sourceOfClip(store, u.clip_id), o.origin, u.platform, o.destination_id, o.channel_id) : null; if (why) { store.exec(`UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, `MAPPING_REMOVED: ${why}`.slice(0, 400), uploadId); return { state: u.state, blocked: 'MAPPING_REMOVED' }; } } // a route/mapping job dies with its mapping: removed mapping => nothing leaves
   const off = (() => { try { return u.destination_id ? destinationBlockById(store, cfg, u.destination_id) : destinationBlock(store, cfg, dch.slug, u.platform); } catch { return null; } })(); if (off) return { state: u.state, blocked: off };
   { const up = store.get<{ channel_id: number | null }>('SELECT channel_id FROM uploads WHERE id=?', uploadId); const v = sourceAllows(store, sourceOfClip(store, u.clip_id), up?.channel_id ?? null, u.platform, !!u.destination_id); if (!v.ok) { store.exec(`UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, `SOURCE_POLICY: ${v.reason}`.slice(0, 400), uploadId); return { state: u.state, blocked: 'SOURCE_POLICY' }; } } // owner's per-source channel permission: no path may bypass it
   if (['QC_PASSED', 'UPLOAD_PENDING', 'UPLOADING'].includes(u.state)) { // account is paused (upload limit): do not touch the API, keep state, tell the owner when it resumes
@@ -243,7 +253,7 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
     const rows = store.all<{ id: number }>(`SELECT c.id FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id WHERE v.source_id=? AND c.qc_pass=1 AND c.metadata_json IS NOT NULL AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND COALESCE(u.channel_id,0)=? AND u.platform=?) ORDER BY c.id LIMIT 1`, m.sourceId, m.channelId, m.platform);
     for (const c of rows) {
       if (!sourceAllows(store, m.sourceId, m.channelId, m.platform).ok) continue; // e.g. own_only source: mappings are ignored
-      const before = store.get<{ n: number }>('SELECT COUNT(*) n FROM uploads')!.n; queueUpload(store, c.id, m.platform, m.channelId);
+      const before = store.get<{ n: number }>('SELECT COUNT(*) n FROM uploads')!.n; queueUpload(store, c.id, m.platform, m.channelId, undefined, 'mapping');
       if (store.get<{ n: number }>('SELECT COUNT(*) n FROM uploads')!.n > before) { r.queued++; if (m.delayMin > 0) { const nu = store.get<{ id: number }>('SELECT MAX(id) AS id FROM uploads')!.id; store.exec(`INSERT OR REPLACE INTO kv(k, v) VALUES (?, ?)`, `uphold:${nu}`, new Date(now.getTime() + m.delayMin * 60_000).toISOString()); } } // per-destination stagger
     }
   }
@@ -253,7 +263,7 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
       if (d.verdict !== 'ok') { if (!d.expected) info('routing: route not queued', { source: d.sourceId, platform: d.platform, account: d.accountId, channel: d.channel, why: d.verdict }); continue; }
       const rch = getChannel(store, d.channelId!);
       const c = store.get<{ id: number }>(`SELECT c.id FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id WHERE v.source_id=? AND c.qc_pass=1 AND c.metadata_json IS NOT NULL AND c.edited_path IS NOT NULL AND c.review<>'rejected' AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND u.destination_id=? AND u.platform=?) ORDER BY c.id LIMIT 1`, d.sourceId, d.accountId, d.platform);
-      if (c) { queueUpload(store, c.id, d.platform, rch.id, d.accountId); r.queued++; info('routing: queued for routed account', { clip: c.id, source: d.sourceId, channel: rch.slug, channelId: rch.id, platform: d.platform, account: d.accountId }); }
+      if (c) { queueUpload(store, c.id, d.platform, rch.id, d.accountId, 'route'); r.queued++; info('routing: queued for routed account', { clip: c.id, source: d.sourceId, channel: rch.slug, channelId: rch.id, platform: d.platform, account: d.accountId }); }
     }
     const unrouted = store.get<{ n: number; s: number }>(`SELECT COUNT(*) n, COUNT(DISTINCT s.id) s FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id JOIN sources s ON s.id=v.source_id WHERE s.channel_id IS NULL AND c.qc_pass=1 AND NOT EXISTS (SELECT 1 FROM source_routes r WHERE r.source_id=s.id AND r.enabled=1) AND NOT EXISTS (SELECT 1 FROM source_destinations d WHERE d.source_id=s.id AND d.enabled=1) AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id)`);
     if (unrouted && unrouted.n > 0) { r.blocked.no_route = unrouted.n; info('routing: clips BLOCKED no_route (source has no channel/route - nothing falls back to Main)', { clips: unrouted.n, sources: unrouted.s }); }

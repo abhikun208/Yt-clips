@@ -104,3 +104,5 @@ State: (92) in working tree, uncommitted (no APPROVED for this round yet). Full 
 State: (93) pushed. Pending: owner runs reslot dry-run/apply on phone; LLM key must be set in Settings > AI keys.
 State: (94) in working tree, uncommitted.
 State: (95) pushed after owner approval 'Approved to push GitHub'.
+
+State: (96) mapping-only permission: unlock creates no routes, routes-clear CLI, uploads.origin (migration v28) + MAPPING_REMOVED gate in advance(), UI account names/SCHEDULED label. Pushed after owner 'APPROVED' (Dec 6 15:05). Targeted tests pass; full suite not run.

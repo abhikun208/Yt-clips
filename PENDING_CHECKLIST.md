@@ -191,3 +191,6 @@
 - [ ] Owner decision: raise throughput (minGap 180->120, cap) and/or route sources to Yashh Comedy to shrink the 345-job queue.
 
 - [ ] Phone after pull: `node src/cli.ts routes-audit` -> Yashh routes should no longer say "permission nahi di gayi"; Accounts tab: assign IG/FB pages to a channel (channel_slug must not be empty).
+
+- [ ] Phone after pull+restart (round 96): `node src/cli.ts routes-clear` (dry-run) -> `--apply` to remove the Main routes made by the old source-unlock; then Routing matrix: map each source to its accounts. Unmapped source = idle (no uploads). Removed mapping = pending job shows MAPPING_REMOVED.
+- [ ] Open (96): per-account (not per-channel) daily cap for route jobs; comments auto-post is a server-config gate (owner config); Moments box kept; full suite + phone verification NOT RUN.

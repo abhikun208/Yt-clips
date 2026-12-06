@@ -743,3 +743,11 @@ Root causes found by code reading + reproduced by tests (all VERIFIED in sandbox
 - Logic (verified by tests): new source => channel_id NULL; no route => no upload job (sourceAllows no_route; never falls back to Main). The clip itself is NOT moved to a "Review/QC" state, it simply stays without an upload job.
 - IMPORTANT: sources that are still locked (e.g. Total Gaming = main) keep publishing to their locked channel until you press "lock hatao" / run source-unlock --apply.
 - Tests: source_unlock 2/2, source_policy_ui, ui_destplatform, ui_destmeta, dashboard, routing_matrix 9/9, server 10/10. ui_destmeta/ui_destplatform failed once on the very first run after the edit and passed on 2 reruns (timing flake, not reproduced).
+
+(96) "Mapping = only permission" (owner Dec 6 08:48) — sandbox-verified by node:test, phone NOT yet verified, NOT pushed (waiting for owner APPROVED)
+- Problem: `source-unlock --apply` had auto-created routes to Main's accounts for every source, so everything kept going to Main. Removed mappings also still published (queued jobs bypassed the check).
+- unlockSources: default now creates NO routes (source idles until owner maps it in Routing matrix). Old behaviour only with `source-unlock --apply --keep-routes`.
+- New CLI `routes-clear [ids] [--apply]` (dry-run default): deletes source_routes only; never jobs/uploads/media/tokens. Use it to undo the Main routes created earlier.
+- Migration v28 (additive): uploads.origin (route|mapping|manual|NULL=legacy). advance() blocks a route/mapping job with MAPPING_REMOVED when that exact mapping no longer exists (jobs kept, never deleted). Manual Distribute / manual API jobs unaffected.
+- UI: waiting-for-schedule distributions show SCHEDULED (blue), not BLOCKED; Queue/Timeline/Distribution show the target account name instead of the "Main" channel chip; Home channel-card grid removed. Moments card kept (moments_ui test); background load not changed.
+- NOT done: per-account (not per-channel) daily cap for route jobs; comments auto-post is a server-config gate (owner config); Yashh queued 0 still needs phone `routes-audit`.

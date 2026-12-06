@@ -136,6 +136,8 @@ const MIGRATIONS: string[] = [
     created_at TEXT NOT NULL DEFAULT (datetime('now')), UNIQUE(source_id, platform, account_id));`,
   // v27 (additive): uploads.created_at - the quota ledger must tell 'queued TODAY' from old backlog; updated_at is touched on every blocked tick so it cannot. Existing rows are backfilled from their first state_log entry; unknown stays NULL (= treated as old backlog).
   `ALTER TABLE uploads ADD COLUMN created_at TEXT; UPDATE uploads SET created_at=(SELECT MIN(at) FROM state_log WHERE entity='upload' AND entity_id=uploads.id) WHERE created_at IS NULL;`,
+  // v28 (additive): uploads.origin = why the job exists (route|mapping|manual|NULL=legacy/primary). A route/mapping job is only allowed to leave while that exact mapping still exists - removing a mapping stops its pending jobs.
+  `ALTER TABLE uploads ADD COLUMN origin TEXT;`,
 ];
 
 export type Row = Record<string, unknown>;
