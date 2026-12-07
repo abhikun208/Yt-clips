@@ -41,6 +41,9 @@ if [ -x "$HOME/whisper.cpp/build/bin/whisper-cli" ] && ls "$HOME"/whisper.cpp/mo
   sh tools/install-whisper-cpp.sh "$M" || echo "WARN whisper.cpp install failed (send the last 20 lines); a free Groq key in the dashboard also works"
 fi
 
+say "tesseract (rights OCR, optional)"
+have tesseract || pm_install tesseract || echo "WARN tesseract not installed (OCR rights gate skips silently)"
+
 say "app config"
 if [ ! -f .env ]; then
   TOKEN=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')

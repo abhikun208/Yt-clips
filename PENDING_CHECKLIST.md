@@ -201,3 +201,5 @@
 - [ ] Still owner/external: Telegram chat id + bot membership, comments auto-post server config (approval rule kept), IG/FB token reconnect, AI keys for SEO/title samples, Kick/Pinterest/TikTok adapters (not built/credentials).
 
 - [ ] Phone (round 99): `node src/cli.ts live-status` and send output (live capture error reason). Then routes-clear dry-run -> apply. Accounts tab: give Anime Akkio FB/IG a channel. Server junk: `node src/cli.ts raw-cleanup` (DRY-RUN) and review before any --apply.
+
+- [ ] Phone (round 100): `git pull`; `node src/cli.ts telegram-find-chat` (press Start on the bot first) then `--save <id>`; `node src/cli.ts live-status`; heavy STT: `node src/cli.ts offload-export --pending` -> send data/offload/video_<id>/ to Claude -> `offload-import result.json`.

@@ -115,6 +115,16 @@ async function captureLoop(store: Store, cfg: Config, deps: LiveDeps, src: { id:
     busy.delete(src.id);
   }
 }
+
+const PROBE_PARALLEL = 2;
+const probeErrs = new Map<number, number>(); const offlineStreak = new Map<number, number>();
+/** probe pacing: failing probes back off (x2 per consecutive error, max x20) and a source that has been offline for 10+ checks is probed 4x less often - always-on "Live" on many sources no longer keeps yt-dlp running non-stop (phone load) */
+const probeInterval = (base: number, id: number): number => { const e = probeErrs.get(id) ?? 0; if (e > 0) return base * Math.min(2 ** e, 20); return (offlineStreak.get(id) ?? 0) >= 10 ? base * 4 : base; };
+const noteProbe = (id: number, k: 'live' | 'offline' | 'error'): void => {
+  if (k === 'live') { probeErrs.delete(id); offlineStreak.delete(id); }
+  else if (k === 'offline') { probeErrs.delete(id); offlineStreak.set(id, (offlineStreak.get(id) ?? 0) + 1); }
+  else probeErrs.set(id, Math.min(10, (probeErrs.get(id) ?? 0) + 1));
+};
 let sleepMs = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
 export const _setSleep = (f: (ms: number) => Promise<void>): void => { sleepMs = f; };
 
@@ -124,19 +134,25 @@ export async function liveTick(store: Store, cfg: Config, deps: LiveDeps = realD
   const r: LiveResult = { checked: 0, capturing: 0, started: 0, chunks: 0, skipped: {} };
   const skip = (why: string): void => { r.skipped[why] = (r.skipped[why] ?? 0) + 1; };
   const lc = liveCfg(cfg); const tasks: Promise<void>[] = [];
+  const due: { id: number; uri: string; channel_id: number | null }[] = [];
   for (const s of store.all<{ id: number; uri: string; channel_id: number | null; meta_json: string | null }>(`SELECT id, uri, channel_id, meta_json FROM sources WHERE kind='youtube_channel' AND status='active' AND authorized=1`)) {
     let m: { watchLive?: boolean } = {}; try { m = JSON.parse(s.meta_json || '{}'); } catch { /* ignore */ }
     if (!m.watchLive) continue;
     if (busy.has(s.id)) { r.capturing++; continue; }
-    if (deps.now() - (lastCheck.get(s.id) ?? 0) < lc.check * 1000) { skip('interval'); continue; }
-    lastCheck.set(s.id, deps.now()); r.checked++;
+    if (deps.now() - (lastCheck.get(s.id) ?? 0) < probeInterval(lc.check, s.id) * 1000) { skip('interval'); continue; }
+    lastCheck.set(s.id, deps.now()); r.checked++; due.push(s);
+  }
+  // each probe is a yt-dlp run (seconds of CPU on a phone): at most PROBE_PARALLEL at once, so many "Live" sources can never pile up in one tick
+  const handle = async (s: { id: number; uri: string; channel_id: number | null }): Promise<void> => {
     const p = await deps.probe(liveUrl(s.uri)); kvSet(store, `live:check:${s.id}`, JSON.stringify({ at: new Date(deps.now()).toISOString(), live: p.live, error: !!p.error, reason: p.reason.slice(0, 160) }));
-    if (!p.live) { skip(p.error ? 'check_error' : 'offline'); if (p.error) say(`probe:${s.id}`, 'warn', 'live: check nahi ho paya', { source: s.id, reason: p.reason }); continue; }
-    if (kvGet(store, 'live:capexceeded') === '1') { skip('cap_exceeded'); say(`cap:${s.id}`, 'warn', 'live: storage cap full, naya capture nahi (selected highlights ke chunks safe)', { source: s.id }); continue; }
+    if (!p.live) { noteProbe(s.id, p.error ? 'error' : 'offline'); skip(p.error ? 'check_error' : 'offline'); if (p.error) say(`probe:${s.id}`, 'warn', 'live: check nahi ho paya', { source: s.id, reason: p.reason }); return; }
+    noteProbe(s.id, 'live');
+    if (kvGet(store, 'live:capexceeded') === '1') { skip('cap_exceeded'); say(`cap:${s.id}`, 'warn', 'live: storage cap full, naya capture nahi (selected highlights ke chunks safe)', { source: s.id }); return; }
     const prevStream = kvGet(store, `live:stream:${s.id}`); if (p.id) { if (prevStream && prevStream !== p.id) info('live: naya stream/restart detect hua', { source: s.id, from: prevStream, to: p.id }); kvSet(store, `live:stream:${s.id}`, p.id); }
     busy.add(s.id); r.started++; info('live: stream mili, 5-min chunk capture shuru', { source: s.id, chunkSec: lc.chunk });
     tasks.push(captureLoop(store, cfg, deps, s, p.id ?? '').catch((e) => { warn('live: capture crash', { source: s.id, err: (e as Error).message }); busy.delete(s.id); }));
-  }
+  };
+  for (let i = 0; i < due.length; i += PROBE_PARALLEL) await Promise.all(due.slice(i, i + PROBE_PARALLEL).map(handle));
   if (opts.awaitCaptures) await Promise.all(tasks);
   return r;
 }

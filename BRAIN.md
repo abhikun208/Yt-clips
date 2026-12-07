@@ -34,3 +34,6 @@ A source with no channel and no route is idle; never auto-create routes (unlock 
 
 ## One authoritative routing path (2026-12-06)
 Legacy `source_destinations` is copied into `source_routes` ONCE (kv `routes:legacy_migrated`, enabled rows only); never on every GET (that resurrected deleted routes). `routes-clear --apply` deletes source_routes AND sets legacy rows enabled=0 (kept), because gates still honour legacy rows. Sources UI shows only the Routing matrix; per-destination prefix/suffix/tags/delay UI removed on owner request (API kept).
+
+## Offload + live pacing (2026-12-07)
+Heavy STT can run off-device: audio.mp3 + job.json out, result.json back, import writes the `<video>.json` sidecar (analyzer already prefers sidecars, so no pipeline change). Live probes are paced (max 2 parallel, error backoff, offline-streak slowdown) because each probe is a yt-dlp process; do not reintroduce sequential per-source probes in liveTick.
