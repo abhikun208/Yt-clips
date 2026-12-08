@@ -1,3 +1,4 @@
+import { targetFull, horizonDays } from './horizon.ts';
 import { publishMode } from '../config.ts';
 import { listSourceMappings } from '../accounts/destinations.ts';
 import { fairPick } from './router.ts';
@@ -242,6 +243,7 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
     let liveLeft = liveBudget(store, cfg); // live-captured clips: at most N uploads per hour
     const quota = channelQuota(store, cfg, ch, platform); // ONE ledger: the channel's daily cap for THIS platform is shared by all sources; fair-share only divides what is left
     if (quota.remaining <= 0) { info('quota ledger: nothing queued - channel daily quota full for this platform (per-platform, other platforms keep going)', { channel: ch.id, platform, cap: quota.cap, used: quota.used, scope: 'today-window (IST), backlog/future excluded' }); continue; }
+    { const hz = targetFull(store, cfg, ch.id, platform, quota.cap); if (hz.full) { if (logOnce(`hz|${ch.id}|${platform}`)) info('queue horizon: nothing new queued - target already holds the next N days of uploads', { channel: ch.id, platform, pending: hz.pending, limit: hz.limit, days: hz.days }); continue; } }
     const allRows = store.all<{ id: number; sid: number; la: string | null; lv: number }>(`SELECT c.id, COALESCE(v.source_id, 0) AS sid, c.last_attempt_at AS la, CASE WHEN ${LIVE_VIDEO_SQL} THEN 1 ELSE 0 END AS lv FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id LEFT JOIN sources s ON s.id=v.source_id WHERE ((s.id IS NULL AND ?=?) OR s.channel_id=?) AND c.qc_pass=1 AND c.metadata_json IS NOT NULL AND ${cfg.automation.blockGenericMetadata === false ? '1=1' : `NOT (${isGenericSql('c')})`} AND c.edited_path IS NOT NULL AND c.review<>'rejected' AND (?=0 OR c.review='approved') AND k.score*100 >= ? AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND u.platform=?) ORDER BY c.id`, mainChannel(store).id, ch.id, ch.id, cfg.automation.requireReview ? 1 : 0, ch.config.minViral ?? 0, platform);
     const fairAt = new Map(store.all<{ k: string; v: string }>(`SELECT k, v FROM kv WHERE k LIKE ?`, `fair:${platform}:%`).map((x) => [Number(x.k.split(':')[2]), x.v])); for (const x of allRows) x.la = fairAt.get(x.id) ?? (platform === 'youtube_shorts' ? x.la : null); // cool-down is per clip+PLATFORM (the clip-wide stamp only keeps guarding YouTube, its old meaning)
     const rows = allRows.filter((x) => sourceAllows(store, x.sid || null, ch.id, platform).ok).filter((x) => !x.lv || liveLeft-- > 0); // per-source permission first
@@ -255,6 +257,7 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
     const rows = store.all<{ id: number }>(`SELECT c.id FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id WHERE v.source_id=? AND c.qc_pass=1 AND c.metadata_json IS NOT NULL AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND COALESCE(u.channel_id,0)=? AND u.platform=?) ORDER BY c.id LIMIT 1`, m.sourceId, m.channelId, m.platform);
     for (const c of rows) {
       if (!sourceAllows(store, m.sourceId, m.channelId, m.platform).ok) continue; // e.g. own_only source: mappings are ignored
+      { const mc = chById.get(m.channelId); if (mc && targetFull(store, cfg, mc.id, m.platform, channelQuota(store, cfg, mc, m.platform).cap).full) continue; } // queue horizon
       const before = store.get<{ n: number }>('SELECT COUNT(*) n FROM uploads')!.n; queueUpload(store, c.id, m.platform, m.channelId, undefined, 'mapping');
       if (store.get<{ n: number }>('SELECT COUNT(*) n FROM uploads')!.n > before) { r.queued++; if (m.delayMin > 0) { const nu = store.get<{ id: number }>('SELECT MAX(id) AS id FROM uploads')!.id; store.exec(`INSERT OR REPLACE INTO kv(k, v) VALUES (?, ?)`, `uphold:${nu}`, new Date(now.getTime() + m.delayMin * 60_000).toISOString()); } } // per-destination stagger
     }
@@ -264,6 +267,7 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
     for (const d of routeDiagnostics(store, cfg)) {
       if (d.verdict !== 'ok') { if (!d.expected && logOnce(`${d.routeId}|${d.verdict}`)) info('routing: route not queued', { source: d.sourceId, platform: d.platform, account: d.accountId, channel: d.channel, why: d.verdict }); continue; }
       const rch = getChannel(store, d.channelId!);
+      if (targetFull(store, cfg, rch.id, d.platform, channelQuota(store, cfg, rch, d.platform).cap).full) { if (logOnce(`hz|${rch.id}|${d.platform}`)) info('queue horizon: route not queued - account already holds the next N days of uploads', { channel: rch.slug, platform: d.platform, account: d.accountId }); continue; }
       const c = store.get<{ id: number }>(`SELECT c.id FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id WHERE v.source_id=? AND c.qc_pass=1 AND c.metadata_json IS NOT NULL AND c.edited_path IS NOT NULL AND c.review<>'rejected' AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND u.destination_id=? AND u.platform=?) ORDER BY c.id LIMIT 1`, d.sourceId, d.accountId, d.platform);
       if (c) { queueUpload(store, c.id, d.platform, rch.id, d.accountId, 'route'); r.queued++; info('routing: queued for routed account', { clip: c.id, source: d.sourceId, channel: rch.slug, channelId: rch.id, platform: d.platform, account: d.accountId }); }
     }
@@ -471,4 +475,22 @@ export async function autoReplyTick(store: Store, cfg: Config, poster: (id: numb
   }
   if (sent) info('auto-replied to praise comments', { sent });
   return { sent, skipped };
+}
+
+/** Every (channel, platform) target that is full for the horizon window - drives the Dashboard warning and the download pause. */
+export function queueFullTargets(store: Store, cfg: Config): { channel: string; platform: string; pending: number; limit: number; days: number }[] {
+  if (!horizonDays(cfg)) return []; const out: { channel: string; platform: string; pending: number; limit: number; days: number }[] = [];
+  for (const ch of listChannels(store)) for (const platform of (ch.config.platforms?.length ? ch.config.platforms : cfg.automation.platforms)) {
+    if (!platformAllowed(cfg, ch, platform)) continue; const hz = targetFull(store, cfg, ch.id, platform, channelQuota(store, cfg, ch, platform).cap); if (hz.full) out.push({ channel: ch.slug, platform, pending: hz.pending, limit: hz.limit, days: hz.days });
+  }
+  return out;
+}
+/** Download pause: true when the source has targets and ALL of them are full. A source with no target at all is handled by the route-first gate instead. */
+export function sourceQueueFull(store: Store, cfg: Config, sourceId: number): boolean {
+  if (!horizonDays(cfg)) return false; const chans = new Map(listChannels(store).map((c) => [c.slug, c])); const byId = new Map([...chans.values()].map((c) => [c.id, c])); const targets: { ch: Channel; platform: string }[] = [];
+  const own = store.get<{ channel_id: number | null }>('SELECT channel_id FROM sources WHERE id=?', sourceId)?.channel_id; const oc = own ? byId.get(own) : undefined;
+  if (oc) for (const p of (oc.config.platforms?.length ? oc.config.platforms : cfg.automation.platforms)) if (platformAllowed(cfg, oc, p)) targets.push({ ch: oc, platform: p });
+  for (const r of store.all<{ platform: string; slug: string | null }>(`SELECT r.platform, d.channel_slug slug FROM source_routes r JOIN destinations d ON d.id=r.account_id WHERE r.source_id=? AND r.enabled=1`, sourceId)) { const c = r.slug ? chans.get(r.slug) : undefined; if (c) targets.push({ ch: c, platform: r.platform }); else return false; /* a route we cannot judge: never pause on a guess */ }
+  for (const m of store.all<{ channel_id: number; platform: string }>(`SELECT channel_id, platform FROM source_destinations WHERE source_id=? AND enabled=1`, sourceId)) { const c = byId.get(m.channel_id); if (c) targets.push({ ch: c, platform: m.platform }); }
+  return targets.length > 0 && targets.every((t) => targetFull(store, cfg, t.ch.id, t.platform, channelQuota(store, cfg, t.ch, t.platform).cap).full);
 }

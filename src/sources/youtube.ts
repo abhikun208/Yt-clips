@@ -1,4 +1,5 @@
 import { sourceHasDestination } from '../accounts/routes.ts';
+import { sourceQueueFull } from '../publish/service.ts';
 import { getChannel } from '../channels.ts';
 import { mkdirSync, rmSync, existsSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -221,12 +222,13 @@ async function pollSourcesOnce(store: Store, cfg: Config): Promise<PollResult> {
   const pickFor = (x: { m: M }) => (x.m.channelSource ? parentCfg(x.m.channelSource) : null);
   rows.sort((a, b) => (a.m.tries ?? 0) - (b.m.tries ?? 0) || Number(!!b.m.fresh) - Number(!!a.m.fresh) || (pickFor(a)?.order === 'oldest' ? b.v.id - a.v.id : a.v.id - b.v.id));
   const taken = new Map<number, number>(); const pending: typeof all = []; // the per-source quota is spent on real download attempts (skips of dead videos are free), checked inside the loop
-  const busyOf = new Map<number, boolean>(); const routeOk = new Map<number, boolean>();
+  const busyOf = new Map<number, boolean>(); const routeOk = new Map<number, boolean>(); const qfull = new Map<number, boolean>();
   for (const x of rows) { const pc = pickFor(x); if (pc && !pc.backlog && !x.m.fresh) continue;
     if (x.m.channelSource && lockOn(cfg)) { // strict sequential lock: this channel still has clips of its previous video in progress -> no new download, the poller moves on to the next idle channel
       let b = busyOf.get(x.m.channelSource); if (b === undefined) { const r = channelBusy(store, x.m.channelSource, cfg.automation.maxActiveVideosPerChannel ?? 1); b = r.busy; busyOf.set(x.m.channelSource, b); if (b) { info('Channel busy: nayi video download nahi hogi', { source: x.m.channelSource, why: r.reason }); res.busy = (res.busy ?? 0) + 1; } }
       if (b) continue; }
     if (cfg.automation.requireRouteToDownload !== false) { const sid = x.m.channelSource ?? x.v.id; let ok = routeOk.get(sid); if (ok === undefined) { ok = sourceHasDestination(store, sid); routeOk.set(sid, ok); if (!ok) info('Route-first: is source ka koi route/mapping nahi -> video download NAHI hoga (Sources > Routing matrix me account chuno)', { source: sid }); } if (!ok) continue; }
+    { const sid = x.m.channelSource ?? x.v.id; let qf = qfull.get(sid); if (qf === undefined) { qf = sourceQueueFull(store, cfg, sid); qfull.set(sid, qf); if (qf) info('Queue horizon: is source ke saare targets agle N din ke liye bhare hain -> naya video download NAHI hoga (jobs delete nahi hui)', { source: sid }); } if (qf) continue; }
     pending.push(x.v); }
   { // fair order: one video per channel in turn (A,B,C,A,B,C…) so a channel with a long backlog can never starve the others
     const q = new Map<number, typeof pending>(); for (const v of pending) { const c = (JSON.parse(v.meta_json || '{}') as { channelSource?: number }).channelSource ?? 0; (q.get(c) ?? q.set(c, []).get(c)!).push(v); }

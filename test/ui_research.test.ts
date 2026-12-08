@@ -31,7 +31,7 @@ test('click-through: clip dialog shows the evidence labels (VERIFIED / ESTIMATE 
     await page.waitForSelector('#dres details', { timeout: 10000 });
     await page.click('#dres summary'); const txt = await page.$eval('#dres', (e: Element) => (e as HTMLElement).innerText);
     assert.match(txt, /AI GUESS/); assert.match(txt, /ESTIMATE/); assert.match(txt, /NO DATA/); assert.doesNotMatch(txt, /VERIFIED/, 'offline suggestions must never be shown as VERIFIED');
-    await page.click('#dclose'); await page.click('nav button[data-tab="analytics"]'); await page.waitForTimeout(1500);
+    await page.click('#dclose'); await page.click('nav button[data-tab="settings"]'); await page.click('[data-goto="analytics"]'); await page.waitForTimeout(1500);
     const rep = await page.$eval('#rep', (e: Element) => (e as HTMLElement).innerText); assert.ok(rep.trim().length > 0, 'report card is not blank'); assert.doesNotMatch(rep, /undefined|\[object/);
     assert.deepEqual(errors, []);
   } finally { await browser.close(); await app.stop?.(); }

@@ -1,3 +1,4 @@
+import { fixNow } from '../ops/fixnow.ts';
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
 import { createWriteStream, createReadStream, existsSync, statSync, mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync, unlinkSync } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
@@ -50,7 +51,7 @@ import { thumbCandidates } from '../review/review.ts';
 import { listDestinations, setDestinationEnabled, disconnectDestination, dedupeDestination, testDestination, listSourceMappings, setSourceMapping } from '../accounts/destinations.ts';
 import { YouTubeAdapter } from '../publish/youtube.ts';
 import { listPauses, clearPause, getPause, fmtIST } from '../publish/pause.ts';
-import { tokenFor } from '../publish/service.ts';
+import { tokenFor, queueFullTargets } from '../publish/service.ts';
 import { startWebAuth, finishWebAuth, finishPaste, identityOf } from '../publish/webauth.ts';
 import { metaCanPublish, metaPerms, isPublicBase } from '../publish/meta.ts';
 import { storageTick, storageStatus, testRemote, listRemotes, rcloneAvailable, validRemote } from '../storage/cloud.ts';
@@ -324,6 +325,7 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
       if (p === '/api/pauses' && req.method === 'GET') { const now = Date.now(); return json(res, 200, { now, pauses: listPauses(store, now).map((x) => ({ ...x, untilText: fmtIST(x.until, cfg.timezone), message: `Upload quota reached. ${x.channelName} paused until ${fmtIST(x.until, cfg.timezone)} IST. Pending clips have been rescheduled.` })) }); }
       if (p === '/api/pauses/clear' && req.method === 'POST') { const b = JSON.parse((await readBody(req, 1024)).toString('utf8') || '{}') as { channelId?: number; platform?: string }; if (!Number.isInteger(b.channelId) || typeof b.platform !== 'string') return json(res, 400, { error: 'channelId + platform chahiye' }); clearPause(store, b.channelId!, b.platform); return json(res, 200, { ok: true }); }
       if (p === '/api/upload-problems' && m === 'GET') return json(res, 200, { problems: store.all<{ id: number; platform: string; state: string; error: string; retry_count: number; retry_at: string | null; updated_at: string }>(`SELECT id, platform, state, error, retry_count, retry_at, updated_at FROM uploads WHERE (retry_count > 0 OR (state='FAILED' AND updated_at >= datetime('now','-3 days'))) AND error IS NOT NULL ORDER BY updated_at DESC LIMIT 20`).map((r) => ({ id: r.id, platform: r.platform, state: r.state, error: r.error, retryCount: r.retry_count, retryAt: r.retry_at ? r.retry_at.replace(' ', 'T') + 'Z' : null, exhausted: r.state === 'FAILED' })) });
+      if (p === '/api/fixnow' && m === 'GET') return json(res, 200, fixNow(store, cfg));
       if (p === '/api/status') return json(res, 200, { running, version: VERSION, gates: cfg.gates, captionPreset: cfg.edit.captionPreset,
         videos: store.all('SELECT state, count(*) n FROM videos GROUP BY state'), jobs: store.all('SELECT state, count(*) n FROM jobs GROUP BY state'), jobKinds: store.all('SELECT kind, state, count(*) n FROM jobs GROUP BY kind, state'), reviewPending: store.get<{ n: number }>(`SELECT count(*) n FROM clips WHERE review='pending' AND edited_path IS NOT NULL`)?.n ?? 0, clips: store.all('SELECT state, count(*) n FROM clips GROUP BY state'), uploads: store.all('SELECT state, count(*) n FROM uploads GROUP BY state') });
       { const m = p.match(/^\/api\/videos\/(\d+)\/reanalyze$/); if (m && req.method === 'POST') { const b = JSON.parse((await readBody(req, 1024)).toString('utf8') || '{}') as { from?: number; to?: number; length?: string; whole?: boolean; maxClips?: number }; if (b.maxClips !== undefined && !(Number.isInteger(b.maxClips) && b.maxClips >= 0)) return json(res, 400, { error: 'maxClips: 0 (unlimited) ya zyada' }); if (b.length !== undefined && !isLengthBucket(b.length)) return json(res, 400, { error: 'length: u30, 30-60, 60-90 ya 90-180' }); const override = b.from !== undefined || b.to !== undefined ? { ...(b.from !== undefined ? { introEnd: Number(b.from) } : {}), ...(b.to !== undefined ? { outroStart: Number(b.to) } : {}) } : undefined; const r = await analyzeVideo(store, cfg, Number(m[1]), { force: true, override, length: b.length as LengthBucket | undefined, maxClips: b.maxClips, whole: b.whole === true }); seedJobs(store, cfg); return json(res, 200, r); } }
@@ -702,6 +704,7 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
         if (!llmChain(cfg).length) items.push({ level: 'info', text: 'AI key nahi hai: titles/ranking local engine se hongi (Setup mein free key daalo)', go: 'settings' });
         if (!sttCreds(cfg)) items.push({ level: 'info', text: 'Speech-to-text nahi hai: captions generic honge (Setup → AI → speech-to-text)', go: 'settings' });
         if (!cfg.automation.autoQueue) items.push({ level: 'info', text: 'Autopilot OFF: clips ban jaayengi par upload khud queue nahi hoga', go: 'settings' });
+        { const qf = queueFullTargets(store, cfg); if (qf.length) items.unshift({ level: 'warn', text: `Queue Full (${qf[0]!.days}-day limit): ${qf.slice(0, 3).map((x) => `${x.channel}/${x.platform} ${x.pending}/${x.limit}`).join(', ')}${qf.length > 3 ? ` +${qf.length - 3}` : ''}. Naye clips/downloads ruke hain - sources pause karo ya caps badhao.`, go: 'queue' }); }
         if (!items.length) items.push({ level: 'ok', text: 'Sab theek hai — koi kaam baaki nahi' });
         return json(res, 200, { items, counts: { review, manualDue, blocked: blocked.length, dead: dead.length } });
       }

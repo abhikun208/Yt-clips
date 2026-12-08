@@ -28,6 +28,8 @@
 
 - [ ] Phone: git pull, restart (adopt auto-creates channel for routed Anime Akkio Pages; check `node src/cli.ts accounts-adopt`), then `node src/cli.ts reslot` dry-run and review before --apply.
 
+- [ ] Phone: run `node src/cli.ts layout-check --limit 5` (real clips from different sources) and send output + JPGs in data/layout-check/ -> detector tuning (Task 2 of round 104).
+
 ## From `improvement`
 - [x] Hardware encoder selection/fallback and parallel render lanes are implemented and locally tested; real GPU/device speed is UNVERIFIED.
 - [x] Chat-replay/heatmap sidecar parsing and highlight signals are implemented; live-stream sidecar availability is UNVERIFIED.
