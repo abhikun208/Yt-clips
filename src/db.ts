@@ -138,6 +138,9 @@ const MIGRATIONS: string[] = [
   `ALTER TABLE uploads ADD COLUMN created_at TEXT; UPDATE uploads SET created_at=(SELECT MIN(at) FROM state_log WHERE entity='upload' AND entity_id=uploads.id) WHERE created_at IS NULL;`,
   // v28 (additive): uploads.origin = why the job exists (route|mapping|manual|NULL=legacy/primary). A route/mapping job is only allowed to leave while that exact mapping still exists - removing a mapping stops its pending jobs.
   `ALTER TABLE uploads ADD COLUMN origin TEXT;`,
+  // v29 (additive): moments the AI did NOT take, with the specific reason (Review gallery); decision = owner override (promoted) that feeds learning.
+  `CREATE TABLE IF NOT EXISTS candidate_rejects (id INTEGER PRIMARY KEY AUTOINCREMENT, video_id INTEGER NOT NULL, start_sec REAL NOT NULL, end_sec REAL NOT NULL, score REAL NOT NULL, vps REAL, category TEXT, hook TEXT, transcript TEXT, language TEXT, reason TEXT NOT NULL, signals_json TEXT, fingerprint TEXT NOT NULL UNIQUE, decision TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));
+   CREATE INDEX IF NOT EXISTS idx_rejects_video ON candidate_rejects(video_id);`,
 ];
 
 export type Row = Record<string, unknown>;

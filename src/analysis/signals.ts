@@ -57,6 +57,13 @@ export async function audioEnergy(path: string, step = 0.5): Promise<Series> {
     '-af', `asetnsamples=n=${n}:p=0,astats=metadata=1:reset=1,ametadata=print:key=lavfi.astats.Overall.RMS_level:file=-`, '-f', 'null', '-'], { timeoutMs: 30 * 60_000 });
   return parseEnergy(r.stdout, step);
 }
+/** Some ffmpeg builds emit a different number of astats frames than duration/step (seen: 662 values for 120 s at 0.5 s). Re-bucket (max per bucket) so index*step is real time again. */
+export function fitSeries(sr: Series, duration: number): { series: Series; fixed: boolean } {
+  const want = Math.round(duration / sr.step); if (!(want > 0) || sr.values.length === 0 || Math.abs(sr.values.length / want - 1) <= 0.1) return { series: sr, fixed: false };
+  const out: number[] = []; const n = sr.values.length;
+  for (let i = 0; i < want; i++) { const a = Math.floor((i * n) / want), b = Math.max(a + 1, Math.floor(((i + 1) * n) / want)); let m = -90; for (let j = a; j < Math.min(b, n); j++) m = Math.max(m, sr.values[j]!); out.push(m); }
+  return { series: { step: sr.step, values: out }, fixed: true };
+}
 export function parseEnergy(out: string, step: number): Series {
   const values: number[] = [];
   for (const m of out.matchAll(/lavfi\.astats\.Overall\.RMS_level=(-?[\d.]+|-inf|inf|nan)/g)) {

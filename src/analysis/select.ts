@@ -60,13 +60,16 @@ function snap(t: number, sil: Interval[], tol: number, lo: number, hi: number): 
  * Score = weighted energy peak/variance, scene dynamism, speech density, text hook/emotion, penalised by silence and filler.
  * Then NMS picks distinct, non-overlapping top windows. Quality floor (minScore) prevents filler clips.
  */
-export function selectCandidates(inp: SelectInput, p: SelectParams): Candidate[] {
+export function selectCandidates(inp: SelectInput, p: SelectParams): Candidate[] { return selectDetailed(inp, p).picked; }
+export interface Rejected extends Candidate { why: string }
+/** Same selection, plus the best moments that were NOT taken, each with a specific reason (Review gallery / learning). */
+export function selectDetailed(inp: SelectInput, p: SelectParams): { picked: Candidate[]; rejected: Rejected[] } {
   const profile = inp.profile ?? 'general';
   const gaming = inp.gaming === true || profile === 'gaming' || profile === 'only_gaming';
   const killfeedSeries = inp.external?.filter((x) => x.name === 'killfeed') ?? [];
   const vocabulary = profile === 'custom' ? [...new Set((inp.vocabulary ?? []).map((x) => x.trim().toLocaleLowerCase()).filter(Boolean))] : [];
   const lo = inp.introEnd; const hi = inp.outroStart;
-  if (hi - lo < p.minSec) return [];
+  if (hi - lo < p.minSec) return { picked: [], rejected: [] };
   const hasText = inp.cues.length > 0; const sents = hasText ? sentencesFromCues(inp.cues) : [];
   const stride = Math.max(2, p.targetSec / 6);
   const lens = [...new Set([p.minSec, (p.minSec + p.targetSec) / 2, p.targetSec, (p.targetSec + p.maxSec) / 2, p.maxSec].map((x) => Math.round(x)))].filter((x) => x >= p.minSec && x <= p.maxSec);
@@ -131,14 +134,15 @@ export function selectCandidates(inp: SelectInput, p: SelectParams): Candidate[]
   }
 
   all.sort((x, y) => y.score - x.score);
-  const picked: Candidate[] = [];
+  const picked: Candidate[] = []; const rejected: Rejected[] = []; const why = (c: Candidate): string => {
+    const g = c.signals; if (c.score < p.minScore) { const r = [(g.hookLine ?? 0) < 0.3 && g.speech! > 0.3 ? 'Low Hook' : '', (g.complete ?? 1) < 1 ? 'Mid-sentence cut / no natural pause at the edges' : '', (g.silence ?? 0) > 0.35 ? 'Too much silence' : '', (g.peak ?? 0) < 0.4 ? 'Flat audio energy' : ''].filter(Boolean); return `Low score ${(c.score * 100).toFixed(0)} < ${(p.minScore * 100).toFixed(0)}${r.length ? ': ' + r.join(', ') : ''}`; }
+    return 'Overlaps a better clip';
+  };
   for (const c of all) {
-    if (c.score < p.minScore) break;
-    if (p.maxClips > 0 && picked.length >= p.maxClips) break; // 0 = unlimited
-    if (picked.every((q) => overlapRatio([c.start, c.end], [q.start, q.end]) <= p.maxOverlap)) {
-      c.fingerprint = shortHash(`${inp.videoKey}:${Math.round(c.start)}:${Math.round(c.end)}`, 16);
-      picked.push(c);
-    }
+    if (p.maxClips > 0 && picked.length >= p.maxClips) { if (rejected.length < 12) rejected.push({ ...c, why: 'Beyond the max clips per video' }); continue; }
+    const free = picked.every((q) => overlapRatio([c.start, c.end], [q.start, q.end]) <= p.maxOverlap);
+    if (c.score >= p.minScore && free) { c.fingerprint = shortHash(`${inp.videoKey}:${Math.round(c.start)}:${Math.round(c.end)}`, 16); picked.push(c); continue; }
+    if (rejected.length < 40 && rejected.every((q) => overlapRatio([c.start, c.end], [q.start, q.end]) <= 0.3)) { c.fingerprint = shortHash(`${inp.videoKey}:${Math.round(c.start)}:${Math.round(c.end)}`, 16); rejected.push({ ...c, why: free ? why(c) : 'Overlaps a better clip' }); }
   }
-  return picked.sort((x, y) => x.start - y.start);
+  return { picked: picked.sort((x, y) => x.start - y.start), rejected: rejected.slice(0, 12) };
 }

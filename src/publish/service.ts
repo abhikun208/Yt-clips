@@ -1,3 +1,5 @@
+import { nativeMeta } from '../seo/platformmeta.ts';
+import { rotationPick } from './rotation.ts';
 import { targetFull, horizonDays } from './horizon.ts';
 import { publishMode } from '../config.ts';
 import { listSourceMappings } from '../accounts/destinations.ts';
@@ -35,6 +37,8 @@ import { getChannel, listChannels, scheduleFor, ytSecretName, mainChannel, type 
 import { info } from '../util/log.ts';
 import { execFileSync } from 'node:child_process';
 import { categoryWeights, updateCategoryWeights } from '../analytics/learn.ts';
+import { overrideFactors } from '../analysis/review.ts';
+import { accountLabel } from '../accounts/label.ts';
 
 export const secretsFor = (cfg: Config) => SecretStore.forData(cfg.dataDir);
 
@@ -43,13 +47,14 @@ export const secretsFor = (cfg: Config) => SecretStore.forData(cfg.dataDir);
 export function platformAllowed(cfg: Config, ch: { config: { platforms?: string[] } } | undefined, platform: string): boolean {
   return cfg.automation.platforms.includes(platform) || !!ch?.config.platforms?.includes(platform);
 }
-export async function factsForClip(store: Store, clipId: number): Promise<ClipFacts> {
+export async function factsForClip(store: Store, clipId: number, o: { platform?: string; native?: boolean } = {}): Promise<ClipFacts> {
   const c = store.get<{ metadata_json: string | null; qc_pass: number | null; thumbnail_path: string | null; candidate_id: number; edited_path: string | null }>('SELECT metadata_json, qc_pass, thumbnail_path, candidate_id, edited_path FROM clips WHERE id=?', clipId);
   const tx = store.get<{ transcript: string | null }>('SELECT transcript FROM candidates WHERE id=?', c?.candidate_id ?? -1)?.transcript ?? '';
   if (!c) throw new Error(`Unknown clip ${clipId}`);
   if (!c.metadata_json) throw new Error('NOT_READY: metadata not generated yet for this clip');
   if (!c.edited_path) throw new Error('NOT_READY: clip not rendered yet');
-  const md = JSON.parse(c.metadata_json) as { title: string; description: string; tags?: string[]; language?: string };
+  const md = JSON.parse(c.metadata_json) as { title: string; description: string; tags?: string[]; language?: string; hashtags?: string[]; keywords?: string[]; thumbnailText?: string };
+  if (o.native && o.platform) { const n = nativeMeta(o.platform, { title: md.title, description: md.description, hashtags: md.hashtags, keywords: md.keywords, language: md.language, transcript: tx, thumbnailText: md.thumbnailText }); md.title = n.title; md.description = n.description; } // platform-native package (YT/IG/FB/TikTok/Pinterest differ)
   if (!existsSync(c.edited_path)) throw missingClipFile(store, clipId, c.edited_path);
   const m = await probe(c.edited_path); const ed = editorialQc(store, clipId);
   const src = store.get<{ authorized: number | null }>('SELECT s.authorized FROM candidates c JOIN videos v ON v.id=c.video_id LEFT JOIN sources s ON s.id=v.source_id WHERE c.id=?', c.candidate_id);
@@ -96,7 +101,7 @@ function mappingGone(store: Store, sourceId: number | null, origin: string | nul
 }
 
 export function listUploads(store: Store) {
-  return store.all(`SELECT u.id, u.clip_id, u.platform, u.state, u.remote_id, u.visibility, u.scheduled_at, u.error, u.updated_at, c.output_id, c.metadata_json, ch.slug AS channel, ch.name AS channel_name FROM uploads u JOIN clips c ON c.id=u.clip_id LEFT JOIN channels ch ON ch.id=u.channel_id ORDER BY u.id DESC LIMIT 200`).map((r) => { const x = r as Record<string, unknown>; let title = ''; try { title = (JSON.parse(String(x.metadata_json ?? '{}')) as { title?: string }).title ?? ''; } catch { /* no metadata */ } delete x.metadata_json; return { ...x, id: Number(x.id), title }; });
+  return store.all(`SELECT u.id, u.clip_id, u.platform, u.state, u.remote_id, u.visibility, u.scheduled_at, u.error, u.updated_at, c.output_id, c.metadata_json, ch.slug AS channel, ch.name AS channel_name FROM uploads u JOIN clips c ON c.id=u.clip_id LEFT JOIN channels ch ON ch.id=u.channel_id ORDER BY u.id DESC LIMIT 200`).map((r) => { const x = r as Record<string, unknown>; let title = ''; try { title = (JSON.parse(String(x.metadata_json ?? '{}')) as { title?: string }).title ?? ''; } catch { /* no metadata */ } delete x.metadata_json; return { ...x, id: Number(x.id), title, channel_name: accountLabel(store, { channelSlug: x.channel as string | null, channelName: x.channel_name as string | null, platform: x.platform as string }) }; });
 }
 
 export async function advance(store: Store, cfg: Config, uploadId: number, o: { approve?: boolean; scheduledAt?: Date | null } = {}): Promise<{ state: UploadState } | { state: string; blocked: string }> {
@@ -116,7 +121,7 @@ export async function advance(store: Store, cfg: Config, uploadId: number, o: { 
     const busy = store.get<{ n: number }>(`SELECT COUNT(*) n FROM uploads WHERE COALESCE(channel_id,0)=COALESCE((SELECT channel_id FROM uploads WHERE id=?),0) AND platform=? AND id<>? AND (state IN ('UPLOADING','UPLOAD_VERIFYING','UNLISTED_VERIFIED') OR (state='SCHEDULED_OR_APPROVED' AND COALESCE(scheduled_at,'') <= strftime('%Y-%m-%dT%H:%M:%fZ','now','+1 day')) OR (state='PUBLISHED' AND updated_at >= datetime('now','-1 day')))`, uploadId, u.platform, uploadId)!.n;
     if (busy >= cap) { store.exec(`UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, `DAILY_CAP: is channel par ${busy} clip pehle se upload/schedule hai (limit ${cap}/din) - agli clip tab jaayegi jab ek public ho jaaye`, uploadId); return { state: u.state, blocked: 'DAILY_CAP' }; }
   }
-  let facts: ClipFacts; try { facts = await factsForClip(store, u.clip_id); } catch (e) { if (/^NOT_READY/.test((e as Error).message)) store.exec(`UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, (e as Error).message.slice(0, 400), uploadId); throw e; } // visible in the Queue tab instead of silently looping
+  let facts: ClipFacts; try { facts = await factsForClip(store, u.clip_id, { platform: u.platform, native: cfg.automation.platformNativeMeta !== false }); } catch (e) { if (/^NOT_READY/.test((e as Error).message)) store.exec(`UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, (e as Error).message.slice(0, 400), uploadId); throw e; } // visible in the Queue tab instead of silently looping
   try { return { state: await advanceUpload(store, cfg, adapterFor(store, cfg, u.platform, channelByUpload(store, uploadId), u.destination_id), uploadId, { facts, ...o }) }; }
   catch (e) { const m = (e as Error).message;
     if (/^QUOTA_EXCEEDED: UPLOAD_LIMIT/.test(m)) { // per-account pause: keep state + media, re-plan this account's pending uploads after the resume time, alert once with the real account name
@@ -165,7 +170,7 @@ export async function collectRetention(store: Store, cfg: Config): Promise<{ vid
 
 /** What actually held viewers: mean avg-view-% by clip category for one channel (latest retention row per video). Needs >= minSamples videos. */
 export function learnedCategoryPrior(store: Store, channelId: number, minSamples = 5): Record<string, number> {
-  const w = categoryWeights(store, channelId); const withW = (o: Record<string, number>): Record<string, number> => { const r = { ...o }; for (const [k, v] of Object.entries(w)) r[k] = +((r[k] ?? 1) * v).toFixed(3); return r; };
+  const w = categoryWeights(store, channelId); const ov = overrideFactors(store); const withW = (o: Record<string, number>): Record<string, number> => { const r = { ...o }; for (const [k, v] of Object.entries(w)) r[k] = +((r[k] ?? 1) * v).toFixed(3); for (const [k, v] of Object.entries(ov)) r[k] = +((r[k] ?? 1) * v).toFixed(3); return r; };
   const rows = store.all<{ category: string; pct: number }>(`SELECT cd.category AS category, r.avg_view_pct AS pct FROM retention r JOIN (SELECT remote_id, max(id) mid FROM retention GROUP BY remote_id) m ON m.mid=r.id JOIN uploads u ON u.remote_id=r.remote_id AND u.platform='youtube_shorts' JOIN clips c ON c.id=u.clip_id JOIN candidates cd ON cd.id=c.candidate_id WHERE r.channel_id=? AND r.avg_view_pct IS NOT NULL`, channelId);
   if (rows.length < minSamples) return withW({});
   const all = rows.reduce((a, r) => a + r.pct, 0) / rows.length; if (!(all > 0)) return withW({});
@@ -264,12 +269,18 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
   }
   // source -> (platform, account) routes (routing matrix). One job per route per tick, own idempotency key per account; the account's channel quota still applies.
   if (queueOn) {
+    const routeGroups = new Map<string, { rch: Channel; account: string; platform: string; sources: number[] }>();
     for (const d of routeDiagnostics(store, cfg)) {
       if (d.verdict !== 'ok') { if (!d.expected && logOnce(`${d.routeId}|${d.verdict}`)) info('routing: route not queued', { source: d.sourceId, platform: d.platform, account: d.accountId, channel: d.channel, why: d.verdict }); continue; }
       const rch = getChannel(store, d.channelId!);
       if (targetFull(store, cfg, rch.id, d.platform, channelQuota(store, cfg, rch, d.platform).cap).full) { if (logOnce(`hz|${rch.id}|${d.platform}`)) info('queue horizon: route not queued - account already holds the next N days of uploads', { channel: rch.slug, platform: d.platform, account: d.accountId }); continue; }
-      const c = store.get<{ id: number }>(`SELECT c.id FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id WHERE v.source_id=? AND c.qc_pass=1 AND c.metadata_json IS NOT NULL AND c.edited_path IS NOT NULL AND c.review<>'rejected' AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND u.destination_id=? AND u.platform=?) ORDER BY c.id LIMIT 1`, d.sourceId, d.accountId, d.platform);
-      if (c) { queueUpload(store, c.id, d.platform, rch.id, d.accountId, 'route'); r.queued++; info('routing: queued for routed account', { clip: c.id, source: d.sourceId, channel: rch.slug, channelId: rch.id, platform: d.platform, account: d.accountId }); }
+      const gk = `${d.accountId}|${d.platform}`; const g = routeGroups.get(gk) ?? { rch, account: d.accountId, platform: d.platform, sources: [] as number[] }; g.sources.push(d.sourceId); routeGroups.set(gk, g);
+    }
+    // one pick per account+platform per tick, chosen by the SourceRotationEngine (round-robin over the account's routed sources, best VPS first, state persisted)
+    for (const g of routeGroups.values()) {
+      const cands = g.sources.flatMap((sid) => store.all<{ id: number; vps: number }>(`SELECT c.id, COALESCE(o.score, k.score*100) vps FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id LEFT JOIN candidate_opportunity o ON o.candidate_id=k.id WHERE v.source_id=? AND c.qc_pass=1 AND c.metadata_json IS NOT NULL AND c.edited_path IS NOT NULL AND c.review<>'rejected' AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND u.destination_id=? AND u.platform=?) ORDER BY vps DESC, c.id LIMIT 6`, sid, g.account, g.platform).map((x) => ({ clipId: x.id, sourceId: sid, vps: x.vps })));
+      const pick = rotationPick(store, g.account, g.platform, cands, [...new Set(g.sources)], { minVps: cfg.automation.rotationMinVps ?? 0 });
+      if (pick) { queueUpload(store, pick.clipId, g.platform, g.rch.id, g.account, 'route'); r.queued++; info('routing: queued for routed account', { clip: pick.clipId, source: pick.sourceId, vps: Math.round(pick.vps), channel: g.rch.slug, channelId: g.rch.id, platform: g.platform, account: g.account }); }
     }
     const unrouted = store.get<{ n: number; s: number }>(`SELECT COUNT(*) n, COUNT(DISTINCT s.id) s FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id JOIN sources s ON s.id=v.source_id WHERE s.channel_id IS NULL AND c.qc_pass=1 AND NOT EXISTS (SELECT 1 FROM source_routes r WHERE r.source_id=s.id AND r.enabled=1) AND NOT EXISTS (SELECT 1 FROM source_destinations d WHERE d.source_id=s.id AND d.enabled=1) AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id)`);
     if (unrouted && unrouted.n > 0) { r.blocked.no_route = unrouted.n; info('routing: clips BLOCKED no_route (source has no channel/route - nothing falls back to Main)', { clips: unrouted.n, sources: unrouted.s }); }

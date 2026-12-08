@@ -117,3 +117,4 @@ State: (100) offload export/run/import, yt-dlp 3-day auto refresh, live probe pa
 - Round (102): route-first download gate + audit unused-platform fix; layout engine (101) included; pushed with owner APPROVED.
 - Round (103): accounts-adopt, log throttle, Pipeline board. Local commit only; push waits for owner APPROVED.
 - Round (104): queue horizon, layout-check CLI, 6 tabs, Fix Now. Local commit; push waits for APPROVED.
+- Round (105): Phase 2 (fallback, rotation, native metadata, intelligence-test CLI, review gallery, account labels, energy-series fix). Owner sent APPROVED on 2026-12-08 for pushing Phase 2 (f2ae5bb + this round).

@@ -9,7 +9,7 @@ import { join, basename } from 'node:path';
 import type { Store } from '../db.ts';
 import type { Config } from '../config.ts';
 import { probe } from '../media/probe.ts';
-import { detectSilence, detectScenes, audioEnergy, detectBlack, normalizeEnergy, visualActivity } from './signals.ts';
+import { detectSilence, detectScenes, audioEnergy, detectBlack, normalizeEnergy, visualActivity, fitSeries } from './signals.ts';
 import { detectMoments, type Moment } from './moment-detector.ts';
 import { persistMoments } from './moments-store.ts';
 import { detectBoundaries, applySkips } from './boundaries.ts';
@@ -20,7 +20,8 @@ import { rightsScreen } from './rights.ts';
 import { performRightsCheck } from '../edit/rightscheck.ts';
 import { planSeries } from './series.ts';
 import { shortHash } from '../util/hash.ts';
-import { selectCandidates, overlapRatio } from './select.ts';
+import { selectDetailed, overlapRatio, type SelectInput, type SelectParams } from './select.ts';
+import { fallbackCandidates } from './fallback.ts';
 import { info, warn } from '../util/log.ts';
 import { transcribeVideo } from './stt.ts';
 import { rerankCandidates } from '../ai/rerank.ts';
@@ -63,7 +64,7 @@ export async function analyzeVideo(store: Store, cfg: Config, videoId: number, o
       ]);
       let motion: AnalysisFile['motion']; if (cfg.clip.moments?.enabled !== false && m.videoCodec) { try { const vm = await visualActivity(v.path); motion = { step: vm.motion.step, values: vm.motion.values.map((x) => +x.toFixed(2)) }; } catch (e) { warn('visual motion scan failed; moments use the other signals', { err: (e as Error).message.slice(0, 80) }); } }
       const b = detectBoundaries(m.duration, { silence, black, scenes, introMaxSec: cfg.clip.introMaxSec, outroMaxSec: cfg.clip.outroMaxSec, override: o.override });
-      const norm = normalizeEnergy(en);
+      const fit = fitSeries(en, m.duration); if (fit.fixed) warn('audio energy series length did not match duration/step; re-bucketed', { videoId, got: en.values.length, duration: Math.round(m.duration) }); const norm = normalizeEnergy(fit.series);
       const cues = loadTranscript(v.path.replace(/\.[^.]+$/, ''));
       a = { videoId, duration: m.duration, introEnd: b.introEnd, outroStart: b.outroStart, boundaryReasons: b.reasons, energyStep: en.step, energy: norm, scenes, silence, hasTranscript: cues.length > 0, analyzedAt: new Date().toISOString(), ...(motion ? { motion } : {}) };
       writeFileSync(analysisPath, JSON.stringify(a));
@@ -75,8 +76,8 @@ export async function analyzeVideo(store: Store, cfg: Config, videoId: number, o
     if (external.length) info('external signals used', { videoId, series: external.map((x) => x.name) });
     const contentProfile = resolveContentProfile(chan.config.contentProfile, cues.map((c) => c.text).join(' '));
     if (chan.config.contentProfile === 'auto') info('content profile inferred from transcript', { videoId, profile: contentProfile });
-    let cands = selectCandidates({ videoKey: String(videoId), duration: a.duration, introEnd: a.introEnd, outroStart: a.outroStart, energy: a.energy, energyStep: a.energyStep, scenes: a.scenes, silence: a.silence, cues, external, gaming: chan.profile === 'gaming' || contentProfile === 'gaming' || contentProfile === 'only_gaming', profile: contentProfile, vocabulary: chan.config.vocabulary, categoryPrior: learnedCategoryPrior(store, chan.id) },
-      { minSec: cfg.clip.minSec, maxSec: cfg.clip.maxSec, targetSec: cfg.clip.targetSec, maxClips: cfg.clip.maxClipsPerVideo, minScore: cfg.clip.minScore, maxOverlap: cfg.clip.maxOverlap });
+    const selIn: SelectInput = { videoKey: String(videoId), duration: a.duration, introEnd: a.introEnd, outroStart: a.outroStart, energy: a.energy, energyStep: a.energyStep, scenes: a.scenes, silence: a.silence, cues, external, gaming: chan.profile === 'gaming' || contentProfile === 'gaming' || contentProfile === 'only_gaming', profile: contentProfile, vocabulary: chan.config.vocabulary, categoryPrior: learnedCategoryPrior(store, chan.id) }; const selP: SelectParams = { minSec: cfg.clip.minSec, maxSec: cfg.clip.maxSec, targetSec: cfg.clip.targetSec, maxClips: cfg.clip.maxClipsPerVideo, minScore: cfg.clip.minScore, maxOverlap: cfg.clip.maxOverlap };
+    const detailed = selectDetailed(selIn, selP); let cands = detailed.picked;
     // A SHORT source (<= clip.shortSourceSec, default 75 s) is already a Short: it becomes exactly ONE final clip (captions, effects, metadata added), never cut into several. An explicit length bucket / whole:false still wins.
     const bridge = (() => { try { const r = store.get<{ v: string }>('SELECT v FROM kv WHERE k=?', `live:bridge:${videoId}`); return r ? (JSON.parse(r.v) as { seam: number }) : null; } catch { return null; } })(); // live chunk-seam video: only moments that cross the seam matter
     const whole = !bridge && (o.whole === true || (o.whole !== false && !o.length && a.duration > 0 && a.duration <= (cfg.clip.shortSourceSec ?? 75)));
@@ -128,6 +129,11 @@ export async function analyzeVideo(store: Store, cfg: Config, videoId: number, o
     const oppPrior = learnedCategoryPrior(store, chan.id) as Record<string, number> | undefined; const oppPast = store.all<{ transcript: string | null }>(`SELECT transcript FROM candidates WHERE status='rendered' AND transcript IS NOT NULL ORDER BY id DESC LIMIT 200`).map((r) => r.transcript ?? '').filter(Boolean);
     const oppCtx = (c: (typeof cands)[number]) => ({ ...(oppPast.length && c.transcript ? { similarityToPast: maxSimilarity(c.transcript, oppPast) } : {}), ...(oppPrior?.[c.category] ? { categoryPrior: oppPrior[c.category]! } : {}) });
     if ((cfg.clip.opportunityMin ?? 0) > 0 && !whole && cands.length) { const g = rejectLowOpportunity(cands, cfg.clip.opportunityMin!, oppCtx); if (g.dropped.length) { info('opportunity gate dropped clips', { videoId, dropped: g.dropped.map((d) => ({ at: Math.round(d.c.start), score: d.score })) }); cands = g.keep; } }
+    // Legacy Mode: no clip reaches the VPS bar -> top the video up with tagged backup clips (never an empty queue). Strict 'only_gaming' keeps its content gate; a live chunk-seam / explicit whole-range video is left alone.
+    if (cfg.clip.fallback !== false && !whole && !bridge && contentProfile !== 'only_gaming' && a.outroStart - a.introEnd >= cfg.clip.minSec) {
+      const bar = cfg.clip.vpsFallbackBelow ?? 70; const best = Math.max(0, ...cands.map((c) => opportunity(c, oppCtx(c)).score ?? c.score * 100));
+      if (best < bar) { const fb = fallbackCandidates(selIn, selP, cands, Math.max(0, (cfg.clip.fallbackClips ?? 2) - cands.length)); if (fb.length) { cands = [...cands, ...fb].sort((x, y) => x.start - y.start); info('LEGACY MODE: no clip reached the VPS bar - backup clips added (tagged Fallback Generated)', { videoId, bestVps: Math.round(best), bar, added: fb.map((c) => `${c.category}@${Math.round(c.start)}s`) }); } }
+    }
     // truthful hook candidates (verbatim lines of the clip); the best one replaces the stored hook only when it is clearly stronger
     const hooksByFp = new Map<string, ReturnType<typeof hookCandidates>>();
     if (cfg.clip.smartHooks !== false && cues.length && !whole) { const allS = sentencesFromCues(cues); for (const c of cands) { const h = hookCandidates(sentencesIn(allS, c.start, c.end)); hooksByFp.set(c.fingerprint!, h); if (h.best && hookScore(h.best.text) >= hookScore(c.hook) + 0.1) c.hook = h.best.text.slice(0, 140); } }
@@ -153,6 +159,10 @@ export async function analyzeVideo(store: Store, cfg: Config, videoId: number, o
       // OCR-based watermark detection (W2 rights gate)
       try { const wr = await performRightsCheck(store, String(videoId), v.path, c.start, c.end, cfg.dirs.tmp); if (wr.decision !== 'APPROVE') info('rights check (OCR)', { videoId, at: Math.round(c.start), decision: wr.decision, reason: wr.reason, watermark: wr.watermark.detected, commentary: wr.commentary.hasCommentary }); } catch (e) { warn('rights check failed', { err: (e as Error).message.slice(0, 100) }); }
     } }
+    try { // moments the AI did not take, with the reason (Review gallery); re-analysis refreshes them but never touches an owner decision
+      for (const r of detailed.rejected) { if (!r.fingerprint || cands.some((c) => overlapRatio([r.start, r.end], [c.start, c.end]) > 0.5)) continue; const vps = opportunity(r, oppCtx(r)).score;
+        store.exec(`INSERT INTO candidate_rejects(video_id, start_sec, end_sec, score, vps, category, hook, transcript, language, reason, signals_json, fingerprint) VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(fingerprint) DO UPDATE SET score=excluded.score, vps=excluded.vps, reason=excluded.reason`, videoId, r.start, r.end, r.score, vps, r.category, r.hook, r.transcript, r.language, r.why, JSON.stringify(r.signals), r.fingerprint); }
+    } catch (e) { warn('rejected moments not stored', { err: (e as Error).message.slice(0, 100) }); }
     store.logState('video', videoId, prev, 'ANALYZED', `${cands.length} candidates, ${inserted} new (${basename(v.path)})`);
     if (cands.length) info('analysis result', { videoId, clips: cands.length, scores: cands.slice(0, 4).map((x) => +x.score.toFixed(2)) });
     else warn('analysis found NO clip', { videoId, duration: Math.round(a.duration), minSec: cfg.clip.minSec, why: a.duration < cfg.clip.minSec ? 'video clip-minimum se chhoti hai: Re-analyze > Original mode (whole) use karo' : 'koi hissa minScore paar nahi kar paya ya bolne wala hissa nahi mila: Re-analyze karo ya minScore kam karo' });

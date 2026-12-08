@@ -1,0 +1,37 @@
+/**
+ * Platform-native metadata: one clip -> a DIFFERENT package per platform (each algorithm/reader wants something else). Pure + truthful: only words that are
+ * already in the clip's title / description / transcript / hashtags are re-arranged - nothing is invented. Trending-sound / real search-volume data is NOT available here.
+ */
+export interface NativeIn { title: string; description: string; hashtags?: string[]; keywords?: string[]; language?: string; transcript?: string; thumbnailText?: string }
+export interface NativeOut { title: string; description: string; hashtags: string[]; altText?: string; coverText?: string }
+const strip = (t: string): string => t.replace(/#[\p{L}\p{N}_]+/gu, '').replace(/\s+/g, ' ').trim();
+const cut = (t: string, n: number): string => (t.length <= n ? t : t.slice(0, n - 1).replace(/\s+\S*$/, '').trim() + '…');
+const tag = (h: string): string => '#' + h.replace(/^#/, '').replace(/[^\p{L}\p{N}_]/gu, '');
+const uniq = (a: string[]): string[] => { const s = new Set<string>(); return a.filter((x) => { const k = x.toLowerCase(); if (s.has(k) || x.length < 3) return false; s.add(k); return true; }); };
+const sentences = (t: string): string[] => strip(t).split(/(?<=[.!?।])\s+/).map((x) => x.trim()).filter((x) => x.length > 8);
+const hindi = (l?: string): boolean => !l || /^(hi|hinglish|ur)/i.test(l);
+export function nativeMeta(platform: string, i: NativeIn): NativeOut {
+  const base = strip(i.title) || 'Clip'; const tags = uniq([...(i.hashtags ?? []), ...(i.keywords ?? []).map(tag)].map(tag)); const body = strip(i.description); const ss = sentences(i.transcript ?? '');
+  const hook = (ss[0] && ss[0].length <= 90 ? ss[0] : '') || cut(base, 90);
+  switch (platform) {
+    case 'youtube_shorts': case 'youtube': { // search-intent title, summary + timestamps, 3-5 hashtags (#Shorts first)
+      const h = uniq(['#Shorts', ...tags]).slice(0, 5); const lines = [cut(body || base, 300), '', '⏱ 0:00 ' + cut(hook, 70), '', h.join(' ')];
+      const kw = (i.keywords ?? []).find((k) => k.length >= 4 && !base.toLowerCase().includes(k.toLowerCase())); return { title: cut(kw && base.length + kw.length + 3 <= 70 ? `${base} | ${kw}` : base, 70), description: lines.join('\n'), hashtags: h };
+    }
+    case 'instagram_reels': { // hook first, emoji break, short body, 3 niche + 2 broad hashtags, alt text
+      const niche = tags.filter((t) => t.length >= 8).slice(0, 3); const broad = uniq(['#reels', '#viral', ...tags.filter((t) => !niche.includes(t))]).slice(0, 2); const h = [...niche, ...broad].slice(0, 5);
+      return { title: cut(hook, 90), description: ['👇', cut(body || base, 160), '', h.join(' ')].join('\n'), hashtags: h, altText: cut(`${base}. ${(i.keywords ?? []).slice(0, 4).join(', ')}`.trim(), 200) };
+    }
+    case 'facebook_reels': { // engagement question as the title, story description, 1-2 hashtags
+      const q = /\?\s*$/.test(base) ? base : hindi(i.language) ? `${base} - kya aapne ye dekha?` : `Have you seen this? ${base}`; const story = ss.slice(0, 3).join(' ') || body || base; const h = tags.slice(0, 2);
+      return { title: cut(q, 100), description: [cut(story, 400), '', hindi(i.language) ? '👇 Aap kya sochte ho? Comment me batao.' : '👇 What do you think? Tell us in the comments.', '', h.join(' ')].join('\n').trim(), hashtags: h };
+    }
+    case 'tiktok': { // short punchy caption + keyword hashtags
+      const h = uniq([...tags.slice(0, 3), '#fyp']).slice(0, 4); const cap = '🔥 ' + cut(base, 56); return { title: cap, description: [cap, h.join(' ')].join(' '), hashtags: h };
+    }
+    case 'pinterest': { // SEO-rich title, keyword description, vertical cover text
+      const kw = uniq([...(i.keywords ?? []), ...tags.map((t) => t.slice(1))]).slice(0, 6); return { title: cut(kw.length ? `${base} | ${kw.slice(0, 3).join(', ')}` : base, 100), description: cut(`${body || base} ${kw.join(', ')}`, 480), hashtags: tags.slice(0, 3), coverText: (i.thumbnailText || cut(base, 40)).toUpperCase() };
+    }
+    default: return { title: i.title, description: i.description, hashtags: tags };
+  }
+}

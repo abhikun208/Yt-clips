@@ -212,3 +212,9 @@
 - [ ] Phone (round 99): `node src/cli.ts live-status` and send output (live capture error reason). Then routes-clear dry-run -> apply. Accounts tab: give Anime Akkio FB/IG a channel. Server junk: `node src/cli.ts raw-cleanup` (DRY-RUN) and review before any --apply.
 
 - [ ] Phone (round 100): `git pull`; `node src/cli.ts telegram-find-chat` (press Start on the bot first) then `--save <id>`; `node src/cli.ts live-status`; heavy STT: `node src/cli.ts offload-export --pending` -> send data/offload/video_<id>/ to Claude -> `offload-import result.json`.
+
+## Phase 2 (2026-12-08)
+- [ ] Owner: `git pull`, restart, then `node src/cli.ts intelligence-test <real_clip.mp4>` on 3 real gaming clips and send the output (sandbox could only do synthetic).
+- [ ] Owner: open Clips > Review Gallery after an analysis; try Promote on a rejected moment.
+- [ ] Not built: speaker diarization, laughter detection, Kick/Telegram adapters, Quick Upload widget + Destination Selector, IG alt-text consumer.
+- [ ] If real VPS scores are mostly < 50: tune `clip.vpsFallbackBelow` / minScore from the CLI output.
