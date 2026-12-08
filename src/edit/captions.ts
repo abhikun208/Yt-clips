@@ -30,6 +30,7 @@ const clean = (s: string) => s.replace(/[\\{}]/g, '').replace(/\r?\n/g, ' ').tri
 interface TWord { w: string; a: number; b: number }
 export interface CaptionResult { ass: string; timing: 'measured' | 'approximate' | 'none'; font: string; script: Script; presetId: string; warnings: string[] }
 export interface CaptionOpts {
+  /** px from the TOP where the caption block starts (top-anchored, grows downward): puts captions directly under the main video; overrides position/lift */ anchorTop?: number;
   width: number; height: number; preset?: string; emphasis?: string[]; resolveFont?: (candidates: string[]) => string | undefined; titleColor?: string; cta?: string | null; sizeScale?: number; /** caption pop/fade speed multiplier (>1 = faster); default 1 */ animScale?: number; /** size multiplier applied on top of the base scale (moment-type tuning) */ sizeMul?: number; /** vertical position override (Ssemble-style 'adjust position'); default = the preset's own */ titleBar?: 'black' | 'white' | 'off'; position?: 'top' | 'center' | 'bottom'; /** fraction of the height to raise bottom captions (source has its own subtitles in the bottom band) */ lift?: number; /** short "PART 2/3" tag shown for the first ~3 s only (not on the title strip for the whole clip) */ partBadge?: string | null; /** false = remove . , ! ? ; : " from caption words (Ssemble-style 'remove punctuation') */ punctuation?: boolean;
 }
 
@@ -91,8 +92,8 @@ export function buildStyledAss(cues: Cue[], clipStart: number, clipEnd: number, 
   if (dispFont) f = { font: dispFont };
   const SC = Math.min(2.4, Math.max(0.7, (o.sizeScale ?? Number(process.env.YT_CLIPS_CAPTION_SCALE ?? 1.9)) * (o.sizeMul ?? 1))); // owner: text was too small on a phone -> 25% bigger by default
   const size = Math.round((H * p.sizePct * SC) / 100), outline = Math.max(2, Math.round((H * p.outlinePct) / 100)), shadow = Math.round((H * p.shadowPct) / 100);
-  const align = p.position === 'bottom' ? 2 : p.position === 'center' ? 5 : 8;
-  const marginV = p.position === 'bottom' ? Math.round(H * (0.2 + Math.min(0.2, Math.max(0, o.lift ?? 0)))) : p.position === 'top' ? Math.round(H * 0.16) : 0;
+  const anchored = typeof o.anchorTop === 'number' && o.anchorTop > 0; const align = anchored ? 8 : p.position === 'bottom' ? 2 : p.position === 'center' ? 5 : 8;
+  const marginV = anchored ? Math.min(Math.round(H * 0.86), Math.round(o.anchorTop!)) : p.position === 'bottom' ? Math.round(H * (0.2 + Math.min(0.2, Math.max(0, o.lift ?? 0)))) : p.position === 'top' ? Math.round(H * 0.16) : 0;
   const bold = p.fontStyle === 'bold' && !dispFont ? -1 : 0;
   const capStyle = p.mode === 'karaoke'
     ? { primary: pal.active, secondary: pal.base } : { primary: pal.base, secondary: pal.active };

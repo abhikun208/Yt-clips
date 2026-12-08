@@ -53,7 +53,7 @@ for a in "$@"; do [ "$prev" = "-o" ] && dir="\${a%/*}"; prev="$a"; done
 mkdir -p "$dir"; if [ "$id" = "newVIDEO001" ]; then cp "${fx1}" "$dir/$id.mp4"; else cp "${fx2}" "$dir/$id.mp4"; fi; echo "$dir/$id.mp4"
 `); chmodSync(join(bin, 'yt-dlp'), 0o755);
   await withEnv({ PATH: `${bin}:${process.env.PATH}` }, async () => {
-    const cfg = testConfig({ ...small, youtube: { maxPerPoll: 1, maxDurationMin: 180 }, automation: { sequentialLock: false } }); const s = new Store(cfg.dbPath); // no worker runs in this test, so the (default-on) sequential lock would rightly hold the next video back; its own test is test/sequential.test.ts
+    const cfg = testConfig({ ...small, youtube: { maxPerPoll: 1, maxDurationMin: 180 }, automation: { sequentialLock: false, requireRouteToDownload: false } }); const s = new Store(cfg.dbPath); // no worker runs in this test, so the (default-on) sequential lock would rightly hold the next video back; its own test is test/sequential.test.ts
     addYoutubeSource(s, 'https://www.youtube.com/@owner', true);
     const r1 = await pollSources(s, cfg);
     assert.equal(r1.discovered, 2); assert.equal(r1.skipped, 1); assert.equal(r1.downloaded, 1, 'bounded by maxPerPoll');
@@ -121,7 +121,7 @@ case "$*" in *--dump-single-json*) echo '{"entries":[]}'; exit 0;; esac
 echo "ERROR: [download] Got error: [Errno 7] No address associated with hostname. Giving up after 5 retries" >&2; exit 1
 `); chmodSync(join(bin, 'yt-dlp'), 0o755);
   await withEnv({ PATH: `${bin}:${process.env.PATH}` }, async () => {
-    const cfg = testConfig({ ...small, youtube: { maxPerPoll: 5, maxDurationMin: 180 } }); const s = new Store(cfg.dbPath);
+    const cfg = testConfig({ ...small, youtube: { maxPerPoll: 5, maxDurationMin: 180 }, automation: { requireRouteToDownload: false } }); const s = new Store(cfg.dbPath);
     for (const u of ['https://www.youtube.com/watch?v=aaaaaaaaaaa', 'https://www.youtube.com/watch?v=bbbbbbbbbbb']) s.exec(`INSERT INTO sources(kind, uri, title, authorized, status, meta_json) VALUES ('youtube_video',?,'t',1,'pending','{"tries":0}')`, u);
     const [a, b] = await Promise.all([pollSources(s, cfg), pollSources(s, cfg)]); assert.ok([a.error, b.error].includes('poll already running'), 'second concurrent pass is refused'); assert.ok([a.error, b.error].includes('offline'));
     const rows = s.all<{ status: string; meta_json: string }>('SELECT status, meta_json FROM sources ORDER BY id'); assert.deepEqual(rows.map((x) => x.status), ['pending', 'pending'], 'outage is not a failure'); assert.equal(JSON.parse(rows[0]!.meta_json).tries, 0, 'no attempt used');

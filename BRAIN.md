@@ -37,3 +37,6 @@ Legacy `source_destinations` is copied into `source_routes` ONCE (kv `routes:leg
 
 ## Offload + live pacing (2026-12-07)
 Heavy STT can run off-device: audio.mp3 + job.json out, result.json back, import writes the `<video>.json` sidecar (analyzer already prefers sidecars, so no pipeline change). Live probes are paced (max 2 parallel, error backoff, offline-streak slowdown) because each probe is a yt-dlp process; do not reintroduce sequential per-source probes in liveTick.
+
+- Layout engine: geometry lives only in src/edit/layoutplan.ts (planLayout); filters.ts `layoutFor` feeds both the filter graph and the caption anchor (render.ts -> buildStyledAss anchorTop). Classes A/B/C/D via classifyLayout. Config: edit.faceCropAuto, edit.facecamCover.
+- Route-first: sourceHasDestination() gates auto-download (automation.requireRouteToDownload).

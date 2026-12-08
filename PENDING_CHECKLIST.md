@@ -21,6 +21,11 @@
 - [ ] Bluesky adapter against the real service (fake-server tested)
 - [ ] Hindi STT accuracy with Groq whisper-large-v3 on his audio
 
+- [ ] Layout engine (101): owner to review on phone with real footage; if facecam is not in a corner enable edit.floatingFacecam; commit/push only after APPROVED.
+
+- [ ] Anime Akkio FB/IG accounts: assign a channel (Accounts) - live log shows channel_slug "" so their routes are not queued.
+- [ ] Not built (owner text): Kanban queue, pre-download hook/copyright analysis, velocity-based gaps, cold-storage tiers, log viewer.
+
 ## From `improvement`
 - [x] Hardware encoder selection/fallback and parallel render lanes are implemented and locally tested; real GPU/device speed is UNVERIFIED.
 - [x] Chat-replay/heatmap sidecar parsing and highlight signals are implemented; live-stream sidecar availability is UNVERIFIED.

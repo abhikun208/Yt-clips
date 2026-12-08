@@ -1,5 +1,6 @@
 import { zoomExpr } from './beats.ts';
 import { addVfx, type VfxOpts } from './vfx.ts';
+import { planLayout, type Plan } from './layoutplan.ts';
 // Pure filtergraph builders (unit-testable). Every treatment is recorded so the manifest is truthful.
 export type Mood = 'funny' | 'sad' | 'happy' | 'shock' | 'aggressive' | 'cute' | 'high_energy' | 'dynamic_visuals' | 'dialogue' | 'general' | string;
 
@@ -29,7 +30,7 @@ export function screenBlendLuma(parts: string[], a: string, b: string, out: stri
 export interface VideoGraphOpts {
   /** fit layout: solid colour (#rrggbb) behind the picture instead of the blurred copy */ bgColor?: string;
   inW: number; inH: number; outW: number; outH: number; fps: number; duration: number; mood: Mood;
-  reframe: 'crop' | 'fit_blur' | 'gamer_stack' | 'split_gameplay' | 'facecam_top' | 'multi_stack'; /** multi_stack: one tile per person (2..3), horizontal centres 0..1 of each person in the source, stacked top to bottom */ tiles?: { cx: number }[]; /** facecam_top: room reserved at the very top for the title strip (px) */ topReserve?: number; fillIdx?: number; facecam?: { x: number; y: number; w: number; h: number }; fitZoom?: number; cropXFrac?: number; cropTrack?: [number, number][]; // 0..1 center of subject horizontally (from face tracking), default .5
+  reframe: 'crop' | 'fit_blur' | 'gamer_stack' | 'split_gameplay' | 'facecam_top' | 'multi_stack'; /** multi_stack: one tile per person (2..3), horizontal centres 0..1 of each person in the source, stacked top to bottom */ tiles?: { cx: number }[]; /** facecam_top: room reserved at the very top for the title strip (px) */ topReserve?: number; fillIdx?: number; facecam?: { x: number; y: number; w: number; h: number }; /** facecam_top: paint the cam out of the gameplay panel so it is not shown twice (default true) */ coverCam?: boolean; fitZoom?: number; cropXFrac?: number; cropTrack?: [number, number][]; // 0..1 center of subject horizontally (from face tracking), default .5
   /** one of SPEEDS (1 = unchanged); applied after the captions are burned in, so words stay in sync */ speed?: number; deinterlace?: boolean; assPath?: string; fontsDir?: string; zoom: boolean; glow: boolean; fade: boolean; punch?: number[]; closeups?: { start: number; end: number }[];
   vfx?: Omit<VfxOpts, 'w' | 'h' | 'fps' | 'duration' | 'mood'>;
 }
@@ -40,7 +41,14 @@ export const escFilterPath = (p: string) => p.replace(/\\/g, '/').replace(/:/g, 
 /** Reframe to 9:16 producing label [base]. Exported so the change-measurement baseline uses the identical crop. */
 /** Look-ahead: the whole face track is known offline, so the virtual camera starts moving this many seconds BEFORE the speaker does (anticipation, like a human operator) instead of lagging behind. */
 export const CROP_LEAD_SEC = 0.15;
-export function reframeParts(o: Pick<VideoGraphOpts, 'inW' | 'inH' | 'outW' | 'outH' | 'reframe' | 'cropXFrac' | 'cropTrack' | 'facecam' | 'fillIdx' | 'fitZoom' | 'topReserve' | 'bgColor' | 'tiles'>, inLabel = '0:v'): { parts: string[]; treatments: Treatment[] } {
+/** geometry of the picture block for the two stacked layouts (null for the others). Same numbers drive the filter graph and the caption anchor. */
+export function layoutFor(o: Pick<VideoGraphOpts, 'inW' | 'inH' | 'outW' | 'outH' | 'reframe' | 'facecam' | 'fitZoom' | 'topReserve'>): Plan | null {
+  const reserve = Math.max(0, o.topReserve ?? 0);
+  if (o.reframe === 'facecam_top' && o.facecam) return planLayout({ kind: 'cam_stack', outW: o.outW, outH: o.outH, fgAspect: o.inW / o.inH, camAspect: (o.facecam.w * o.inW) / (o.facecam.h * o.inH), reserve });
+  if (o.reframe === 'fit_blur') { const fz = o.inW / o.inH > 1.2 ? Math.min(1, Math.max(0.6, o.fitZoom ?? 1)) : 1; return planLayout({ kind: 'fit', outW: o.outW, outH: o.outH, fgAspect: (o.inW * fz) / o.inH, reserve }); }
+  return null;
+}
+export function reframeParts(o: Pick<VideoGraphOpts, 'inW' | 'inH' | 'outW' | 'outH' | 'reframe' | 'cropXFrac' | 'cropTrack' | 'facecam' | 'coverCam' | 'fillIdx' | 'fitZoom' | 'topReserve' | 'bgColor' | 'tiles'>, inLabel = '0:v'): { parts: string[]; treatments: Treatment[] } {
   const parts: string[] = []; const t: Treatment[] = [];
   const aspectIn = o.inW / o.inH; const aspectOut = o.outW / o.outH;
   const alreadyVertical = Math.abs(aspectIn - aspectOut) < 0.02;
@@ -61,17 +69,16 @@ export function reframeParts(o: Pick<VideoGraphOpts, 'inW' | 'inH' | 'outW' | 'o
       + `[gtop][fbot]vstack=inputs=2,setsar=1[base]`);
     t.push({ dimension: 'reframe_9x16', applied: true, detail: `gamer stack: gameplay top ${topH}px + facecam bottom ${botH}px` });
   } else if (o.reframe === 'facecam_top' && o.facecam) {
-    // streamer layout: facecam enlarged in the top zone, the whole gameplay (nothing cut) in the middle, blurred space below for the captions
-    const W = o.outW, H = o.outH, f = o.facecam; const reserve = Math.max(0, o.topReserve ?? 0);
-    const gameH = Math.round((W * o.inH) / o.inW / 2) * 2; const gy = Math.round(Math.min(reserve + H * 0.3, H * 0.8 - gameH, H * 0.45) / 2) * 2; // top zone ~30% of the height, then the whole game, then room for captions
-    const boxW = Math.round(W * 0.92 / 2) * 2, boxH = Math.max(120, Math.round((gy - reserve - 28) / 2) * 2);
-    parts.push(`[${inLabel}]split=3[bg][gm][fc];[bg]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},boxblur=20:2,eq=brightness=-0.12[bgb];`
-      + `[gm]scale=${W}:${gameH}:flags=lanczos,setsar=1[gmv];`
-      + `[fc]crop=w='trunc(iw*${f.w.toFixed(4)}/2)*2':h='trunc(ih*${f.h.toFixed(4)}/2)*2':x='trunc(iw*${f.x.toFixed(4)}/2)*2':y='trunc(ih*${f.y.toFixed(4)}/2)*2',split=2[c1][c2];`
-      + `[c1]scale=${W}:${gy}:force_original_aspect_ratio=increase,crop=${W}:${gy},boxblur=28:3,eq=brightness=-0.15[cbg];` // the empty sides of the top zone are the cam itself blurred (one coherent picture), not a smear of the game
-      + `[c2]scale=${boxW}:${boxH}:force_original_aspect_ratio=decrease:flags=lanczos,pad=iw+8:ih+8:4:4:color=white@0.92,setsar=1[fcv];`
-      + `[bgb][cbg]overlay=0:0[t0];[t0][gmv]overlay=0:${gy}[t1];[t1][fcv]overlay=x=(W-w)/2:y=${reserve}+(${gy - reserve}-h)/2,setsar=1[base]`);
-    t.push({ dimension: 'reframe_9x16', applied: true, detail: `facecam top: facecam enlarged above, full gameplay at y=${gy}, captions on the blurred area below` });
+    // streamer layout (planned by layoutplan.ts): facecam on TOP (aspect kept), whole gameplay in the CENTRE with the cam painted out of it, captions directly below; block centred on a blurred copy of the same video
+    const W = o.outW, H = o.outH, f = o.facecam; const pl = layoutFor(o)!;
+    const gameW = Math.min(W, Math.round((pl.gameH * o.inW) / o.inH / 2) * 2); const camW = pl.camW!, camH = pl.camH!;
+    let cover = '';
+    if (o.coverCam !== false) { const x = Math.max(1, Math.round(f.x * o.inW)), y = Math.max(1, Math.round(f.y * o.inH)); const w = Math.min(o.inW - 1 - x, Math.round(f.w * o.inW)), h = Math.min(o.inH - 1 - y, Math.round(f.h * o.inH)); if (w >= 8 && h >= 8) cover = `drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=0x0c0c14@1:t=fill,`; /* delogo interpolates from the cam's own pixels at a frame edge, so a flat dark panel is the only reliable way to hide it */ }
+    parts.push(`[${inLabel}]split=3[bg][gm][fc];[bg]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},boxblur=24:3,eq=brightness=-0.15[bgb];`
+      + `[gm]${cover}scale=${gameW}:${pl.gameH}:flags=lanczos,setsar=1[gmv];`
+      + `[fc]crop=w='trunc(iw*${f.w.toFixed(4)}/2)*2':h='trunc(ih*${f.h.toFixed(4)}/2)*2':x='trunc(iw*${f.x.toFixed(4)}/2)*2':y='trunc(ih*${f.y.toFixed(4)}/2)*2',scale=${camW}:${camH}:flags=lanczos,pad=iw+${2 * pl.camBox!}:ih+${2 * pl.camBox!}:${pl.camBox}:${pl.camBox}:color=white@0.92,setsar=1[fcv];`
+      + `[bgb][gmv]overlay=(W-w)/2:${pl.gameY}[t1];[t1][fcv]overlay=(W-w)/2:${pl.camY},setsar=1[base]`);
+    t.push({ dimension: 'reframe_9x16', applied: true, detail: `facecam top (${camW}x${camH}), gameplay centre at y=${pl.gameY} (${gameW}x${pl.gameH})${cover ? ', cam hidden in the gameplay panel' : ''}, captions from y=${pl.captionTop}` });
   } else if (o.reframe === 'multi_stack' && o.tiles && o.tiles.length >= 2 && o.tiles.length <= 3) {
     // 2-3 people: one full-height crop of the source per person (centred on them), each scaled to its own band, stacked top to bottom (nothing is stretched)
     const n = o.tiles.length; const bandH = Math.floor(o.outH / n / 2) * 2; const hs = o.tiles.map((_, i) => (i < n - 1 ? bandH : o.outH - bandH * (n - 1)));
@@ -80,7 +87,8 @@ export function reframeParts(o: Pick<VideoGraphOpts, 'inW' | 'inH' | 'outW' | 'o
     t.push({ dimension: 'reframe_9x16', applied: true, detail: `multi-person stack: ${n} tiles (${hs.join('+')}px), each centred on one person` });
   } else if (o.reframe === 'fit_blur') {
     const fz = o.inW / o.inH > 1.2 ? Math.min(1, Math.max(0.6, o.fitZoom ?? 1)) : 1; // wide source: trim the empty sides so the picture is bigger (less blur above/below)
-    parts.push(`[${inLabel}]split=2[bg][fg];[bg]scale=${o.outW}:${o.outH}:force_original_aspect_ratio=increase,crop=${o.outW}:${o.outH},${/^#[0-9a-f]{6}$/i.test(o.bgColor ?? '') ? `drawbox=x=0:y=0:w=iw:h=ih:color=0x${o.bgColor!.slice(1)}@1:t=fill` : 'boxblur=24:3,eq=brightness=-0.08'}[bgb];[fg]${fz < 0.99 ? `crop=w='trunc(iw*${fz.toFixed(3)}/2)*2':h=ih:x='max(0,min(iw-ow,iw*${(o.cropXFrac ?? 0.5).toFixed(3)}-ow/2))':y=0,` : ''}scale=${o.outW}:-2:flags=lanczos[fgs];[bgb][fgs]overlay=(W-w)/2:(H-h)/2,setsar=1[base]`);
+    const fitPl = layoutFor(o)!;
+    parts.push(`[${inLabel}]split=2[bg][fg];[bg]scale=${o.outW}:${o.outH}:force_original_aspect_ratio=increase,crop=${o.outW}:${o.outH},${/^#[0-9a-f]{6}$/i.test(o.bgColor ?? '') ? `drawbox=x=0:y=0:w=iw:h=ih:color=0x${o.bgColor!.slice(1)}@1:t=fill` : 'boxblur=24:3,eq=brightness=-0.08'}[bgb];[fg]${fz < 0.99 ? `crop=w='trunc(iw*${fz.toFixed(3)}/2)*2':h=ih:x='max(0,min(iw-ow,iw*${(o.cropXFrac ?? 0.5).toFixed(3)}-ow/2))':y=0,` : ''}scale=${o.outW}:${fitPl.gameH}:force_original_aspect_ratio=decrease:flags=lanczos[fgs];[bgb][fgs]overlay=(W-w)/2:${fitPl.gameY},setsar=1[base]`);
     t.push({ dimension: 'reframe_9x16', applied: true, detail: /^#[0-9a-f]{6}$/i.test(o.bgColor ?? '') ? `fit on solid colour ${o.bgColor}` : fz < 0.99 ? `fit with blurred background, sides trimmed to ${Math.round(fz * 100)}% width (bigger picture)` : 'fit with blurred background (no subject cropped)' });
   } else {
     // Crop to 9:16 window around subject centre, then scale. Window width = inH*9/16.

@@ -77,3 +77,10 @@ export function clearRoutes(store: Store, ids: number[], apply: boolean): { sour
   for (const sid of leg) if (!by.has(sid)) by.set(sid, []);
   return [...by].map(([sourceId, routes]) => ({ sourceId, routes, legacyMappings: !!leg.includes(sourceId), ...(apply ? { removed: store.exec('DELETE FROM source_routes WHERE source_id=?', sourceId).changes, legacyOff: store.exec('UPDATE source_destinations SET enabled=0 WHERE source_id=? AND enabled=1', sourceId).changes } : {}) }));
 }
+
+/** Route-first: does this source have ANY place to send clips (enabled route, enabled legacy mapping, or an own channel)? No -> auto-download is skipped (the video stays pending, nothing is lost). */
+export function sourceHasDestination(store: Store, sourceId: number): boolean {
+  if (store.get('SELECT 1 FROM source_routes WHERE source_id=? AND enabled=1', sourceId)) return true;
+  if (store.get('SELECT 1 FROM source_destinations WHERE source_id=? AND enabled=1', sourceId)) return true;
+  return !!store.get('SELECT 1 FROM sources WHERE id=? AND channel_id IS NOT NULL', sourceId);
+}

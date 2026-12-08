@@ -34,6 +34,8 @@ import { detectSilence } from '../analysis/signals.ts';
 import { keyphrases } from '../seo/local.ts';
 import { measureVisualChange } from './change.ts';
 import { normSpeed } from './filters.ts';
+import { layoutFor } from './filters.ts';
+import { classifyLayout, type LayoutClass } from './layoutplan.ts';
 import { buildVideoGraph, type VideoGraphOpts, buildAudioGraph, treatmentCoverage, type Treatment } from './filters.ts';
 import { qcClip } from './qc.ts';
 import { shortHash } from '../util/hash.ts';
@@ -191,27 +193,21 @@ export async function renderCandidate(store: Store, cfgIn: Config, candidateId: 
   if (!titleGiven && cfg.edit.deferTitle !== false && (ro.titleBar ?? cfg.edit.titleBar ?? 'off') !== 'off' && !(chan0.config.narration ?? cfg.edit.narration)) { const pn = (c as { part_no?: number | null }).part_no, pt = (c as { part_total?: number | null }).part_total; deferred = { title: (ro.title ?? '').replace(/^PART \d+\/\d+( • )?/, '') || null, label: pn && pt ? `PART ${pn}/${pt}` : null }; ro = { ...ro, title: null }; }
   const presetId = ro.captionPreset ?? cfg.edit.captionPreset;
   const ctaText = ro.cta === undefined ? (chan0.config.cta ?? cfg.edit.cta ?? null) : ro.cta; // only what the owner set: no automatic extra text
-  let capLift = 0; // source already has text in its bottom band (portrait sources keep it in frame): raise OUR captions 15% so the two never overlap
-  if (cfg.edit.avoidBurnedSubs !== false && cues.length && m.width / m.height <= 1.2) { try { const bb = await bottomBandBusy(editSrc, 0, m.duration); if (bb.busy) { capLift = 0.15; info('captions raised: source has bottom text', { hits: bb.hits, samples: bb.samples }); } } catch (e) { warn('bottom-text check skipped', { err: (e as Error).message }); } }
-  if (presetId !== 'none' && (cues.length || ro.title || ctaText || partBadge)) {
-    cap = buildStyledAss(cues, c.start_sec, effEnd, ro.title ?? null, { partBadge, width: cfg.edit.width, height: cfg.edit.height, preset: presetId, sizeMul: captionTuning(c.category).sizeScale, animScale: captionTuning(c.category).animScale, emphasis: cfg.edit.captionEmphasis, punctuation: cfg.edit.captionPunctuation, position: ro.captionPosition, lift: capLift, titleBar: ro.titleBar ?? cfg.edit.titleBar ?? 'off', cta: ctaText, resolveFont: (cands) => { const have = installedFonts(); return cands.find((x) => have.has(x.toLowerCase())); } });
-    assPath = join(cfg.dirs.tmp, `${outputId}.ass`);
-    writeFileSync(assPath, cap.ass, 'utf8');
-  }
   if (cues.length && cfg.edit.exportSubtitles) {
     mkdirSync(join(cfg.dataDir, 'captions'), { recursive: true });
     writeFileSync(join(cfg.dataDir, 'captions', `${outputId}.srt`), cuesToSubtitles(cues, 'srt', c.start_sec, m.duration));
     writeFileSync(join(cfg.dataDir, 'captions', `${outputId}.vtt`), cuesToSubtitles(cues, 'vtt', c.start_sec, m.duration));
   }
   const chan = channelOfVideo(store, c.video_id); let facecam = ro.facecam ?? chan.config.facecam;
-  let reframe: VideoGraphOpts['reframe'] | 'auto' = ro.reframe ?? (chan.config.layout === 'gamer_stack' && facecam ? 'gamer_stack' : chan.config.layout === 'facecam_top' && facecam && m.width / m.height > 1.2 ? 'facecam_top' : chan.config.layout === 'split_gameplay' ? 'split_gameplay' : cfg.edit.reframe); let reframeNote = '';
+  let reframe: VideoGraphOpts['reframe'] | 'auto' = ro.reframe ?? (chan.config.layout === 'gamer_stack' && facecam ? 'gamer_stack' : chan.config.layout === 'facecam_top' && facecam && m.width / m.height > 1.2 ? 'facecam_top' : chan.config.layout === 'split_gameplay' ? 'split_gameplay' : cfg.edit.reframe); let reframeNote = ''; let layoutClass: LayoutClass | '-' = '-'; let engineFit = false;
   // AUTO FACECAM: a wide gaming source whose channel has no manual layout -> look for a facecam box in a corner (no AI model); found with confidence >= 70% -> facecam_top, otherwise the normal layout above stays
   if (!ro.reframe && !facecam && cfg.edit.autoFacecam !== false && (!chan.config.layout || chan.config.layout === 'auto') && m.width / m.height > 1.2 && (reframe === 'auto' || reframe === 'crop' || reframe === 'fit_blur')) {
     try {
       const key = `facecam:${c.video_id}`; const cached = store.get<{ v: string }>('SELECT v FROM kv WHERE k=?', key)?.v; let g = cached ? JSON.parse(cached) as FacecamGuess : null;
       if (!g) { g = await detectFacecam(editSrc, m.duration, cfg.edit.facecamMinConfidence ?? 0.7); if (!g.zone && cfg.edit.floatingFacecam === true) { const { detectFloatingFacecam } = await import('./facefind.ts'); const fg = detectFloatingFacecam(editSrc, m.duration); if (fg.zone) g = fg; } store.exec('INSERT INTO kv(k, v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', key, JSON.stringify(g)); info('facecam auto-detect', { video: c.video_id, zone: g.zone, confidence: g.confidence, scores: g.scores }); }
-      if (g.zone && g.rect) { const p = 0.012; const x = Math.max(0, g.rect.x - p), y = Math.max(0, g.rect.y - p); facecam = { x, y, w: Math.min(1 - x, g.rect.w + 2 * p), h: Math.min(1 - y, g.rect.h + 2 * p) }; reframe = 'facecam_top'; reframeNote = `auto facecam: ${g.zone} corner (${Math.round(g.confidence * 100)}%)`; }
-      else reframeNote = `auto facecam: koi facecam nahi mila (${Math.round(g.confidence * 100)}% < 70%) - normal layout`;
+      const cl = classifyLayout({ gaming: chan.profile === 'gaming', cam: { zone: g.zone, confidence: g.confidence, hasHint: !!g.hint }, minConfidence: cfg.edit.facecamMinConfidence ?? 0.7 }); layoutClass = cl.cls; info('layout class', { video: c.video_id, cls: cl.cls, reason: cl.reason });
+      if (g.zone && g.rect) { const p = 0.012; const x = Math.max(0, g.rect.x - p), y = Math.max(0, g.rect.y - p); facecam = { x, y, w: Math.min(1 - x, g.rect.w + 2 * p), h: Math.min(1 - y, g.rect.h + 2 * p) }; reframe = 'facecam_top'; reframeNote = `layout A: auto facecam ${g.zone} (${Math.round(g.confidence * 100)}%)`; }
+      else reframeNote = `layout ${cl.cls}: ${cl.reason}`;
     } catch (e) { warn('facecam auto-detect failed, normal layout', { err: (e as Error).message }); }
   }
   if (!ro.reframe && reframe === 'crop' && c.reason === 'whole range as one clip') reframe = 'auto'; // a short source kept whole: never throw away picture just to fill 9:16 (portrait stays as is, wide gets Fit unless a face is found)
@@ -220,10 +216,10 @@ export async function renderCandidate(store: Store, cfgIn: Config, candidateId: 
   let advice: FramingAdvice | undefined; let tiles: { cx: number }[] | undefined;
   if (cfg.edit.framingAdvisor === true && !ro.reframe && (reframe === 'auto' || reframe === 'crop') && m.width / m.height > 1.2) {
     advice = await adviseFraming({ src: editSrc, rootDir: cfg.rootDir, duration: m.duration, gaming: chan.profile === 'gaming', ...(cfg.edit.gamingProtect ? { protect: cfg.edit.gamingProtect } : {}), aspect: m.width / m.height }).catch(() => undefined);
-    if (advice) { reframe = advice.reframe; if (advice.reframe === 'multi_stack') tiles = advice.tiles; reframeNote = advice.note; info('framing advisor', { reframe: advice.reframe, cropX: advice.cropX, layout: advice.layout, note: advice.note }); }
+    if (advice) { reframe = advice.reframe; if (advice.reframe === 'fit_blur') engineFit = true; if (advice.reframe === 'multi_stack') tiles = advice.tiles; reframeNote = advice.note; info('framing advisor', { reframe: advice.reframe, cropX: advice.cropX, layout: advice.layout, note: advice.note }); }
   }
   if (reframe === 'auto') { // Auto layout: wide source with a findable face -> Fill (face-tracked crop); wide without a face (screen, scenery, group) -> Fit (nothing cut off); already tall/square -> Fill
-    if (m.width / m.height > 1.2) { const fc = await faceCenter(editSrc, cfg.rootDir, chan.profile !== 'gaming' && cfg.edit.faceFallback !== false, m.duration).catch(() => undefined); reframe = fc !== undefined ? 'crop' : 'fit_blur'; reframeNote = `auto layout: ${reframe === 'crop' ? 'face found -> fill' : 'no face -> fit'}`; } else reframe = 'crop';
+    if (m.width / m.height > 1.2) { const fc = cfg.edit.faceCropAuto === true ? await faceCenter(editSrc, cfg.rootDir, chan.profile !== 'gaming' && cfg.edit.faceFallback !== false, m.duration).catch(() => undefined) : undefined; if (cfg.edit.faceCropAuto === true) { reframe = fc !== undefined ? 'crop' : 'fit_blur'; reframeNote = `auto layout: ${reframe === 'crop' ? 'face found -> fill' : 'no face -> fit'}`; } else { reframe = 'fit_blur'; engineFit = true; reframeNote = `layout ${layoutClass === '-' ? 'C' : layoutClass}: whole picture centred on a blurred copy, captions right below`; } } else reframe = 'crop';
   }
   let burnedSrc = false;
   if (reframe === 'crop' && !ro.reframe && chan.profile !== 'gaming' && m.width / m.height > 1.2 && await hasBurnedSubs(editSrc, 0, m.duration, cfg.dirs.tmp)) { reframe = 'fit_blur'; burnedSrc = true; info('reframe switched', { why: 'burned-in subtitles' }); reframeNote = 'source has burned-in subtitles/text: fit + blurred background instead of a centre crop that cuts them'; }
@@ -249,7 +245,17 @@ export async function renderCandidate(store: Store, cfgIn: Config, candidateId: 
   if (recipe && !recipe.music.allowed && musicPick) { recipeNote += '; music off for this content type'; musicPick = undefined; }
   const music = musicPick?.path;
   const speed = normSpeed(ro.speed ?? cfg.edit.speed); const outDur = m.duration / speed;
-  const vg = buildVideoGraph({ speed, bgColor: ro.bgColor ?? cfg.edit.bgColor, punch, closeups, fitZoom: burnedSrc ? (cfg.edit.fitZoomBurned ?? 0.88) : (cfg.edit.fitZoom ?? 0.8), /* source with its own subtitles: trim only 6% per side (was 0: tiny picture); TV subtitles are normally < 85% wide */  inW: m.width, inH: m.height, outW: cfg.edit.width, outH: cfg.edit.height, fps: cfg.edit.fps, duration: m.duration, mood: c.category, reframe, ...(reframe === 'multi_stack' && tiles ? { tiles } : {}), fillIdx: fill ? (music && m.hasAudio ? 2 : 1) : undefined, facecam, topReserve: (ro.titleBar ?? cfg.edit.titleBar ?? 'off') !== 'off' ? Math.round(cfg.edit.height * 0.13) : 0, cropXFrac: cx, cropTrack: ctrack.length ? ctrack : undefined, deinterlace: deint, assPath, fontsDir: join(cfg.dirs.assets, 'fonts'), zoom: ro.zoom ?? recipe?.zoom ?? true, glow: ro.glow ?? recipe?.glow ?? true, fade: ro.fade ?? (ro.transition === 'none' ? false : true),
+  const fitZ = burnedSrc ? (cfg.edit.fitZoomBurned ?? 0.88) : engineFit ? 1 : (cfg.edit.fitZoom ?? 0.8); /* engine-chosen fit keeps the WHOLE picture (aspect kept); source with its own subtitles: trim only 6% per side */
+  const topRes = (ro.titleBar ?? cfg.edit.titleBar ?? 'off') !== 'off' ? Math.round(cfg.edit.height * 0.13) : 0;
+  const lay = layoutFor({ inW: m.width, inH: m.height, outW: cfg.edit.width, outH: cfg.edit.height, reframe, facecam, fitZoom: fitZ, topReserve: topRes }); if (lay) info('layout plan', { layout: layoutClass, reframe, gameY: lay.gameY, gameH: lay.gameH, camH: lay.camH, captionTop: lay.captionTop, note: reframeNote });
+  let capLift = 0; // source already has text in its bottom band (portrait sources keep it in frame): raise OUR captions 15% so the two never overlap
+  if (cfg.edit.avoidBurnedSubs !== false && cues.length && m.width / m.height <= 1.2) { try { const bb = await bottomBandBusy(editSrc, 0, m.duration); if (bb.busy) { capLift = 0.15; info('captions raised: source has bottom text', { hits: bb.hits, samples: bb.samples }); } } catch (e) { warn('bottom-text check skipped', { err: (e as Error).message }); } }
+  if (presetId !== 'none' && (cues.length || ro.title || ctaText || partBadge)) {
+    cap = buildStyledAss(cues, c.start_sec, effEnd, ro.title ?? null, { partBadge, width: cfg.edit.width, height: cfg.edit.height, preset: presetId, sizeMul: captionTuning(c.category).sizeScale, animScale: captionTuning(c.category).animScale, emphasis: cfg.edit.captionEmphasis, punctuation: cfg.edit.captionPunctuation, position: ro.captionPosition, lift: capLift, ...(lay && (!ro.captionPosition || ro.captionPosition === 'bottom') ? { anchorTop: lay.captionTop } : {}), titleBar: ro.titleBar ?? cfg.edit.titleBar ?? 'off', cta: ctaText, resolveFont: (cands) => { const have = installedFonts(); return cands.find((x) => have.has(x.toLowerCase())); } });
+    assPath = join(cfg.dirs.tmp, `${outputId}.ass`);
+    writeFileSync(assPath, cap.ass, 'utf8');
+  }
+  const vg = buildVideoGraph({ speed, bgColor: ro.bgColor ?? cfg.edit.bgColor, punch, closeups, fitZoom: fitZ, coverCam: cfg.edit.facecamCover !== false,  inW: m.width, inH: m.height, outW: cfg.edit.width, outH: cfg.edit.height, fps: cfg.edit.fps, duration: m.duration, mood: c.category, reframe, ...(reframe === 'multi_stack' && tiles ? { tiles } : {}), fillIdx: fill ? (music && m.hasAudio ? 2 : 1) : undefined, facecam, topReserve: topRes, cropXFrac: cx, cropTrack: ctrack.length ? ctrack : undefined, deinterlace: deint, assPath, fontsDir: join(cfg.dirs.assets, 'fonts'), zoom: ro.zoom ?? recipe?.zoom ?? true, glow: ro.glow ?? recipe?.glow ?? true, fade: ro.fade ?? (ro.transition === 'none' ? false : true),
     vfx: { ...cfg.edit.vfx, ...(cleanFx ? { lut: false, grain: false, particles: false, lightLeak: false, flash: false } : {}), ...(ro.transition === 'flash' ? { flash: true } : ro.transition === 'none' ? { flash: false } : {}), ...(ro.vfx ?? {}), flashAt: [...(ro.transition === 'flash' ? [0.35] : []), ...punch.slice(0, 2), ...(ramp ? [ramp.a] : [])].sort((x, y) => x - y), lutFile: findLut(cfg.dirs.assets) } });
   const ag = buildAudioGraph({ speed, hasAudio: m.hasAudio, targetLufs: cfg.edit.targetLufs, music: !!music && m.hasAudio, musicVolume: musicPick?.volume ?? (recipe?.music.allowed ? recipe.music.volume : undefined) ?? cfg.edit.musicVolume, duration: m.duration, sfx: cfg.edit.sfx === false || cleanFx ? undefined : recipe ? (() => { const peak: CueKind = chan0early.profile === 'gaming' ? 'kill' : 'emphasis'; const plan = cuePlan(recipe, [{ t: 0.05, kind: 'hook' }, ...punch.filter((q) => q > 0.5 && q < m.duration - 0.6).map((t) => ({ t, kind: peak }))]); return plan.whoosh.length || plan.pop.length ? plan : undefined; })() : { whoosh: [0.05], pop: punch.filter((q) => q > 0.5 && q < m.duration - 0.6).slice(0, 4) } });
   const filter = ag.graph ? `${vg.graph};${ag.graph}` : vg.graph;

@@ -112,3 +112,6 @@ State: (97) Sources UI cleanup + one-time legacy route copy + routes-clear also 
 State: (98) media-audit CLI, routing guarantee tests, typecheck clean (193 files), UI orphan css/js removed. Pushed after owner approval ("push dena"). Full suite partial (722 ok, 0 fail, killed).
 
 State: (100) offload export/run/import, yt-dlp 3-day auto refresh, live probe pacing (parallel<=2, backoff), telegram-find-chat. Push approved by owner (Dec 6 22:46 "push bhi mar dena").
+
+- Round (101): layout engine implemented (layoutplan.ts, filters/captions/render wiring), tests/layout_engine.test.ts 7/7, typecheck 0. Uncommitted by owner prompt. LOCKED_CHECKSUMS re-baselined.
+- Round (102): route-first download gate + audit unused-platform fix; layout engine (101) included; pushed with owner APPROVED.
