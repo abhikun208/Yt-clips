@@ -115,3 +115,4 @@ State: (100) offload export/run/import, yt-dlp 3-day auto refresh, live probe pa
 
 - Round (101): layout engine implemented (layoutplan.ts, filters/captions/render wiring), tests/layout_engine.test.ts 7/7, typecheck 0. Uncommitted by owner prompt. LOCKED_CHECKSUMS re-baselined.
 - Round (102): route-first download gate + audit unused-platform fix; layout engine (101) included; pushed with owner APPROVED.
+- Round (103): accounts-adopt, log throttle, Pipeline board. Local commit only; push waits for owner APPROVED.

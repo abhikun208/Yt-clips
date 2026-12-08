@@ -24,3 +24,9 @@ test('Sources tab: ONE routing matrix per source; legacy Extra-destinations / Up
     assert.deepEqual(errors, []);
   } finally { await browser.close(); await app.stop?.(); }
 });
+
+test('queue tab has the Pipeline board (Kanban columns) drawn from /api/uploads', async () => {
+  const { readFileSync } = await import('node:fs'); const html = readFileSync(new URL('../src/server/ui.html', import.meta.url), 'utf8');
+  for (const w of ['id="kb"', 'function kbDraw', 'QC / Review', 'Scheduled', 'Blocked / Failed', 'NO ROUTES CONFIGURED']) assert.ok(html.includes(w), w);
+  assert.match(html, /async function upsLoad\(\)\{distLoad\(\);const u=await api\('\/api\/uploads'\);kbDraw\(u\.uploads\);/);
+});

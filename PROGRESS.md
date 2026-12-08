@@ -796,3 +796,9 @@ Root causes found by code reading + reproduced by tests (all VERIFIED in sandbox
 - Sources matrix badge: "⚠️ NO ROUTES CONFIGURED - download aur upload dono band".
 - Owner video analysis: queue shows far-future WAIT_SCHEDULE (29 Dec) = slots spread; live log "channel_slug \"\"" = Anime Akkio accounts still have no channel (owner must assign); CPU load 20 on 4 cores = heavy work waits (pacing already in).
 - NOT built from owner's text: Kanban queue board, hook-score/copyright pre-download analysis, content-velocity scheduler, tiered cold storage, log-viewer UI.
+
+## (103) Anime Akkio channel_slug fix, log-spam throttle, Pipeline board — committed locally, NOT pushed (no new APPROVED)
+- `src/accounts/adopt.ts` `adoptUnassignedAccounts`: a Meta Page/IG that has an enabled ROUTE but no channel gets its own channel (named after the Page, platforms set) via existing `assignMetaPage`; additive, dry-run by default in CLI `accounts-adopt [--apply]`; auto-run at server bootstrap (`automation.autoAdoptAccounts:false` disables). test/adopt_accounts.test.ts.
+- `routing: route not queued` log now at most once / 6h per route+reason (was every tick).
+- Queue tab: "Pipeline board" (Kanban: QC/Review → Uploading → Approval → Scheduled → Published → Blocked/Failed; 🟢🟡🔴) drawn from /api/uploads; rendered and inspected with Playwright. Not built: Analyzing/Editing columns (clip stage, not upload stage), drag-and-drop.
+- Dec 29 queue: it is a throughput limit (215 pending uploads / per-account daily caps), not a bug. `reslot` only re-spreads inside the caps; owner must run `node src/cli.ts reslot` (dry-run) first. Not run here (no real DB).

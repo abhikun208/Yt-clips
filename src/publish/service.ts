@@ -193,6 +193,8 @@ export interface TickResult { queued: number; advanced: number; published: numbe
  * Queues QC-passed clips that have metadata, then advances each pending upload by steps until it blocks. Every step still passes
  * assertPublishAllowed (gates), so with gates off nothing touches a platform. Scheduling uses measured hours when enough evidence exists.
  */
+const noisy = new Map<string, number>(); /** the same 'route not queued' reason is logged at most once per 6h (it used to flood the log every tick) */
+const logOnce = (k: string, now = Date.now()): boolean => { const t = noisy.get(k) ?? 0; if (now - t < 6 * 3_600_000) return false; noisy.set(k, now); return true; };
 const lastTried = new Map<number, number>(); // process-local turn memory for the round-robin (rn order from SQL is kept for ties: sort is stable)
 /** Every enabled source route with the exact reason it will or will not queue a job right now (`ok` = will queue). `expected` = a normal reason (already served by another loop / quota full), not a misconfiguration. */
 export interface RouteDiag { routeId: number; sourceId: number; platform: string; accountId: string; accountName: string | null; channel: string | null; channelId: number | null; verdict: string; expected: boolean; eligibleClips: number }
@@ -260,7 +262,7 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
   // source -> (platform, account) routes (routing matrix). One job per route per tick, own idempotency key per account; the account's channel quota still applies.
   if (queueOn) {
     for (const d of routeDiagnostics(store, cfg)) {
-      if (d.verdict !== 'ok') { if (!d.expected) info('routing: route not queued', { source: d.sourceId, platform: d.platform, account: d.accountId, channel: d.channel, why: d.verdict }); continue; }
+      if (d.verdict !== 'ok') { if (!d.expected && logOnce(`${d.routeId}|${d.verdict}`)) info('routing: route not queued', { source: d.sourceId, platform: d.platform, account: d.accountId, channel: d.channel, why: d.verdict }); continue; }
       const rch = getChannel(store, d.channelId!);
       const c = store.get<{ id: number }>(`SELECT c.id FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id WHERE v.source_id=? AND c.qc_pass=1 AND c.metadata_json IS NOT NULL AND c.edited_path IS NOT NULL AND c.review<>'rejected' AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND u.destination_id=? AND u.platform=?) ORDER BY c.id LIMIT 1`, d.sourceId, d.accountId, d.platform);
       if (c) { queueUpload(store, c.id, d.platform, rch.id, d.accountId, 'route'); r.queued++; info('routing: queued for routed account', { clip: c.id, source: d.sourceId, channel: rch.slug, channelId: rch.id, platform: d.platform, account: d.accountId }); }

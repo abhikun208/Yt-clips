@@ -40,3 +40,4 @@ Heavy STT can run off-device: audio.mp3 + job.json out, result.json back, import
 
 - Layout engine: geometry lives only in src/edit/layoutplan.ts (planLayout); filters.ts `layoutFor` feeds both the filter graph and the caption anchor (render.ts -> buildStyledAss anchorTop). Classes A/B/C/D via classifyLayout. Config: edit.faceCropAuto, edit.facecamCover.
 - Route-first: sourceHasDestination() gates auto-download (automation.requireRouteToDownload).
+- adopt.ts: routed Meta Page w/o channel -> own channel (assignMetaPage). Queue tab has kbDraw() Kanban board.
