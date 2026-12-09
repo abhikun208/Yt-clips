@@ -88,3 +88,15 @@ export async function llmDraftReplies(store: Store, chain: { baseUrl: string; ap
   }
   return { upgraded, tried };
 }
+
+/** Why are drafts not going out? One honest line per blocker, with the number of drafts it holds back. Read-only. */
+export function commentsGateReport(store: Store, cfg: Config): { gates: { commentsAutoPost: boolean; autoReply: boolean; autoApproveDraftsAfterHours: number }; drafts: { total: number; byClass: Record<string, number>; olderThan24h: number; approvedNotPosted: number; posted24h: number }; blockers: string[] } {
+  const drafts = store.all<{ class: string; n: number }>(`SELECT class, COUNT(*) n FROM comments WHERE status='draft' GROUP BY class`); const byClass: Record<string, number> = {}; for (const d of drafts) byClass[d.class] = d.n;
+  const n = (q: string): number => store.get<{ n: number }>(q)?.n ?? 0; const oldH = Math.max(0, Number(cfg.comments.autoApproveDraftsAfterHours) || 0);
+  const rep = { gates: { commentsAutoPost: cfg.gates.commentsAutoPost, autoReply: !!cfg.comments.autoReply, autoApproveDraftsAfterHours: oldH }, drafts: { total: drafts.reduce((a, d) => a + d.n, 0), byClass, olderThan24h: n(`SELECT COUNT(*) n FROM comments WHERE status='draft' AND created_at <= datetime('now','-24 hours')`), approvedNotPosted: n(`SELECT COUNT(*) n FROM comments WHERE status='approved'`), posted24h: n(`SELECT COUNT(*) n FROM comments WHERE status='posted' AND posted_at >= datetime('now','-1 day')`) }, blockers: [] as string[] };
+  if (!cfg.gates.commentsAutoPost) rep.blockers.push('gates.commentsAutoPost is OFF (data/config.json) - nothing can be posted, drafts only. Ye dashboard se nahi badalta.');
+  else if (!cfg.comments.autoReply && !oldH) rep.blockers.push('Gate ON hai, par comments.autoReply OFF aur comments.autoApproveDraftsAfterHours 0 hai: har draft ko aapko khud Approve karna padta hai. Auto ke liye config.json me comments.autoReply:true (sirf praise) ya comments.autoApproveDraftsAfterHours:24 daalo.');
+  if (cfg.gates.commentsAutoPost && cfg.comments.autoReply && !oldH && (byClass.question || byClass.feedback)) rep.blockers.push(`autoReply sirf PRAISE ke liye hai: ${(byClass.question ?? 0) + (byClass.feedback ?? 0)} question/feedback draft owner approval ya autoApproveDraftsAfterHours ka intezar kar rahe hain.`);
+  if (rep.drafts.approvedNotPosted) rep.blockers.push(`${rep.drafts.approvedNotPosted} reply approved hain par post nahi hui: YouTube force-ssl scope / daily cap (${cfg.comments.maxRepliesPerDay}) / ${cfg.comments.minGapSec ?? 60}s gap check karo.`);
+  return rep;
+}

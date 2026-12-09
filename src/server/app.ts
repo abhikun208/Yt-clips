@@ -691,6 +691,8 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
       }
       if (p === '/api/stt/local/test' && m === 'POST') { const b = JSON.parse((await readBody(req, 512)).toString('utf8') || '{}') as { engine?: string }; return json(res, 200, await testLocal(cfg, String(b.engine) as LocalEngineId)); }
       if (p === '/api/connections' && m === 'GET') return json(res, 200, { results: lastResults(store), targets: knownTargets(store, cfg) });
+      if (p === '/api/telegram/detect' && m === 'POST') { const b = JSON.parse((await readBody(req, 1024)).toString('utf8') || '{}') as { kind?: string; save?: string }; const { findTelegramChats } = await import('../notify.ts'); const kind = b.kind === 'telegram' ? 'telegram' : 'notify'; return json(res, 200, await findTelegramChats(cfg, { kind, auto: true, ...(typeof b.save === 'string' && b.save ? { save: b.save } : {}) })); }
+      if (p === '/api/comments/gate' && m === 'GET') { const C = await import('../comments/comments.ts'); return json(res, 200, C.commentsGateReport(store, cfg)); }
       if (p === '/api/connections/test' && m === 'POST') { const b = JSON.parse((await readBody(req, 1024)).toString('utf8') || '{}') as { target?: string }; try { return json(res, 200, await testConnection(store, cfg, String(b.target ?? ''))); } catch (e) { return json(res, 400, { error: (e as Error).message }); } }
       if (p === '/api/todo' && m === 'GET') {
         const one = (q: string, ...a: (string | number | null)[]) => (store.get<{ n: number }>(q, ...a)?.n ?? 0);

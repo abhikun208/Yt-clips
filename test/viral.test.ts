@@ -39,3 +39,16 @@ test('auto-reply: OFF by default; when ON only LLM-written replies to PRAISE old
   store.exec(`UPDATE comments SET created_at=datetime('now','-1 hour') WHERE remote_id='p2'`); const failing = async () => { throw new Error('QUOTA_EXCEEDED: cap'); };
   const r2 = await autoReplyTick(store, on, failing); assert.equal(r2.sent, 0); assert.equal(st('p2'), 'draft', 'a failed send leaves the draft for the owner');
 });
+
+test('comments: autoApproveDraftsAfterHours is opt-in; old praise/question drafts go out (gates still apply), fresh ones and spam stay; gate report names the blocker', async () => {
+  const { commentsGateReport } = await import('../src/comments/comments.ts');
+  const store = new Store(':memory:'); const cfg = loadConfig(process.cwd(), { dataDir: tmpDir() }); ingestComment(store, 'youtube_shorts', 'a', 'Ye kaise banate ho bhai?'); ingestComment(store, 'youtube_shorts', 'b', 'Awesome work, love it'); ingestComment(store, 'youtube_shorts', 's', 'click here bit.ly/x');
+  store.exec(`UPDATE comments SET created_at=datetime('now','-30 hours') WHERE remote_id IN ('a','s')`);
+  const posted: number[] = []; const poster = async (id: number) => { posted.push(id); store.exec(`UPDATE comments SET status='posted', posted_at=datetime('now') WHERE id=?`, id); };
+  const gateOn = { ...cfg, gates: { ...cfg.gates, commentsAutoPost: true } };
+  assert.match(commentsGateReport(store, gateOn).blockers[0]!, /autoReply OFF|comments.autoReply OFF/); assert.deepEqual(await autoReplyTick(store, gateOn, poster), { sent: 0, skipped: 0 }, 'gate on but no opt-in: still approval-only');
+  assert.match(commentsGateReport(store, cfg).blockers[0]!, /commentsAutoPost is OFF/);
+  const on = { ...gateOn, comments: { ...cfg.comments, autoApproveDraftsAfterHours: 24 } }; const r = await autoReplyTick(store, on, poster); assert.equal(r.sent, 1);
+  const st = (rid: string) => store.get<{ status: string }>('SELECT status FROM comments WHERE remote_id=?', rid)!.status; assert.equal(st('a'), 'posted'); assert.equal(st('b'), 'draft', 'fresh'); assert.equal(st('s'), 'flagged', 'spam is flagged, never sent');
+  assert.equal(commentsGateReport(store, on).drafts.posted24h, 1);
+});

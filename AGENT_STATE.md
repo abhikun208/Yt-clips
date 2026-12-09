@@ -118,3 +118,5 @@ State: (100) offload export/run/import, yt-dlp 3-day auto refresh, live probe pa
 - Round (103): accounts-adopt, log throttle, Pipeline board. Local commit only; push waits for owner APPROVED.
 - Round (104): queue horizon, layout-check CLI, 6 tabs, Fix Now. Local commit; push waits for APPROVED.
 - Round (105): Phase 2 (fallback, rotation, native metadata, intelligence-test CLI, review gallery, account labels, energy-series fix). Owner sent APPROVED on 2026-12-08 for pushing Phase 2 (f2ae5bb + this round).
+- Round (106): no_route log throttled + names sources; uncommitted (needs APPROVED).
+- Round (107): validate-routes, unblock-clips, telegram chat-id auto-detect, comments gate/opt-in. Owner APPROVED push 2026-12-09.

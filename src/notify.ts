@@ -21,8 +21,8 @@ export async function notify(store: Store, cfg: Config, key: string, text: strin
 }
 
 /** Why "chat not found" happens and how to fix it: the bot can only message a chat that has talked to it. Lists the chats the bot has seen (getUpdates) so the owner can pick the id; never prints the token. */
-export async function findTelegramChats(cfg: Config, o: { fetchFn?: typeof fetch; save?: string } = {}): Promise<{ ok: boolean; bot?: string; chats: { id: string; type: string; name: string }[]; saved?: string; hint: string }> {
-  const f = o.fetchFn ?? fetch; const sec = SecretStore.forData(cfg.dataDir); const cred = sec.read<{ botToken?: string; chatId?: string }>('notify');
+export async function findTelegramChats(cfg: Config, o: { fetchFn?: typeof fetch; save?: string; /** which saved login: 'notify' (alerts bot) or 'telegram' (channel/group auto-post) */ kind?: 'notify' | 'telegram'; /** save the chat id by itself when exactly one suitable chat is found */ auto?: boolean } = {}): Promise<{ ok: boolean; bot?: string; chats: { id: string; type: string; name: string }[]; saved?: string; hint: string }> {
+  const f = o.fetchFn ?? fetch; const sec = SecretStore.forData(cfg.dataDir); const kind = o.kind ?? 'notify'; const cred = sec.read<{ botToken?: string; chatId?: string }>(kind) ?? (kind === 'telegram' ? sec.read<{ botToken?: string; chatId?: string }>('notify') : null);
   if (!cred?.botToken) return { ok: false, chats: [], hint: 'Bot token saved nahi hai: dashboard -> Setup -> Notifications mein @BotFather wala token daalo.' };
   const base = process.env.TELEGRAM_API_BASE ?? 'https://api.telegram.org';
   try {
@@ -32,7 +32,8 @@ export async function findTelegramChats(cfg: Config, o: { fetchFn?: typeof fetch
     const seen = new Map<string, { id: string; type: string; name: string }>();
     for (const u of up.result ?? []) for (const c of [u.message?.chat, u.channel_post?.chat, u.my_chat_member?.chat]) if (c) seen.set(String(c.id), { id: String(c.id), type: c.type, name: (c as { title?: string }).title ?? (c as { username?: string }).username ?? (c as { first_name?: string }).first_name ?? '' });
     const chats = [...seen.values()]; let saved: string | undefined;
-    if (o.save) { if (!chats.some((c) => c.id === o.save)) return { ok: false, bot: me.result?.username, chats, hint: `Chat id ${o.save} us bot ne abhi dekha nahi - pehle bot ko /start bhejo ya group mein add karke ek message likho.` }; sec.write('notify', { ...cred, chatId: o.save }); saved = o.save; }
+    if (!o.save && o.auto) { const pool = kind === 'telegram' ? chats.filter((c) => /channel|group/.test(c.type)) : chats; if (pool.length === 1) o = { ...o, save: pool[0]!.id }; }
+    if (o.save) { if (!chats.some((c) => c.id === o.save)) return { ok: false, bot: me.result?.username, chats, hint: `Chat id ${o.save} us bot ne abhi dekha nahi - pehle bot ko /start bhejo ya group mein add karke ek message likho.` }; sec.write(kind, { ...cred, chatId: o.save }); saved = o.save; }
     return { ok: true, bot: me.result?.username, chats, ...(saved ? { saved } : {}), hint: chats.length ? (saved ? 'Chat id save ho gaya. Test: dashboard -> Setup -> Notifications -> Test.' : 'Apni chat ka id `--save <id>` se save karo.') : `Bot (@${me.result?.username}) ko abhi kisi chat ne message nahi kiya: Telegram mein bot kholo -> Start dabao (ya group/channel mein add karke admin banao aur ek message likho), phir ye command dobara chalao.` };
   } catch (e) { return { ok: false, chats: [], hint: 'Telegram tak network nahi pahuncha: ' + (e as Error).message.slice(0, 80) }; }
 }

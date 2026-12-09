@@ -225,6 +225,25 @@ export function routeDiagnostics(store: Store, cfg: Config): RouteDiag[] {
   }
   return out;
 }
+/** Queue routed clips (source -> account routes): ONE pick per account+platform per call, chosen by the SourceRotationEngine. Shared by the tick and `unblock-clips`. */
+export function queueRoutedClips(store: Store, cfg: Config, r: TickResult): void {
+    const routeGroups = new Map<string, { rch: Channel; account: string; platform: string; sources: number[] }>();
+    for (const d of routeDiagnostics(store, cfg)) {
+      if (d.verdict !== 'ok') { if (!d.expected && logOnce(`${d.routeId}|${d.verdict}`)) info('routing: route not queued', { source: d.sourceId, platform: d.platform, account: d.accountId, channel: d.channel, why: d.verdict }); continue; }
+      const rch = getChannel(store, d.channelId!);
+      if (targetFull(store, cfg, rch.id, d.platform, channelQuota(store, cfg, rch, d.platform).cap).full) { if (logOnce(`hz|${rch.id}|${d.platform}`)) info('queue horizon: route not queued - account already holds the next N days of uploads', { channel: rch.slug, platform: d.platform, account: d.accountId }); continue; }
+      const gk = `${d.accountId}|${d.platform}`; const g = routeGroups.get(gk) ?? { rch, account: d.accountId, platform: d.platform, sources: [] as number[] }; g.sources.push(d.sourceId); routeGroups.set(gk, g);
+    }
+    // one pick per account+platform per tick, chosen by the SourceRotationEngine (round-robin over the account's routed sources, best VPS first, state persisted)
+    for (const g of routeGroups.values()) {
+      const cands = g.sources.flatMap((sid) => store.all<{ id: number; vps: number }>(`SELECT c.id, COALESCE(o.score, k.score*100) vps FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id LEFT JOIN candidate_opportunity o ON o.candidate_id=k.id WHERE v.source_id=? AND c.qc_pass=1 AND c.metadata_json IS NOT NULL AND c.edited_path IS NOT NULL AND c.review<>'rejected' AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND u.destination_id=? AND u.platform=?) ORDER BY vps DESC, c.id LIMIT 6`, sid, g.account, g.platform).map((x) => ({ clipId: x.id, sourceId: sid, vps: x.vps })));
+      const pick = rotationPick(store, g.account, g.platform, cands, [...new Set(g.sources)], { minVps: cfg.automation.rotationMinVps ?? 0 });
+      if (pick) { queueUpload(store, pick.clipId, g.platform, g.rch.id, g.account, 'route'); r.queued++; info('routing: queued for routed account', { clip: pick.clipId, source: pick.sourceId, vps: Math.round(pick.vps), channel: g.rch.slug, channelId: g.rch.id, platform: g.platform, account: g.account }); }
+    }
+    const unrouted = store.get<{ n: number; s: number }>(`SELECT COUNT(*) n, COUNT(DISTINCT s.id) s FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id JOIN sources s ON s.id=v.source_id WHERE s.channel_id IS NULL AND c.qc_pass=1 AND NOT EXISTS (SELECT 1 FROM source_routes r WHERE r.source_id=s.id AND r.enabled=1) AND NOT EXISTS (SELECT 1 FROM source_destinations d WHERE d.source_id=s.id AND d.enabled=1) AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id)`);
+    if (unrouted && unrouted.n > 0) { r.blocked.no_route = unrouted.n; const names = store.all<{ id: number; uri: string }>(`SELECT DISTINCT s.id, s.uri FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id JOIN sources s ON s.id=v.source_id WHERE s.channel_id IS NULL AND c.qc_pass=1 AND NOT EXISTS (SELECT 1 FROM source_routes r WHERE r.source_id=s.id AND r.enabled=1) AND NOT EXISTS (SELECT 1 FROM source_destinations d WHERE d.source_id=s.id AND d.enabled=1) AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id) LIMIT 8`).map((x) => `#${x.id} ${x.uri.replace(/^https?:\/\/(www\.)?/, '').slice(0, 40)}`); if (logOnce(`noroute|${unrouted.n}|${unrouted.s}`)) info('routing: clips BLOCKED no_route - Sources tab > Routing matrix > "+ Add route" for these sources (nothing falls back to Main)', { clips: unrouted.n, sources: unrouted.s, which: names }); }
+}
+
 export async function automationTick(store: Store, cfg: Config, now = new Date()): Promise<TickResult> {
   const r: TickResult = { queued: 0, advanced: 0, published: 0, blocked: {}, errors: [] };
   try { // analytics loop auto-wire: every 6h refresh category SELECTION weights from real results (>=8 judged clips per category). Never touches schedule/route policy; each change is logged with its reason.
@@ -268,23 +287,7 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
     }
   }
   // source -> (platform, account) routes (routing matrix). One job per route per tick, own idempotency key per account; the account's channel quota still applies.
-  if (queueOn) {
-    const routeGroups = new Map<string, { rch: Channel; account: string; platform: string; sources: number[] }>();
-    for (const d of routeDiagnostics(store, cfg)) {
-      if (d.verdict !== 'ok') { if (!d.expected && logOnce(`${d.routeId}|${d.verdict}`)) info('routing: route not queued', { source: d.sourceId, platform: d.platform, account: d.accountId, channel: d.channel, why: d.verdict }); continue; }
-      const rch = getChannel(store, d.channelId!);
-      if (targetFull(store, cfg, rch.id, d.platform, channelQuota(store, cfg, rch, d.platform).cap).full) { if (logOnce(`hz|${rch.id}|${d.platform}`)) info('queue horizon: route not queued - account already holds the next N days of uploads', { channel: rch.slug, platform: d.platform, account: d.accountId }); continue; }
-      const gk = `${d.accountId}|${d.platform}`; const g = routeGroups.get(gk) ?? { rch, account: d.accountId, platform: d.platform, sources: [] as number[] }; g.sources.push(d.sourceId); routeGroups.set(gk, g);
-    }
-    // one pick per account+platform per tick, chosen by the SourceRotationEngine (round-robin over the account's routed sources, best VPS first, state persisted)
-    for (const g of routeGroups.values()) {
-      const cands = g.sources.flatMap((sid) => store.all<{ id: number; vps: number }>(`SELECT c.id, COALESCE(o.score, k.score*100) vps FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id LEFT JOIN candidate_opportunity o ON o.candidate_id=k.id WHERE v.source_id=? AND c.qc_pass=1 AND c.metadata_json IS NOT NULL AND c.edited_path IS NOT NULL AND c.review<>'rejected' AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND u.destination_id=? AND u.platform=?) ORDER BY vps DESC, c.id LIMIT 6`, sid, g.account, g.platform).map((x) => ({ clipId: x.id, sourceId: sid, vps: x.vps })));
-      const pick = rotationPick(store, g.account, g.platform, cands, [...new Set(g.sources)], { minVps: cfg.automation.rotationMinVps ?? 0 });
-      if (pick) { queueUpload(store, pick.clipId, g.platform, g.rch.id, g.account, 'route'); r.queued++; info('routing: queued for routed account', { clip: pick.clipId, source: pick.sourceId, vps: Math.round(pick.vps), channel: g.rch.slug, channelId: g.rch.id, platform: g.platform, account: g.account }); }
-    }
-    const unrouted = store.get<{ n: number; s: number }>(`SELECT COUNT(*) n, COUNT(DISTINCT s.id) s FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id JOIN sources s ON s.id=v.source_id WHERE s.channel_id IS NULL AND c.qc_pass=1 AND NOT EXISTS (SELECT 1 FROM source_routes r WHERE r.source_id=s.id AND r.enabled=1) AND NOT EXISTS (SELECT 1 FROM source_destinations d WHERE d.source_id=s.id AND d.enabled=1) AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id)`);
-    if (unrouted && unrouted.n > 0) { r.blocked.no_route = unrouted.n; info('routing: clips BLOCKED no_route (source has no channel/route - nothing falls back to Main)', { clips: unrouted.n, sources: unrouted.s }); }
-  }
+  if (queueOn) queueRoutedClips(store, cfg, r);
   { const used = store.get<{ units: number }>(`SELECT units FROM quota_usage WHERE day=? AND pool='units'`, quotaDay(now))?.units ?? 0; if (used >= 10_000 * ((cfg.automation.quotaPausePct ?? 80) / 100)) { r.blocked.QUOTA_GUARD = 1; void notify(store, cfg, `quota:${quotaDay(now)}`, `YouTube quota ${used}/10000 units: uploads paused until the Pacific-time reset.`); return r; } } // quota guardian
   // round-robin across channels/platforms: the oldest job of EACH destination goes first, so one stuck/blocked account can never starve another
   const advPlatforms = [...new Set([...cfg.automation.platforms, ...listChannels(store).flatMap((c) => c.config.platforms ?? [])])]; // platforms the owner ticked ON a channel must be ADVANCED too, not only queued (IG/FB jobs sat untouched at QC_PASSED for 24h+ because only the global list was advanced)
@@ -476,9 +479,13 @@ export async function rescanPublished(store: Store, cfg: Config, now = new Date(
  * (comments.maxRepliesPerDay) still applies. This is a rule gate, not a model "confidence" number: a model's self-reported confidence is not calibrated.
  */
 export async function autoReplyTick(store: Store, cfg: Config, poster: (id: number) => Promise<void> = (id) => postComment(store, cfg, id)): Promise<{ sent: number; skipped: number }> {
-  if (!cfg.gates.commentsAutoPost || !cfg.comments.autoReply) return { sent: 0, skipped: 0 };
+  const oldH = Math.max(0, Number(cfg.comments.autoApproveDraftsAfterHours) || 0);
+  if (!cfg.gates.commentsAutoPost || (!cfg.comments.autoReply && !oldH)) return { sent: 0, skipped: 0 };
   const { setCommentStatus, acceptableReply } = await import('../comments/comments.ts'); let sent = 0, skipped = 0;
-  const rows = store.all<{ id: number; draft: string }>(`SELECT c.id, c.draft FROM comments c JOIN kv ON kv.k='comment:llm:'||c.id AND kv.v='ok' WHERE c.status='draft' AND c.class='praise' AND c.draft IS NOT NULL AND c.created_at <= datetime('now','-15 minutes') ORDER BY c.id LIMIT 3`);
+  const praise = cfg.comments.autoReply ? store.all<{ id: number; draft: string }>(`SELECT c.id, c.draft FROM comments c JOIN kv ON kv.k='comment:llm:'||c.id AND kv.v='ok' WHERE c.status='draft' AND c.class='praise' AND c.draft IS NOT NULL AND c.created_at <= datetime('now','-15 minutes') ORDER BY c.id LIMIT 3`) : [];
+  // owner opt-in "Auto-Approve Old Drafts": a draft nobody reviewed for N hours goes out (never spam/abuse/other - those have no draft anyway)
+  const old = oldH ? store.all<{ id: number; draft: string }>(`SELECT c.id, c.draft FROM comments c WHERE c.status='draft' AND c.class IN ('praise','question','feedback') AND c.draft IS NOT NULL AND c.created_at <= datetime('now', ?) ORDER BY c.id LIMIT 3`, `-${oldH} hours`) : [];
+  const seen = new Set<number>(); const rows = [...praise, ...old].filter((x) => !seen.has(x.id) && !!seen.add(x.id)).slice(0, 3);
   for (const r of rows) {
     if (!acceptableReply(r.draft)) { skipped++; continue; }
     try { setCommentStatus(store, r.id, 'approve'); await poster(r.id); sent++; }
