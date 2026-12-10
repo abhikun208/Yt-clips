@@ -17,8 +17,8 @@ export async function layoutCheck(cfg: Config, files: string[], outDir: string, 
     n++; const base = `check_${n}`;
     try {
       const m = await probe(f); const min = cfg.edit.facecamMinConfidence ?? 0.7;
-      const corner = await detectFacecam(f, m.duration, min); const fl = corner.zone ? null : detectFloatingFacecam(f, m.duration);
-      const useFloat = !corner.zone && !!fl?.zone && cfg.edit.floatingFacecam === true; const g = corner.zone ? corner : useFloat ? fl! : corner;
+      const corner = await detectFacecam(f, m.duration, min); const weak = /weak/.test((corner as { note?: string }).note ?? ''); const fl = corner.zone && !weak ? null : detectFloatingFacecam(f, m.duration);
+      const useFloat = (!corner.zone || weak) && !!fl?.zone && cfg.edit.floatingFacecam !== false; const g = useFloat ? fl! : corner;
       const cl = classifyLayout({ gaming, cam: { zone: g.zone, confidence: g.confidence, hasHint: !!(corner as { hint?: unknown }).hint || (!!fl?.zone && !useFloat) }, minConfidence: min });
       const wide = m.width / m.height > 1.2; const rect = g.zone && g.rect ? { x: Math.max(0, g.rect.x - 0.012), y: Math.max(0, g.rect.y - 0.012), w: Math.min(1, g.rect.w + 0.024), h: Math.min(1, g.rect.h + 0.024) } : null;
       const o = { inW: m.width, inH: m.height, outW: W, outH: H, reframe: (cl.cls === 'A' && rect && wide ? 'facecam_top' : 'fit_blur') as 'facecam_top' | 'fit_blur', ...(cl.cls === 'A' && rect ? { facecam: rect } : {}), fitZoom: 1 };

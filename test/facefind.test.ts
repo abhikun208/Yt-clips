@@ -33,3 +33,12 @@ test('border finder: bordered facecam anywhere is found; gameplay-only / moving 
   assert.equal(findStableBox([0, 1, 2, 3, 4, 5].map((i) => frame(i))).zone, null);
   assert.equal(findStableBox([0, 1, 2, 3, 4, 5].map((i) => frame(i, { x: 10 + i * 25, y: 10 + (i % 2) * 40, w: 50, h: 40 }))).zone, null, 'a box that moves is not a cam');
 });
+
+import { pickFacecam } from '../src/edit/facefind.ts';
+test('pickFacecam: weak corner guess loses to the border-box finder, strong corner box wins, nothing found stays nothing', () => {
+  const fl = { zone: 'bl', rect: { x: 0.09, y: 0.55, w: 0.28, h: 0.4 }, confidence: 0.77 };
+  assert.equal(pickFacecam({ zone: 'bl', note: 'weak edges + face inside the box' }, fl), fl);
+  assert.equal(pickFacecam({ zone: null }, fl), fl);
+  const strong = { zone: 'tr' }; assert.equal(pickFacecam(strong, fl), strong);
+  const none = { zone: null }; assert.equal(pickFacecam(none, { zone: null }), none); assert.equal(pickFacecam(none, null), none);
+});

@@ -49,3 +49,5 @@ Heavy STT can run off-device: audio.mp3 + job.json out, result.json back, import
 (110) adoptTick, sourcepolicy NULL-channel matrix route allowed.
 
 - LESSON (r111): every gate that can stop a download must be counted and reported (PollResult.held). A silent `continue` in the poller made "0 download" look like a broken pipeline.
+
+- LESSON (r112): a "weak" detector guess must never outrank a precise detector; test layout fixes with real-person pixels (skin tones), not flat synthetic boxes. OCR heuristics must key on WHAT the text is (handle/domain) and WHERE (fixed spot), never on text length.

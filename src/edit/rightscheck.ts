@@ -42,15 +42,42 @@ export interface RightsDecision {
   ownerOverride?: 'APPROVE' | 'REJECT';
 }
 
+export interface OcrWord { text: string; conf: number; x: number; y: number; w: number; h: number }
+export interface OcrFrame { t: number; words: OcrWord[]; width: number; height: number }
+/** A real watermark names an ACCOUNT or SITE (@handle, domain, platform name) and stays at the SAME spot in most frames. Game HUD (ammo, health, "BACK", "Objective") and speech bubbles never match. */
+const WM_TOKEN = /^@[a-z0-9._]{3,}$|^[a-z0-9-]{3,}\.(com|tv|gg|in|co|net|org|io)$|^(tiktok|instagram|youtube|facebook|twitch|kick)$/i;
+export function findWatermarks(frames: OcrFrame[], ownNames: string[] = []): { detected: boolean; confidence: number; text?: string; frames: number[] } {
+  const own = ownNames.map((x) => x.toLowerCase().replace(/[^a-z0-9]/g, '')).filter((x) => x.length >= 3);
+  const seen = new Map<string, { t: number; cx: number; cy: number }[]>();
+  for (const f of frames) for (const w of f.words) {
+    const tok = w.text.trim().replace(/^[^@\w]+|[^\w]+$/g, ''); if (w.conf < 60 || !WM_TOKEN.test(tok)) continue;
+    const norm = tok.toLowerCase().replace(/[^a-z0-9]/g, ''); if (own.some((o) => norm.includes(o) || o.includes(norm))) continue; // the owner's own / authorised channel name is not a stranger's mark
+    const k = tok.toLowerCase(); const l = seen.get(k) ?? []; l.push({ t: f.t, cx: (w.x + w.w / 2) / f.width, cy: (w.y + w.h / 2) / f.height }); seen.set(k, l);
+  }
+  let best: { k: string; ts: number[] } | null = null;
+  for (const [k, l] of seen) { // the largest group of sightings that sit within 6% of one another
+    for (const a of l) { const g = l.filter((b) => Math.abs(b.cx - a.cx) < 0.06 && Math.abs(b.cy - a.cy) < 0.06); const ts = [...new Set(g.map((x) => x.t))]; if (!best || ts.length > best.ts.length) best = { k, ts }; }
+  }
+  const n = Math.max(1, frames.length); const confidence = best ? Math.min(1, best.ts.length / n) : 0;
+  return { detected: !!best && best.ts.length >= 2 && confidence >= 0.34, confidence, ...(best ? { text: best.k } : {}), frames: best?.ts ?? [] };
+}
+export function parseTsv(tsv: string): { words: OcrWord[]; width: number; height: number } {
+  const words: OcrWord[] = []; let width = 1, height = 1;
+  for (const line of tsv.split(/\r?\n/).slice(1)) { const c = line.split('\t'); if (c.length < 12) continue; const lv = Number(c[0]);
+    if (lv === 1) { width = Number(c[8]) || 1; height = Number(c[9]) || 1; } else if (lv === 5 && c[11]!.trim()) words.push({ text: c[11]!, conf: Number(c[10]), x: Number(c[6]), y: Number(c[7]), w: Number(c[8]), h: Number(c[9]) }); }
+  return { words, width, height };
+}
+
 /**
- * Check for watermarks/usernames in the video.
- * Uses OCR (tesseract) on sampled frames to detect text overlays.
+ * Check for watermarks/usernames in the video (tesseract on 6 sampled frames, with word positions).
+ * Only account/site-like text that stays in one place counts. On-screen game text is NOT a watermark.
  */
 export async function checkWatermarks(
   path: string,
   start: number,
   end: number,
-  tmpDir: string
+  tmpDir: string,
+  ownNames: string[] = []
 ): Promise<WatermarkCheck> {
   const { which } = await import('../util/proc.ts');
   if (!(await which('tesseract'))) {
@@ -61,8 +88,7 @@ export async function checkWatermarks(
   const { join } = await import('node:path');
   mkdirSync(tmpDir, { recursive: true });
 
-  const frames: number[] = [];
-  const detectedTexts: string[] = [];
+  const sampled: OcrFrame[] = [];
   const n = 6; // Sample 6 frames
 
   for (let i = 0; i < n; i++) {
@@ -70,35 +96,9 @@ export async function checkWatermarks(
     const framePath = join(tmpDir, `wm_${Date.now()}_${i}.png`);
 
     try {
-      // Extract frame
-      await run('ffmpeg', [
-        '-y', '-v', 'error',
-        '-ss', t.toFixed(2),
-        '-i', path,
-        '-frames:v', '1',
-        '-vf', 'scale=iw*1.5:-1,format=gray,eq=contrast=1.8',
-        framePath
-      ], { timeoutMs: 60_000 });
-
-      // OCR the frame
-      const ocr = await run('tesseract', [
-        framePath, 'stdout',
-        '--psm', '11', // Sparse text
-        '-l', 'eng'
-      ], { timeoutMs: 60_000 });
-
-      // Look for potential watermarks/usernames
-      // Common patterns: @username, watermark text, channel names
-      const text = ocr.stdout.trim();
-      if (text && (
-        text.includes('@') ||
-        text.toLowerCase().includes('watermark') ||
-        text.toLowerCase().includes('subscribe') ||
-        text.length > 5 && text.length < 50
-      )) {
-        frames.push(t);
-        detectedTexts.push(text);
-      }
+      await run('ffmpeg', ['-y', '-v', 'error', '-ss', t.toFixed(2), '-i', path, '-frames:v', '1', '-vf', 'scale=iw*1.5:-1,format=gray,eq=contrast=1.8', framePath], { timeoutMs: 60_000 });
+      const ocr = await run('tesseract', [framePath, 'stdout', '--psm', '11', '-l', 'eng', 'tsv'], { timeoutMs: 60_000 });
+      const p = parseTsv(ocr.stdout); sampled.push({ t, ...p });
     } catch {
       // Ignore frame extraction/OCR errors
     } finally {
@@ -106,16 +106,7 @@ export async function checkWatermarks(
     }
   }
 
-  // If we found text in 2+ frames, it's likely a watermark
-  const detected = frames.length >= 2;
-  const confidence = Math.min(1, frames.length / n);
-
-  return {
-    detected,
-    confidence,
-    text: detectedTexts[0],
-    frames
-  };
+  return findWatermarks(sampled, ownNames);
 }
 
 /**
@@ -249,9 +240,10 @@ export async function performRightsCheck(
   path: string,
   start: number,
   end: number,
-  tmpDir: string
+  tmpDir: string,
+  ownNames: string[] = []
 ): Promise<RightsDecision> {
-  const watermark = await checkWatermarks(path, start, end, tmpDir);
+  const watermark = await checkWatermarks(path, start, end, tmpDir, ownNames);
   const commentary = await checkCommentary(path, start, end);
 
   let decision: 'APPROVE' | 'FLAG' | 'REJECT';

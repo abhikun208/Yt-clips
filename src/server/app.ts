@@ -701,6 +701,7 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
         const manualDue = one(`SELECT count(*) n FROM uploads WHERE state='SCHEDULED_OR_APPROVED' AND platform IN (${PLATFORMS.filter((x) => x.kind === 'manual').map((x) => `'${x.id}'`).join(',')}) AND (scheduled_at IS NULL OR scheduled_at <= datetime('now'))`);
         const dead = store.all<{ key: string; last_error: string | null }>(`SELECT key, last_error FROM jobs WHERE state='DEAD' ORDER BY id DESC LIMIT 5`);
         const items: { level: 'bad' | 'warn' | 'ok' | 'info'; text: string; go?: string }[] = [];
+        { const { readTokenIssues } = await import('../ops/tokenhealth.ts'); for (const t of readTokenIssues(store)) items.push({ level: t.level, text: t.text, go: 'accounts' }); }
         if (dead.length) items.push({ level: 'bad', text: `${dead.length} job fail hui: ${dead[0]!.key} — ${(dead[0]!.last_error ?? '').slice(0, 90)}`, go: 'home' });
         if (review) items.push({ level: 'warn', text: `${review} clip aapke review ka wait kar rahi hai`, go: 'clips' });
         if (manualDue) items.push({ level: 'warn', text: `${manualDue} manual post abhi karni hai (Instagram/TikTok etc.)`, go: 'publish' });

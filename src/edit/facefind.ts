@@ -96,3 +96,8 @@ export function detectFloatingFacecam(path: string, duration: number, minConfide
     const a = findStableBox(frames, minConfidence); return a.zone ? a : findFloatingFacecam(frames, minConfidence); // border box first (precise), steady-face blob as the fallback
   } catch (e) { return { zone: null, confidence: 0, rect: null, scores: {}, frames: 0, why: (e as Error).message }; }
 }
+
+/** Which facecam answer to trust: a STRONG corner box wins; a weak corner guess ("weak edges + face inside") or no corner box loses to the precise border-box/steady-face finder. */
+export function pickFacecam<T extends { zone: string | null; note?: string }, F extends { zone: string | null }>(corner: T, floating: F | null | undefined): T | F {
+  const weak = !corner.zone || /weak/.test(corner.note ?? ''); return weak && floating?.zone ? floating : corner;
+}

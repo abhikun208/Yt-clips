@@ -858,3 +858,10 @@ Root causes found by code reading + reproduced by tests (all VERIFIED in sandbox
 - Every pass that downloads 0 now explains why: `PollResult.held` / `why` (backlog_off, busy, no_route, queue_full, retry_wait, quota), saved in kv poll:last, warn log "poll: 0 download - kyun", shown in the Sources tab ("ruke: ...").
 - Tests: test/poll_why.test.ts (2). Related batch 44/44, typecheck clean. NOT VERIFIED ON PHONE.
 - Round 110 (adopt reuse + hourly adoptTick, NULL-channel source-policy fix) is included in this push.
+
+## Round 112 (Dec 10 evening) - bad layout, OCR false alarms, token health
+- 51 s clip looked wrong (game zoomed/cropped, cam not on top). Cause: a WEAK corner-cam guess ("weak edges + face inside") beat the precise border-box finder, so the wrong part of the frame was cut; floating-cam detection was also default OFF. Fix: `pickFacecam` (strong corner wins; weak/none loses to the floating finder), `edit.floatingFacecam` now default ON (false = off). Reproduced with real-person cam footage pasted on a synthetic 16:9 source: before = class D/wrong box, after = class A `facecam_top` (cam top, full game middle, caption under). Reference = owner's 2 screenshots.
+- OCR "watermark" false alarms (Free Fire HUD 67-100% REJECT): old rule = any 6-49 char text in 2 frames. New `findWatermarks`: only @handle / domain / platform-name tokens, conf >= 60, same spot (within 6%) in >= 34% of 6 frames, owner's own channel names ignored. The OCR verdict only logs + stores (never blocked a render).
+- Token health (src/ops/tokenhealth.ts): every 6 h expired destinations + TikTok refresh-expiry < 24 h -> Home warning + one Telegram alert per issue per day.
+- Low-view autopsy per source already existed (analytics/sourcebar.ts, r109); no change.
+- Tests: watermark_ocr 4, token_health 1, facefind +1. Related batch 53/53, typecheck clean. Synthetic/own-footage only: NOT VERIFIED ON PHONE, no real raw gaming footage in sandbox.
