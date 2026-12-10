@@ -16,8 +16,7 @@ import { info, warn } from '../util/log.ts';
 
 /**
  * Voice-over dubbing of the FINISHED clip (post-render step; the locked render engine is not touched).
- * English speech -> Hindi (the owner's LLM chain translates, sentence by sentence) -> neural TTS per sentence (edge-tts: the most natural free Indian voices;
- * VoiceStudio/piper also work) -> every sentence is placed at the time the English sentence started, sped up (max 1.30x) only when it would run into the next one ->
+ * English speech -> Hindi (the owner's LLM chain translates, sentence by sentence) -> neural TTS per sentence (VoiceStudio or piper) -> every sentence is placed at the time the English sentence started, sped up (max 1.30x) only when it would run into the next one ->
  * the original audio is ducked (not removed: room/game sound stays, so it feels real) -> loudness normalised -> re-checked by the media QC.
  * Honest limits: this is a neural TTS voice, not a clone of the speaker; without internet/TTS/LLM the clip is left in its original language and the reason is stored.
  */
@@ -84,7 +83,7 @@ export async function dubClip(store: Store, cfg: Config, clipId: number, deps?: 
     if (ch.config.language === 'en' && mode !== 'hi') return note(store, clipId, { status: 'skipped', reason: 'English channel: original English rakhi' });
     const tl = await d.translate(tr.cues); if (!tl.used) return note(store, clipId, { status: 'skipped', reason: tl.note ?? 'translation (LLM) available nahi' });
     const voice = ch.config.dubVoice ?? DEFAULT_VOICE.hi!; const plan = await planDub(tl.cues, voice, d, m.duration);
-    if (!plan) return note(store, clipId, { status: 'skipped', reason: 'TTS voice available nahi (edge-tts / piper install karo)' });
+    if (!plan) return note(store, clipId, { status: 'skipped', reason: 'TTS voice available nahi (VoiceStudio server ya piper chahiye)' });
     mkdirSync(dirname(file), { recursive: true }); const out = file.replace(/\.mp4$/, '') + '.dub.mp4'; const backup = file.replace(/\.mp4$/, '') + '.pre_dub.mp4';
     const r = await run('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-i', file, ...plan.items.flatMap((i) => ['-i', i.file]), '-filter_complex', dubGraph(plan.items, 0.12, cfg.edit.targetLufs ?? -14), '-map', '0:v', '-map', '[a]', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '160k', '-ar', '48000', '-movflags', '+faststart', '-t', m.duration.toFixed(3), out], { timeoutMs: 10 * 60_000 });
     if (r.code !== 0 || !existsSync(out)) { rmSync(out, { force: true }); return note(store, clipId, { status: 'failed', reason: `ffmpeg: ${r.stderr.slice(0, 160)}` }); }

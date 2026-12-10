@@ -12,6 +12,7 @@ import { sttCandidates } from '../ai/settings.ts';
 import { allProvidersDown } from '../ai/health.ts';
 import { llmChain } from '../ai/settings.ts';
 import { keepAliveTick } from '../publish/keepalive.ts';
+import { autoUpdate } from './autoupdate.ts';
 import { info, warn } from '../util/log.ts';
 
 /**
@@ -64,8 +65,17 @@ export async function llmSentinel(store: Store, cfg: Config): Promise<boolean> {
   const chain = llmChain(cfg); if (!allProvidersDown(chain)) return false;
   await notify(store, cfg, `llm-all-down:${new Date().toISOString().slice(0, 10)}`, '⚠️ Yt-clips: saare LLM providers abhi limit/error me hain. Titles template se bante rahenge, jaise hi koi provider wapas aayega AI titles chalu ho jayenge. Agar roz aaye to naya free key (Groq/Gemini) Setup me jodo.'); return true;
 }
+/** AUTO_UPDATE=1 only; at most once per 24 h (kv). A good update is announced; a supervised process (YT_CLIPS_SUPERVISED=1, deploy/run-forever.sh) restarts itself ~20 s later to run the new code. */
+export async function autoUpdateTick(store: Store, cfg: Config): Promise<void> {
+  if (process.env.AUTO_UPDATE !== '1') return;
+  const last = store.get<{ v: string }>('SELECT v FROM kv WHERE k=?', 'autoupdate:last')?.v; if (last && Date.now() - Number(last) < 24 * 3600_000) return;
+  store.exec(`INSERT INTO kv(k,v) VALUES('autoupdate:last',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, updated_at=datetime('now')`, String(Date.now()));
+  const r = await autoUpdate(); info('auto-update', { ...r });
+  if (r.status === 'updated') { await notify(store, cfg, `autoupdate:${r.to}`, `⬆️ Yt-clips update ho gaya (${r.commits} naye changes, ${String(r.to).slice(0, 7)}). ${process.env.YT_CLIPS_SUPERVISED === '1' ? 'Server 20 sec me khud restart hoga.' : 'Naya code chalane ke liye server restart karo.'}`); if (process.env.YT_CLIPS_SUPERVISED === '1') setTimeout(() => process.exit(0), 20_000).unref?.(); }
+  else if (r.status === 'rolled_back') await notify(store, cfg, `autoupdate-bad:${r.to}`, `⚠️ Auto-update ne naya version test me fail paya aur purane par wapas aa gaya (${String(r.to).slice(0, 7)}). Pichla version chal raha hai.`);
+}
 export async function selfcareTick(store: Store, cfg: Config): Promise<{ tmp: number; usedPct: number; orphans: number; keysDead: boolean }> {
-  const tmp = sweepTmp(store, cfg); const pr = pruneFinishedLocal(store, cfg); const d = await diskWatch(store, cfg); const orphans = sweepOrphans(cfg).length; await verifyOutputs(store, cfg).catch(() => null); await keepAliveTick(store, cfg).catch(() => null); await llmSentinel(store, cfg).catch(() => null); const keysDead = await keySentinel(store, cfg).catch(() => false);
+  const tmp = sweepTmp(store, cfg); const pr = pruneFinishedLocal(store, cfg); const d = await diskWatch(store, cfg); const orphans = sweepOrphans(cfg).length; await verifyOutputs(store, cfg).catch(() => null); await keepAliveTick(store, cfg).catch(() => null); await autoUpdateTick(store, cfg).catch(() => null); await llmSentinel(store, cfg).catch(() => null); const keysDead = await keySentinel(store, cfg).catch(() => false);
   if (tmp || orphans || d.freedMb || keysDead || pr.videos) info('selfcare', { tmp, usedPct: d.usedPct, orphans, keysDead, prunedVideos: pr.videos });
   return { tmp, usedPct: d.usedPct, orphans, keysDead };
 }

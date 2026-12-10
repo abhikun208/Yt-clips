@@ -20,3 +20,12 @@ test('truthful: only words from the clip are rearranged; a title that is already
   const u = nativeMeta('whatsapp', clip); assert.equal(u.title, clip.title);
   assert.ok(nativeMeta('instagram_reels', { title: 'x', description: '' }).title.length > 0);
 });
+
+test('cross-promotion: only owner-configured https profile URLs, only the OTHER platforms, no duplicates; empty config = unchanged', async () => {
+  const { withCrossPromo } = await import('../src/seo/platformmeta.ts');
+  const promo = { youtube_shorts: 'https://youtube.com/@decider', instagram_reels: 'https://instagram.com/decider', facebook_reels: 'http://insecure.example/x', tiktok: 'https://tiktok.com/@decider' };
+  const yt = withCrossPromo('youtube_shorts', 'desc', promo); assert.match(yt, /Instagram: https:\/\/instagram.com\/decider/); assert.match(yt, /TikTok: /); assert.ok(!/youtube.com\/@decider/.test(yt) && !/insecure/.test(yt));
+  const ig = withCrossPromo('instagram_reels', 'desc', promo); assert.match(ig, /YouTube: https:\/\/youtube.com\/@decider/); assert.ok(!/instagram.com/.test(ig));
+  assert.equal(withCrossPromo('youtube_shorts', 'desc', undefined), 'desc'); assert.equal(withCrossPromo('pinterest', 'desc', promo), 'desc');
+  assert.equal(withCrossPromo('youtube_shorts', yt, promo), yt, 'idempotent');
+});

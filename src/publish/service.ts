@@ -1,4 +1,4 @@
-import { nativeMeta } from '../seo/platformmeta.ts';
+import { nativeMeta, withCrossPromo } from '../seo/platformmeta.ts';
 import { rotationPick } from './rotation.ts';
 import { targetFull, horizonDays } from './horizon.ts';
 import { publishMode } from '../config.ts';
@@ -38,6 +38,7 @@ import { info } from '../util/log.ts';
 import { execFileSync } from 'node:child_process';
 import { categoryWeights, updateCategoryWeights } from '../analytics/learn.ts';
 import { overrideFactors } from '../analysis/review.ts';
+import { learnSourceBars } from '../analytics/sourcebar.ts';
 import { accountLabel } from '../accounts/label.ts';
 
 export const secretsFor = (cfg: Config) => SecretStore.forData(cfg.dataDir);
@@ -47,14 +48,14 @@ export const secretsFor = (cfg: Config) => SecretStore.forData(cfg.dataDir);
 export function platformAllowed(cfg: Config, ch: { config: { platforms?: string[] } } | undefined, platform: string): boolean {
   return cfg.automation.platforms.includes(platform) || !!ch?.config.platforms?.includes(platform);
 }
-export async function factsForClip(store: Store, clipId: number, o: { platform?: string; native?: boolean } = {}): Promise<ClipFacts> {
+export async function factsForClip(store: Store, clipId: number, o: { platform?: string; native?: boolean; promo?: Record<string, string> } = {}): Promise<ClipFacts> {
   const c = store.get<{ metadata_json: string | null; qc_pass: number | null; thumbnail_path: string | null; candidate_id: number; edited_path: string | null }>('SELECT metadata_json, qc_pass, thumbnail_path, candidate_id, edited_path FROM clips WHERE id=?', clipId);
   const tx = store.get<{ transcript: string | null }>('SELECT transcript FROM candidates WHERE id=?', c?.candidate_id ?? -1)?.transcript ?? '';
   if (!c) throw new Error(`Unknown clip ${clipId}`);
   if (!c.metadata_json) throw new Error('NOT_READY: metadata not generated yet for this clip');
   if (!c.edited_path) throw new Error('NOT_READY: clip not rendered yet');
   const md = JSON.parse(c.metadata_json) as { title: string; description: string; tags?: string[]; language?: string; hashtags?: string[]; keywords?: string[]; thumbnailText?: string };
-  if (o.native && o.platform) { const n = nativeMeta(o.platform, { title: md.title, description: md.description, hashtags: md.hashtags, keywords: md.keywords, language: md.language, transcript: tx, thumbnailText: md.thumbnailText }); md.title = n.title; md.description = n.description; } // platform-native package (YT/IG/FB/TikTok/Pinterest differ)
+  if (o.native && o.platform) { const n = nativeMeta(o.platform, { title: md.title, description: md.description, hashtags: md.hashtags, keywords: md.keywords, language: md.language, transcript: tx, thumbnailText: md.thumbnailText }); md.title = n.title; md.description = withCrossPromo(o.platform, n.description, o.promo); } // platform-native package (YT/IG/FB/TikTok/Pinterest differ)
   if (!existsSync(c.edited_path)) throw missingClipFile(store, clipId, c.edited_path);
   const m = await probe(c.edited_path); const ed = editorialQc(store, clipId);
   const src = store.get<{ authorized: number | null }>('SELECT s.authorized FROM candidates c JOIN videos v ON v.id=c.video_id LEFT JOIN sources s ON s.id=v.source_id WHERE c.id=?', c.candidate_id);
@@ -121,7 +122,7 @@ export async function advance(store: Store, cfg: Config, uploadId: number, o: { 
     const busy = store.get<{ n: number }>(`SELECT COUNT(*) n FROM uploads WHERE COALESCE(channel_id,0)=COALESCE((SELECT channel_id FROM uploads WHERE id=?),0) AND platform=? AND id<>? AND (state IN ('UPLOADING','UPLOAD_VERIFYING','UNLISTED_VERIFIED') OR (state='SCHEDULED_OR_APPROVED' AND COALESCE(scheduled_at,'') <= strftime('%Y-%m-%dT%H:%M:%fZ','now','+1 day')) OR (state='PUBLISHED' AND updated_at >= datetime('now','-1 day')))`, uploadId, u.platform, uploadId)!.n;
     if (busy >= cap) { store.exec(`UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, `DAILY_CAP: is channel par ${busy} clip pehle se upload/schedule hai (limit ${cap}/din) - agli clip tab jaayegi jab ek public ho jaaye`, uploadId); return { state: u.state, blocked: 'DAILY_CAP' }; }
   }
-  let facts: ClipFacts; try { facts = await factsForClip(store, u.clip_id, { platform: u.platform, native: cfg.automation.platformNativeMeta !== false }); } catch (e) { if (/^NOT_READY/.test((e as Error).message)) store.exec(`UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, (e as Error).message.slice(0, 400), uploadId); throw e; } // visible in the Queue tab instead of silently looping
+  let facts: ClipFacts; try { facts = await factsForClip(store, u.clip_id, { platform: u.platform, native: cfg.automation.platformNativeMeta !== false, promo: cfg.automation.crossPromo }); } catch (e) { if (/^NOT_READY/.test((e as Error).message)) store.exec(`UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, (e as Error).message.slice(0, 400), uploadId); throw e; } // visible in the Queue tab instead of silently looping
   try { return { state: await advanceUpload(store, cfg, adapterFor(store, cfg, u.platform, channelByUpload(store, uploadId), u.destination_id), uploadId, { facts, ...o }) }; }
   catch (e) { const m = (e as Error).message;
     if (/^QUOTA_EXCEEDED: UPLOAD_LIMIT/.test(m)) { // per-account pause: keep state + media, re-plan this account's pending uploads after the resume time, alert once with the real account name
@@ -250,7 +251,7 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
     store.exec(`INSERT OR IGNORE INTO kv(k,v) VALUES('learn:catw:last','0')`);
     const stamp = now.getTime(); // atomic compare-and-set: only ONE overlapping tick/process wins the 6h window (the others see changes=0 and skip)
     const won = store.exec(`UPDATE kv SET v=? WHERE k='learn:catw:last' AND CAST(v AS INTEGER) <= ?`, String(stamp), stamp - 6 * 3_600_000).changes;
-    if (won) { let ch = 0; for (const c of listChannels(store)) ch += updateCategoryWeights(store, c.id, now.getTime()).applied.length; if (ch) info('learning: auto category-weight update', { changes: ch }); }
+    if (won) { let ch = 0; for (const c of listChannels(store)) ch += updateCategoryWeights(store, c.id, now.getTime()).applied.length; if (ch) info('learning: auto category-weight update', { changes: ch }); try { const sb = learnSourceBars(store, now.getTime()); if (sb.raised.length || sb.released.length) info('learning: per-source VPS bar updated (low-view autopsy)', { raised: sb.raised, released: sb.released }); } catch { /* learning is best-effort */ } }
   } catch (e) { r.errors.push(`learning: ${(e as Error).message}`); }
   try { sweepSources(store, cfg); } catch (e) { r.errors.push(`cleanup: ${(e as Error).message}`); } // free disk of finished videos (storage.autoCleanup)
   try { // one-time self-heal: clips whose metadata job died on the old ">15 hashtags" rule (they sat at NOT_READY forever) are generated again

@@ -17,7 +17,7 @@
 ## Added 2026-11-25
 - Moment engine thresholds (EXCEPTIONAL .72 / STRONG .56 / CONDITIONAL .40) are tuned on synthetic data only; real Hindi gaming footage may need tuning. Phone/Termux timing UNVERIFIED.
 - Loudness alone never ranks above CONDITIONAL, and CONDITIONAL moment clips need review=approved (editorial QC).
-- Dubbing needs edge-tts and an LLM key; voice quality is UNVERIFIED. Original is backed up as `.pre_dub.mp4`.
+- Dubbing needs VoiceStudio or piper and an LLM key; voice quality is UNVERIFIED. Original is backed up as `.pre_dub.mp4`.
 - Instagram Reels need a public https video_url (cloudflared tunnel or PUBLIC_URL); without it Instagram is MANUAL.
 - Source upload permission: a source with no policy is unrestricted (backwards compatible).
 - YouTube: per-channel upload limit (uploadLimitExceeded) pauses that channel until the next day; vanished videos are re-uploaded max 2 times.

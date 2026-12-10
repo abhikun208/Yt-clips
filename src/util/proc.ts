@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { setPriority } from 'node:os';
 import { spawn } from 'node:child_process';
 
@@ -41,3 +42,12 @@ export async function which(cmd: string): Promise<boolean> {
     return r.code === 0 && r.stdout.trim().length > 0;
   } catch { return false; }
 }
+
+/** Tools the installers drop OUTSIDE the usual PATH (a hand-built whisper.cpp, pip --user scripts) are found anyway: "whisper-cli: nahi mila" while ~/whisper.cpp/build/bin/whisper-cli exists. Runs once at import. */
+(function extendToolPath(): void {
+  try {
+    const home = process.env.HOME || process.env.USERPROFILE; if (!home) return; const sep = process.platform === 'win32' ? ';' : ':'; const have = new Set((process.env.PATH ?? '').split(sep));
+    const add = [process.env.WHISPER_CPP_DIR ? `${process.env.WHISPER_CPP_DIR}/build/bin` : '', `${home}/whisper.cpp/build/bin`, `${home}/.local/bin`].filter((d) => d && !have.has(d) && existsSync(d));
+    if (add.length) process.env.PATH = `${process.env.PATH ?? ''}${sep}${add.join(sep)}`;
+  } catch { /* PATH stays as is */ }
+})();

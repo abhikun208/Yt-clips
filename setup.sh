@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # One-shot, re-runnable setup: everything the project needs besides your API keys.
 #   git clone https://github.com/abhikun208/Yt-clips && cd Yt-clips && sh setup.sh      (or: npm run setup)
-# Installs (only what is missing): ffmpeg, python3, git/cmake/compiler, yt-dlp, edge-tts (free voices), OpenCV (face follow),
+# Installs (only what is missing): ffmpeg, python3, git/cmake/compiler, yt-dlp, OpenCV (face follow),
 # whisper.cpp + a speech model (free offline captions/titles), creates .env with a login token. Works on Termux, Debian/Ubuntu VPS, macOS (brew).
 # Never touches data/. Each step is best-effort: a failed optional step prints a WARN and the rest continues.
 # Env: WHISPER_MODEL=small|base|tiny (default: small if RAM >= 4 GB, else base)
@@ -27,10 +27,16 @@ node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a
 pipi() { python3 -m pip install -q -U "$@" 2>/dev/null || python3 -m pip install -q -U --break-system-packages "$@" 2>/dev/null || python3 -m pip install -q -U --user "$@" 2>/dev/null; }
 say "yt-dlp (YouTube download)"
 have yt-dlp && echo "ok" || { pipi yt-dlp && echo installed || echo "WARN yt-dlp not installed (node src/cli.ts install-ytdlp can retry)"; }
-say "edge-tts (free narration voices)"
-have edge-tts && echo "ok" || { pipi edge-tts && echo installed || echo "WARN edge-tts not installed (voice-over stays off; optional)"; }
 say "OpenCV (speaker-follow crop)"
-python3 -c 'import cv2' 2>/dev/null && echo "ok" || { if [ "$PM" = termux ]; then pkg install -y opencv-python python-numpy 2>/dev/null || pipi opencv-python-headless; else pipi opencv-python-headless numpy; fi; python3 -c 'import cv2' 2>/dev/null && echo installed || echo "WARN OpenCV missing: face-follow falls back to centred crop (optional)"; }
+if python3 -c 'import cv2' 2>/dev/null; then echo "ok"; else
+  if [ "$PM" = termux ]; then
+    # Termux ships opencv-python in the x11 repo and it needs dbus at import time (libdbus-1.so) - the two things that broke a fresh install
+    pkg install -y x11-repo >/dev/null 2>&1; pkg update -y >/dev/null 2>&1
+    pkg install -y python-numpy opencv-python dbus 2>/dev/null || pkg install -y python-numpy opencv-python 2>/dev/null || pipi opencv-python-headless
+    python3 -c 'import cv2' 2>/dev/null || pkg install -y dbus >/dev/null 2>&1
+  else pipi opencv-python-headless numpy; fi
+  python3 -c 'import cv2' 2>/dev/null && echo installed || echo "WARN OpenCV missing: face-follow falls back to centred crop (optional)"
+fi
 
 if [ "$PM" != termux ]; then say "faster-whisper (PC/VPS: 4-6x faster local speech-to-text with word timing)"; python3 -c 'import av, faster_whisper; assert int(av.__version__.split(".")[0]) == 18' 2>/dev/null && echo "ok" || { pipi 'av>=18,<19' faster-whisper && echo installed || echo "WARN faster-whisper not installed (whisper.cpp below still works)"; }; fi
 say "whisper.cpp (free offline speech-to-text: real titles + word captions)"
@@ -47,8 +53,10 @@ have tesseract || pm_install tesseract || echo "WARN tesseract not installed (OC
 say "app config"
 if [ ! -f .env ]; then
   TOKEN=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
-  (umask 077; printf 'YT_CLIPS_TOKEN=%s\nHOST=0.0.0.0\nPORT=8080\nAUTO_RUN=1\n' "$TOKEN" > .env); chmod 600 .env; echo ".env created (login token: $TOKEN)"
+  (umask 077; printf 'YT_CLIPS_TOKEN=%s\nHOST=0.0.0.0\nPORT=8080\nAUTO_RUN=1\nAUTO_UPDATE=1\n' "$TOKEN" > .env); chmod 600 .env; echo ".env created (login token: $TOKEN)"
 else echo ".env exists (kept)"; fi
+# auto-update is ON for NEW installs (.env created above). An existing .env is never edited: add AUTO_UPDATE=1 yourself to enable it.
+grep -q '^AUTO_UPDATE=' .env 2>/dev/null || echo "note: auto-update is OFF for this existing .env (add AUTO_UPDATE=1 to turn it on; manual: sh update.sh)"
 mkdir -p data assets/music assets/hooks assets/gameplay
 
 say "check"

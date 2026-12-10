@@ -11,7 +11,7 @@ Lambi video ya live stream do → ye khud best moments dhoondta hai, unhe 9:16 S
 | Source lena | file upload, YouTube/Kick/Twitch URL (yt-dlp), channel watch, live stream capture |
 | Best moments | audio/scene/motion/transcript (Hindi, Hinglish) events → setup→payoff pattern → score + tier. Sirf loudness wale moment kabhi top tier nahi paate |
 | Edit | 9:16 crop/fit, face-follow, gameplay+facecam, 2-3 logon ka stack layout, captions (72 styles), zoom, jump cuts, audio clean (-14 LUFS), content-type ke hisaab se style |
-| Dubbing | English video → Hindi awaaz (edge-tts + LLM key chahiye) |
+| Dubbing | English video → Hindi awaaz (VoiceStudio ya piper + LLM key chahiye) |
 | Metadata | title, description, tags, hashtags, thumbnail (AI key ke saath ya bina) |
 | Publish | unlisted upload → verify → schedule → public. Har channel ki alag policy |
 | Kis channel par kya | har source ke liye permission: kin channels par jaye, ya sirf apne channel par |
@@ -20,13 +20,21 @@ Lambi video ya live stream do → ye khud best moments dhoondta hai, unhe 9:16 S
 
 ## Shuru karo (2 minute)
 
-Chahiye: **Node ≥ 22.18**, **ffmpeg**.
+**Naye device par (kuch bhi installed nahi - git/node bhi nahi): sirf ek command**
 
 ```bash
-git clone https://github.com/abhikun208/Yt-clips && cd Yt-clips
-sh setup.sh          # ffmpeg, yt-dlp, whisper, edge-tts, .env sab install (Termux/VPS/Mac)
-npm start            # dashboard: http://127.0.0.1:8080
+# Termux (Android)
+pkg install -y curl && curl -fsSL https://raw.githubusercontent.com/abhikun208/Yt-clips/main/install.sh | sh
+# Linux VPS / Mac
+curl -fsSL https://raw.githubusercontent.com/abhikun208/Yt-clips/main/install.sh | sh
 ```
+
+Ye git + Node install karta hai, repo `~/Yt-clips` me clone karta hai aur `setup.sh` chalata hai (ffmpeg, yt-dlp, OpenCV, whisper.cpp + model, tesseract, `.env`). Dobara chalana safe hai (data/ aur purana `.env` nahi chhuta).
+Phir: `cd ~/Yt-clips && bash deploy/run-forever.sh` (24x7, crash par khud restart) ya `npm start` (dashboard http://127.0.0.1:8080, login token `.env` me).
+
+**Auto-update:** naye install me `.env` me `AUTO_UPDATE=1` hota hai. Server din me ek baar GitHub se check karta hai; sirf tab update karta hai jab safe ho (fast-forward, tumhare koi local edit nahi), naye code ka load-test pass ho, warna purane version par wapas. `run-forever.sh` me chalne par update ke baad khud restart. Purane `.env` me `AUTO_UPDATE=1` khud daalo. Manual: `sh update.sh`.
+
+Manual tareeka: `git clone https://github.com/abhikun208/Yt-clips && cd Yt-clips && sh setup.sh && npm start` (pehle `pkg install git nodejs` Termux me).
 
 Windows: `npm run setup:windows`. Baad me update: `git pull && npm start`.
 Sahi chal raha hai ya nahi: `npm run doctor`. Tests: `npm test` (`fail 0` aana chahiye).

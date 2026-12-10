@@ -4,6 +4,7 @@
 cd "$(dirname "$0")/.." || exit 1
 command -v termux-wake-lock >/dev/null 2>&1 && termux-wake-lock   # stops Android from freezing Termux when the screen is off
 mkdir -p data; delay=3
+export YT_CLIPS_SUPERVISED=1   # tells the server it may exit after an auto-update (this loop starts it again)
 while true; do
   started=$(date +%s)
   node --disable-warning=ExperimentalWarning src/server/main.ts >> data/server.log 2>&1

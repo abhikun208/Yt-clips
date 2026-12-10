@@ -7,7 +7,7 @@ import { sentencesFromCues, snapToSentences, hookScore, payoffScore, sentencesIn
 import type { ResolvedContentProfile } from '../content-profile.ts';
 import { hasStrongGamingEvidence } from './profiles.ts';
 
-export interface SelectParams { minSec: number; maxSec: number; targetSec: number; maxClips: number; minScore: number; maxOverlap: number }
+export interface SelectParams { minSec: number; maxSec: number; targetSec: number; maxClips: number; minScore: number; maxOverlap: number; /** false = keep window starts as they are (default: skip dead air at the start) */ hookStart?: boolean }
 export interface Candidate {
   start: number; end: number; duration: number; score: number; category: string; reason: string; hook: string;
   transcript: string; language: string; confidence: number; signals: Record<string, number>; fingerprint?: string;
@@ -28,6 +28,13 @@ const mean = (a: number[]) => (a.length ? a.reduce((x, y) => x + y, 0) / a.lengt
 
 function sliceEnergy(e: number[], step: number, a: number, b: number): number[] {
   return e.slice(Math.max(0, Math.floor(a / step)), Math.max(0, Math.ceil(b / step)));
+}
+/** Hook-first start: a clip must not open on dead air. If the first 3 s are quiet and a real audio onset follows within 4 s, start just before the onset (never below minSec). Pure. */
+export function hookStart(a: number, b: number, energy: number[], step: number, minSec: number, lo: number): { start: number; moved: boolean } {
+  const first = sliceEnergy(energy, step, a, a + 3); if (!first.length || mean(first) >= 0.25) return { start: a, moved: false };
+  const i0 = Math.floor(a / step), n = Math.ceil(4 / step);
+  for (let i = i0; i < Math.min(energy.length - 1, i0 + n); i++) if ((energy[i] ?? 0) >= 0.45 && (energy[i + 1] ?? 0) >= 0.35) { const ns = Math.max(lo, i * step - 0.4); return b - ns >= minSec && ns > a + 0.5 ? { start: +ns.toFixed(2), moved: true } : { start: a, moved: false }; }
+  return { start: a, moved: false };
 }
 function silenceRatio(sil: Interval[], a: number, b: number): number {
   let s = 0; for (const i of sil) s += Math.max(0, Math.min(b, i.end) - Math.max(a, i.start));
@@ -82,6 +89,7 @@ export function selectDetailed(inp: SelectInput, p: SelectParams): { picked: Can
       a = snap(a, inp.silence, 1.2, lo, b - p.minSec);
       b = snap(b, inp.silence, 1.2, a + p.minSec, hi);
       if (hasText) [a, b] = snapToSentences(a, b, sents, { lo, hi, minLen: p.minSec, maxLen: p.maxSec });
+      if (p.hookStart !== false) a = hookStart(a, b, inp.energy, inp.energyStep, p.minSec, lo).start;
       const dur = b - a;
       if (dur < p.minSec || dur > p.maxSec + 0.01) continue;
       const en = sliceEnergy(inp.energy, inp.energyStep, a, b);

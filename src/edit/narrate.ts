@@ -10,7 +10,7 @@ export function narrationGraph(durNarr: number, delay: number, duck: number): st
 }
 
 /**
- * Optional voice-over of the clip's hook sentence over the first seconds (free TTS: edge-tts or piper, both optional).
+ * Optional voice-over of the clip's hook sentence over the first seconds (free TTS: VoiceStudio or piper, both optional).
  * Returns false (clip untouched) when no TTS provider exists, the clip has no audio, or anything fails — never breaks a render.
  */
 export async function narrate(clipPath: string, text: string, dir: string, o: TtsOpts & { duck?: number; delay?: number } = {}): Promise<boolean> {

@@ -44,3 +44,5 @@ Heavy STT can run off-device: audio.mp3 + job.json out, result.json back, import
 - horizon.ts (queueHorizonDays), ops/layoutcheck.ts, ops/fixnow.ts (/api/fixnow), nav has 6 tabs (data-goto for Studio/Analytics).
 (105) Phase 2: fallback, rotation, native metadata, intelligence-test CLI, review gallery/override, account labels (display), fitSeries fix.
 (107) validate-routes/unblock-clips (routecheck.ts), telegram detect, comments autoApproveDraftsAfterHours + comments-check.
+(108) hookStart, sourcebar.ts (srcbar), withCrossPromo (automation.crossPromo).
+(109) install.sh zero-prereq, autoupdate.ts (AUTO_UPDATE=1), edge-tts removed, proc.ts extendToolPath.

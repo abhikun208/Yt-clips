@@ -10,6 +10,13 @@ const tag = (h: string): string => '#' + h.replace(/^#/, '').replace(/[^\p{L}\p{
 const uniq = (a: string[]): string[] => { const s = new Set<string>(); return a.filter((x) => { const k = x.toLowerCase(); if (s.has(k) || x.length < 3) return false; s.add(k); return true; }); };
 const sentences = (t: string): string[] => strip(t).split(/(?<=[.!?।])\s+/).map((x) => x.trim()).filter((x) => x.length > 8);
 const hindi = (l?: string): boolean => !l || /^(hi|hinglish|ur)/i.test(l);
+const PROMO_LABEL: Record<string, string> = { youtube_shorts: 'YouTube', youtube: 'YouTube', instagram_reels: 'Instagram', facebook_reels: 'Facebook', tiktok: 'TikTok' };
+/** Cross-promotion (owner-configured profile URLs only, https): every platform's description points to the OTHER platforms' profiles. Pinterest/unknown platforms and an empty config: unchanged. */
+export function withCrossPromo(platform: string, description: string, promo?: Record<string, string>): string {
+  if (!promo) return description; const own = PROMO_LABEL[platform]; if (!own) return description;
+  const lines = Object.entries(promo).filter(([k, u]) => PROMO_LABEL[k] && PROMO_LABEL[k] !== own && /^https:\/\/\S+$/.test(u) && !description.includes(u)).map(([k, u]) => `${PROMO_LABEL[k]}: ${u}`);
+  return lines.length ? `${description.trimEnd()}\n\n${platform.startsWith('youtube') ? 'Hume yahan bhi dekho' : 'Also on'}\n${lines.join('\n')}` : description;
+}
 export function nativeMeta(platform: string, i: NativeIn): NativeOut {
   const base = strip(i.title) || 'Clip'; const tags = uniq([...(i.hashtags ?? []), ...(i.keywords ?? []).map(tag)].map(tag)); const body = strip(i.description); const ss = sentences(i.transcript ?? '');
   const hook = (ss[0] && ss[0].length <= 90 ? ss[0] : '') || cut(base, 90);

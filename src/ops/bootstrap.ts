@@ -20,7 +20,6 @@ export async function toolReport(cfg: Config): Promise<ToolState[]> {
     { name: 'ffprobe', ok: await which('ffprobe'), required: true },
     { name: 'yt-dlp', ok: await which('yt-dlp'), required: false, note: 'YouTube download' },
     { name: 'speech-to-text', ok: !!stt, required: false, note: 'real titles + word captions (whisper.cpp)' },
-    { name: 'edge-tts', ok: await which('edge-tts'), required: false, note: 'voice-over' },
     { name: 'faster-whisper', ok: onTermux || !!(await pyMod('faster_whisper')), required: false, note: 'PC/VPS/cloud: 4-6x faster local speech-to-text (not installable on Termux: whisper.cpp is used there)' },
     { name: 'opencv', ok: await pyMod('cv2'), required: false, note: 'speaker-follow crop' },
     { name: 'tesseract', ok: await which('tesseract'), required: false, note: 'rights/watermark OCR gate (skips silently without it)' },

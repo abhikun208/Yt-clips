@@ -41,3 +41,11 @@ test('fitSeries: an energy series with the wrong frame count is re-bucketed so i
   assert.ok(r.fixed); assert.equal(r.series.values.length, 240); const hi = r.series.values.map((x, i) => (x > -50 ? i : -1)).filter((x) => x >= 0); assert.ok(hi.length >= 3 && hi[0]! * 0.5 > 55 && hi[0]! * 0.5 < 62, JSON.stringify(hi));
   assert.equal(fitSeries({ step: 0.5, values: Array(240).fill(-30) }, 120).fixed, false);
 });
+test('hook-first start: a window that opens on dead air starts at the first audio onset; a window that already opens loud is untouched; never below minSec', async () => {
+  const { hookStart } = await import('../src/analysis/select.ts');
+  const e = flat(100, 0.02); for (let i = 6; i < 40; i++) e[i] = 0.8; // quiet 0-3s, onset at 3.0s (index 6 at step .5)
+  const r = hookStart(0, 20, e, 0.5, 8, 0); assert.ok(r.moved && r.start >= 2.4 && r.start <= 3.1, JSON.stringify(r));
+  assert.deepEqual(hookStart(0, 20, flat(100, 0.8), 0.5, 8, 0), { start: 0, moved: false });
+  assert.equal(hookStart(0, 9, e, 0.5, 8, 0).moved, false, 'would drop below minSec');
+  assert.equal(hookStart(0, 20, flat(100, 0.02), 0.5, 8, 0).moved, false, 'no onset => no move');
+});

@@ -57,5 +57,5 @@ import { synthesize, ttsProviders } from '../src/tts/engine.ts';
 test('tts: no provider → null (never throws); empty text → null', async () => {
   const p = await ttsProviders(); const d = tmpDir();
   assert.equal(await synthesize('   ', d), null);
-  if (!p.edge && !p.piper) assert.equal(await synthesize('namaste dosto', d), null);
+  if (!p.voicestudio && !p.piper) assert.equal(await synthesize('namaste dosto', d), null);
 });

@@ -1,3 +1,4 @@
+import { readSourceBars } from '../analytics/sourcebar.ts';
 import type { Store } from '../db.ts';
 import { info } from '../util/log.ts';
 
@@ -12,13 +13,13 @@ import { info } from '../util/log.ts';
 export interface RotCand { clipId: number; sourceId: number; vps: number }
 export interface RotState { last?: number; served: number[] }
 export interface RotDecision { pick: RotCand | null; state: RotState; skipped: { sourceId: number; why: string }[]; newRound: boolean }
-export function rotate(cands: RotCand[], sources: number[], st: RotState, o: { minVps?: number } = {}): RotDecision {
+export function rotate(cands: RotCand[], sources: number[], st: RotState, o: { minVps?: number; srcBar?: Record<number, number> } = {}): RotDecision {
   const skipped: { sourceId: number; why: string }[] = []; const best = new Map<number, RotCand>();
   for (const c of [...cands].sort((a, b) => b.vps - a.vps || a.clipId - b.clipId)) if (!best.has(c.sourceId)) best.set(c.sourceId, c);
   for (const s of sources) if (!best.has(s)) skipped.push({ sourceId: s, why: 'no eligible clip' });
   const live = [...best.keys()]; if (!live.length) return { pick: null, state: st, skipped, newRound: false };
-  const bar = o.minVps ?? 0; const good = live.filter((s) => best.get(s)!.vps >= bar); const pool = good.length ? good : live;
-  if (good.length) for (const s of live) if (!good.includes(s)) skipped.push({ sourceId: s, why: `best clip VPS ${Math.round(best.get(s)!.vps)} < ${bar}` });
+  const bar = o.minVps ?? 0; const sb = o.srcBar ?? {}; const barOf = (s: number): number => Math.max(bar, sb[s] ?? 0); const good = live.filter((s) => best.get(s)!.vps >= barOf(s)); const pool = good.length ? good : live;
+  if (good.length) for (const s of live) if (!good.includes(s)) skipped.push({ sourceId: s, why: `best clip VPS ${Math.round(best.get(s)!.vps)} < ${barOf(s)}${(sb[s] ?? 0) > bar ? ' (low-view source)' : ''}` });
   let served = new Set(st.served); let newRound = false; const circ = (ids: number[]): number[] => { const a = [...ids].sort((x, y) => x - y); const i = st.last === undefined ? 0 : a.findIndex((v) => v > st.last!); return i <= 0 ? a : [...a.slice(i), ...a.slice(0, i)]; };
   let todo = circ(pool.filter((s) => !served.has(s))); if (!todo.length) { served = new Set(); newRound = true; todo = circ(pool); }
   const s = todo[0]!; served.add(s); return { pick: best.get(s)!, state: { last: s, served: [...served] }, skipped, newRound };
@@ -26,7 +27,7 @@ export function rotate(cands: RotCand[], sources: number[], st: RotState, o: { m
 const key = (account: string, platform: string) => `rot:${account}:${platform}`;
 export function loadRot(store: Store, account: string, platform: string): RotState { try { const r = store.get<{ v: string }>('SELECT v FROM kv WHERE k=?', key(account, platform))?.v; const j = r ? (JSON.parse(r) as RotState) : null; return j && Array.isArray(j.served) ? j : { served: [] }; } catch { return { served: [] }; } }
 export function rotationPick(store: Store, account: string, platform: string, cands: RotCand[], sources: number[], o: { minVps?: number } = {}): RotCand | null {
-  const d = rotate(cands, sources, loadRot(store, account, platform), o);
+  const d = rotate(cands, sources, loadRot(store, account, platform), { ...o, srcBar: readSourceBars(store) });
   if (d.pick) store.exec(`INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, updated_at=datetime('now')`, key(account, platform), JSON.stringify(d.state));
   const entry = { at: new Date().toISOString(), account, platform, picked: d.pick ? `${d.pick.sourceId}:${d.pick.clipId}` : null, vps: d.pick ? Math.round(d.pick.vps) : null, newRound: d.newRound, skipped: d.skipped.map((x) => `${x.sourceId} (${x.why})`) };
   if (d.pick || d.skipped.length) { logRot(store, entry); info('rotation', entry); }
