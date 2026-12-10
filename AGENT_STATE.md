@@ -122,3 +122,6 @@ State: (100) offload export/run/import, yt-dlp 3-day auto refresh, live probe pa
 - Round (107): validate-routes, unblock-clips, telegram chat-id auto-detect, comments gate/opt-in. Owner APPROVED push 2026-12-09.
 - Round (108): hook-first start, per-source low-view bar, cross-promo links; uncommitted.
 - Round (109): install.sh bootstrap, Edge-TTS removed, whisper PATH fix, auto-update. Uncommitted.
+- Round (110): adopt reuse + hourly adoptTick, NULL-channel source policy fix. Uncommitted.
+
+- Round 111: poller silent-skip fixed (lite-mode backlog gate), poll result carries held/why. Owner asked for push on Dec 10 12:54 ("push bhi mar dena GitHub par").

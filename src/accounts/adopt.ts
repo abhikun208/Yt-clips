@@ -25,9 +25,11 @@ export function adoptUnassignedAccounts(store: Store, cfg: Config, apply: boolea
   if (!apply) return out;
   for (const r of out) {
     try {
-      const ch = createChannel(store, { name: r.pageName.slice(0, 60) || `Page ${r.pageId}`, config: { platforms: [...new Set(r.platforms)] } }, () => true);
-      assignMetaPage(cfg, ch.slug, r.pageId); r.channel = ch.slug; r.created = true;
-    } catch (e) { r.error = (e as Error).message; }
+      // a channel with the Page's name may already exist (made by hand, or by an earlier half-finished adopt): reuse it instead of making "name-2"
+      const nm = (r.pageName.slice(0, 60) || `Page ${r.pageId}`).toLowerCase(); const have = store.get<{ slug: string }>(`SELECT slug FROM channels WHERE lower(name)=? AND slug<>'main' AND archived=0 AND NOT EXISTS (SELECT 1 FROM destinations d WHERE d.channel_slug=channels.slug AND d.platform IN ('facebook','instagram') AND d.enabled=1)`, nm);
+      const slug = have ? have.slug : createChannel(store, { name: r.pageName.slice(0, 60) || `Page ${r.pageId}`, config: { platforms: [...new Set(r.platforms)] } }, () => true).slug;
+      assignMetaPage(cfg, slug, r.pageId); r.channel = slug; r.created = !have;
+    } catch (e) { const m = (e as Error).message; r.error = /Page not found/.test(m) ? `Meta login me "${r.pageName}" Page nahi mila - Accounts tab > Facebook "Reconnect" karo (Page list refresh), phir validate-routes --fix` : m; }
   }
   try { syncDestinations(store, cfg); } catch { /* next tick */ }
   return out;

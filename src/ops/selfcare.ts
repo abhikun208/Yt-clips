@@ -74,8 +74,16 @@ export async function autoUpdateTick(store: Store, cfg: Config): Promise<void> {
   if (r.status === 'updated') { await notify(store, cfg, `autoupdate:${r.to}`, `⬆️ Yt-clips update ho gaya (${r.commits} naye changes, ${String(r.to).slice(0, 7)}). ${process.env.YT_CLIPS_SUPERVISED === '1' ? 'Server 20 sec me khud restart hoga.' : 'Naya code chalane ke liye server restart karo.'}`); if (process.env.YT_CLIPS_SUPERVISED === '1') setTimeout(() => process.exit(0), 20_000).unref?.(); }
   else if (r.status === 'rolled_back') await notify(store, cfg, `autoupdate-bad:${r.to}`, `⚠️ Auto-update ne naya version test me fail paya aur purane par wapas aa gaya (${String(r.to).slice(0, 7)}). Pichla version chal raha hai.`);
 }
+/** Hourly: a routed Facebook/Instagram account that still has no channel gets one (same as at boot, but also for accounts connected while the server runs). Errors are logged once with the fix. */
+export async function adoptTick(store: Store, cfg: Config): Promise<void> {
+  if (cfg.automation.autoAdoptAccounts === false) return;
+  const last = store.get<{ v: string }>('SELECT v FROM kv WHERE k=?', 'adopt:last')?.v; if (last && Date.now() - Number(last) < 3600_000) return;
+  store.exec(`INSERT INTO kv(k,v) VALUES('adopt:last',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, updated_at=datetime('now')`, String(Date.now()));
+  const { adoptUnassignedAccounts } = await import('../accounts/adopt.ts');
+  for (const a of adoptUnassignedAccounts(store, cfg, true)) { if (a.channel) info('accounts: adopted Page into a channel', { page: a.pageName, channel: a.channel, created: a.created }); else if (a.error) warn('accounts: could not adopt Page', { page: a.pageName, why: a.error }); }
+}
 export async function selfcareTick(store: Store, cfg: Config): Promise<{ tmp: number; usedPct: number; orphans: number; keysDead: boolean }> {
-  const tmp = sweepTmp(store, cfg); const pr = pruneFinishedLocal(store, cfg); const d = await diskWatch(store, cfg); const orphans = sweepOrphans(cfg).length; await verifyOutputs(store, cfg).catch(() => null); await keepAliveTick(store, cfg).catch(() => null); await autoUpdateTick(store, cfg).catch(() => null); await llmSentinel(store, cfg).catch(() => null); const keysDead = await keySentinel(store, cfg).catch(() => false);
+  const tmp = sweepTmp(store, cfg); const pr = pruneFinishedLocal(store, cfg); const d = await diskWatch(store, cfg); const orphans = sweepOrphans(cfg).length; await verifyOutputs(store, cfg).catch(() => null); await keepAliveTick(store, cfg).catch(() => null); await autoUpdateTick(store, cfg).catch(() => null); await adoptTick(store, cfg).catch(() => null); await llmSentinel(store, cfg).catch(() => null); const keysDead = await keySentinel(store, cfg).catch(() => false);
   if (tmp || orphans || d.freedMb || keysDead || pr.videos) info('selfcare', { tmp, usedPct: d.usedPct, orphans, keysDead, prunedVideos: pr.videos });
   return { tmp, usedPct: d.usedPct, orphans, keysDead };
 }

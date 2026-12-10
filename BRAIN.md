@@ -46,3 +46,6 @@ Heavy STT can run off-device: audio.mp3 + job.json out, result.json back, import
 (107) validate-routes/unblock-clips (routecheck.ts), telegram detect, comments autoApproveDraftsAfterHours + comments-check.
 (108) hookStart, sourcebar.ts (srcbar), withCrossPromo (automation.crossPromo).
 (109) install.sh zero-prereq, autoupdate.ts (AUTO_UPDATE=1), edge-tts removed, proc.ts extendToolPath.
+(110) adoptTick, sourcepolicy NULL-channel matrix route allowed.
+
+- LESSON (r111): every gate that can stop a download must be counted and reported (PollResult.held). A silent `continue` in the poller made "0 download" look like a broken pipeline.

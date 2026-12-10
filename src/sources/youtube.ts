@@ -163,7 +163,9 @@ export function nextWindow(meta: { range?: unknown; duration?: number | null; ne
   const start = meta.nextStart ?? 0; const end = Math.min(dur, start + sectionMin * 60);
   return { range: { start, end }, part: (meta.part ?? 0) + 1, last: end >= dur - 1 };
 }
-export interface PollResult { discovered: number; downloaded: number; failed: number; skipped: number; error?: string; channels?: number; busy?: number }
+export interface PollResult { discovered: number; downloaded: number; failed: number; skipped: number; error?: string; channels?: number; busy?: number; held?: Record<string, number>; why?: string }
+/** Plain-words reason for every pending video the poller did NOT download this pass (a poll that downloads 0 must never be silent). */
+export const HOLD_TEXT: Record<string, string> = { backlog_off: 'purani videos band (backlog OFF)', busy: 'channel busy (pichli video ke clips baaki)', no_route: 'source ka koi route nahi (Routing matrix me account chuno)', queue_full: 'queue horizon full (saare targets bhare)', retry_wait: 'retry/premiere timer chal raha hai', quota: 'per-check limit poori' };
 /** Friendly cause for the usual yt-dlp failures (shown in the UI instead of a silent log line). */
 /** DNS / no-route errors: the device is offline right now (phone WiFi/LTE switch, router restart). */
 export const isOffline = (m: string): boolean => /Errno 7\b|Errno -[23]\b|No address associated|Temporary failure in name resolution|Name or service not known|Network is unreachable|EAI_AGAIN|ENETUNREACH|ENOTFOUND|getaddrinfo/i.test(m);
@@ -217,18 +219,21 @@ async function pollSourcesOnce(store: Store, cfg: Config): Promise<PollResult> {
   const cfgCache = new Map<number, ReturnType<typeof sourceSettings>>(); const parentCfg = (id: number) => { let c = cfgCache.get(id); if (!c) { const r = store.get<{ meta_json: string | null }>('SELECT meta_json FROM sources WHERE id=?', id); let m: Record<string, unknown> = {}; try { m = JSON.parse(r?.meta_json || '{}'); } catch { /* ignore */ } c = sourceSettings(m, cfg); cfgCache.set(id, c); } return c; };
   const all = store.all<{ id: number; uri: string; title: string; meta_json: string }>(`SELECT id, uri, title, meta_json FROM sources WHERE kind='youtube_video' AND status='pending' AND authorized=1 ORDER BY id LIMIT 2000`);
   type M = { tries?: number; fresh?: boolean; channelSource?: number; retryAfter?: number };
-  const rows = all.map((v) => ({ v, m: JSON.parse(v.meta_json || '{}') as M })).filter((x) => !(x.m.retryAfter && x.m.retryAfter > Date.now()));
+  const parsed = all.map((v) => ({ v, m: JSON.parse(v.meta_json || '{}') as M })); const rows = parsed.filter((x) => !(x.m.retryAfter && x.m.retryAfter > Date.now())); const retryWait = parsed.length - rows.length;
   // order: videos that never failed first, then NEW uploads before old ones, then newest (or oldest) per the channel's own setting
   const pickFor = (x: { m: M }) => (x.m.channelSource ? parentCfg(x.m.channelSource) : null);
   rows.sort((a, b) => (a.m.tries ?? 0) - (b.m.tries ?? 0) || Number(!!b.m.fresh) - Number(!!a.m.fresh) || (pickFor(a)?.order === 'oldest' ? b.v.id - a.v.id : a.v.id - b.v.id));
   const taken = new Map<number, number>(); const pending: typeof all = []; // the per-source quota is spent on real download attempts (skips of dead videos are free), checked inside the loop
   const busyOf = new Map<number, boolean>(); const routeOk = new Map<number, boolean>(); const qfull = new Map<number, boolean>();
-  for (const x of rows) { const pc = pickFor(x); if (pc && !pc.backlog && !x.m.fresh) continue;
+  const held: Record<string, number> = {}; const hold = (k: string): void => { held[k] = (held[k] ?? 0) + 1; }; if (retryWait) held.retry_wait = retryWait;
+  for (const x of rows) { const pc = pickFor(x);
+    // lite/phone mode keeps old videos out of BULK download, but with the strict one-active-video-per-channel lock a channel can only ever have ONE video in progress, so the oldest/backlog video of an idle channel is safe to take (otherwise a freshly added channel - all 30 videos "old" - would never download anything, silently)
+    if (pc && !pc.backlog && !x.m.fresh && !(x.m.channelSource && lockOn(cfg))) { hold('backlog_off'); continue; }
     if (x.m.channelSource && lockOn(cfg)) { // strict sequential lock: this channel still has clips of its previous video in progress -> no new download, the poller moves on to the next idle channel
       let b = busyOf.get(x.m.channelSource); if (b === undefined) { const r = channelBusy(store, x.m.channelSource, cfg.automation.maxActiveVideosPerChannel ?? 1); b = r.busy; busyOf.set(x.m.channelSource, b); if (b) { info('Channel busy: nayi video download nahi hogi', { source: x.m.channelSource, why: r.reason }); res.busy = (res.busy ?? 0) + 1; } }
-      if (b) continue; }
-    if (cfg.automation.requireRouteToDownload !== false) { const sid = x.m.channelSource ?? x.v.id; let ok = routeOk.get(sid); if (ok === undefined) { ok = sourceHasDestination(store, sid); routeOk.set(sid, ok); if (!ok) info('Route-first: is source ka koi route/mapping nahi -> video download NAHI hoga (Sources > Routing matrix me account chuno)', { source: sid }); } if (!ok) continue; }
-    { const sid = x.m.channelSource ?? x.v.id; let qf = qfull.get(sid); if (qf === undefined) { qf = sourceQueueFull(store, cfg, sid); qfull.set(sid, qf); if (qf) info('Queue horizon: is source ke saare targets agle N din ke liye bhare hain -> naya video download NAHI hoga (jobs delete nahi hui)', { source: sid }); } if (qf) continue; }
+      if (b) { hold('busy'); continue; } }
+    if (cfg.automation.requireRouteToDownload !== false) { const sid = x.m.channelSource ?? x.v.id; let ok = routeOk.get(sid); if (ok === undefined) { ok = sourceHasDestination(store, sid); routeOk.set(sid, ok); if (!ok) info('Route-first: is source ka koi route/mapping nahi -> video download NAHI hoga (Sources > Routing matrix me account chuno)', { source: sid }); } if (!ok) { hold('no_route'); continue; } }
+    { const sid = x.m.channelSource ?? x.v.id; let qf = qfull.get(sid); if (qf === undefined) { qf = sourceQueueFull(store, cfg, sid); qfull.set(sid, qf); if (qf) info('Queue horizon: is source ke saare targets agle N din ke liye bhare hain -> naya video download NAHI hoga (jobs delete nahi hui)', { source: sid }); } if (qf) { hold('queue_full'); continue; } }
     pending.push(x.v); }
   { // fair order: one video per channel in turn (A,B,C,A,B,C…) so a channel with a long backlog can never starve the others
     const q = new Map<number, typeof pending>(); for (const v of pending) { const c = (JSON.parse(v.meta_json || '{}') as { channelSource?: number }).channelSource ?? 0; (q.get(c) ?? q.set(c, []).get(c)!).push(v); }
@@ -238,7 +243,7 @@ async function pollSourcesOnce(store: Store, cfg: Config): Promise<PollResult> {
     const meta = JSON.parse(v.meta_json || '{}') as { tries?: number; channelSource?: number; audioLang?: string; range?: { start: number; end: number }; duration?: number | null; nextStart?: number; part?: number };
     if (meta.duration === undefined && !meta.range) { const d = await probeDuration(v.uri); if (d !== undefined) { meta.duration = d; store.exec('UPDATE sources SET meta_json=? WHERE id=?', JSON.stringify(meta), v.id); } }
     const win = nextWindow(meta, cfg.youtube.sectionMin);
-    const par = meta.channelSource ?? 0; const lim = par ? parentCfg(par).perPoll : cfg.youtube.maxPerPoll; if ((taken.get(par) ?? 0) >= lim) continue;
+    const par = meta.channelSource ?? 0; const lim = par ? parentCfg(par).perPoll : cfg.youtube.maxPerPoll; if ((taken.get(par) ?? 0) >= lim) { hold('quota'); continue; }
     let file: string | undefined;
     try {
       taken.set(par, (taken.get(par) ?? 0) + 1);
@@ -262,6 +267,7 @@ async function pollSourcesOnce(store: Store, cfg: Config): Promise<PollResult> {
       res.failed++; warn('download failed', { uri: v.uri, tries, why: explainYtdlp(msg) });
     } finally { if (file) rmSync(file, { force: true }); }
   }
+  if (Object.keys(held).length) { res.held = held; if (!res.downloaded) { res.why = Object.entries(held).map(([k, n]) => `${n} video: ${HOLD_TEXT[k] ?? k}`).join('; '); warn('poll: 0 download - kyun', { ...held }); } }
   store.exec(`INSERT INTO kv(k,v) VALUES('poll:last',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, JSON.stringify({ at: new Date().toISOString(), ...res }));
   return res;
 }

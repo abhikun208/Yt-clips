@@ -30,3 +30,19 @@ test('validate-routes names the exact cause; --fix repairs the channel-less acco
   assert.deepEqual(u.stillNoRoute.map((x) => x.id), [2], 'source 2 still needs a route from the owner');
   assert.equal(validateRoutes(s, cfg, { fix: true }).fixed.adopted.length, 0, 'idempotent');
 });
+
+test('source with NO channel of its own + skipOwn policy: a Routing-matrix route into the Main-channel account is allowed (it used to say "koi channel chuna nahi hai"); an unrelated source stays blocked', async () => {
+  const { setSourcePolicy } = await import('../src/accounts/sourcepolicy.ts'); const { routeDiagnostics } = await import('../src/publish/service.ts');
+  const { cfg, s } = world(); s.exec(`UPDATE destinations SET channel_slug='main' WHERE id='fb:P1'`);
+  setSourcePolicy(s, 1, { mode: 'open', skipOwn: true }); setSourcePolicy(s, 2, { mode: 'open', skipOwn: true });
+  addRoute(s, { sourceId: 1, platform: 'facebook_reels', accountId: 'fb:P1' });
+  const d = routeDiagnostics(s, cfg).filter((x) => x.sourceId === 1); assert.equal(d.length, 1); assert.equal(d[0]!.verdict, 'ok', d[0]!.verdict);
+  const { sourceAllows } = await import('../src/accounts/sourcepolicy.ts'); const mainId = s.get<{ id: number }>(`SELECT id FROM channels WHERE slug='main'`)!.id;
+  assert.equal(sourceAllows(s, 2, mainId, 'facebook_reels', true).ok, false, 'source 2 has no route: still blocked by its skipOwn policy');
+});
+
+test('adopt reuses a channel that already carries the Page name (no duplicate channel)', async () => {
+  const { adoptUnassignedAccounts } = await import('../src/accounts/adopt.ts'); const { createChannel } = await import('../src/channels.ts');
+  const { cfg, s } = world(); createChannel(s, { name: 'Anime Akkio' }, () => true); addRoute(s, { sourceId: 1, platform: 'facebook_reels', accountId: 'fb:P1' });
+  const r = adoptUnassignedAccounts(s, cfg, true); assert.equal(r[0]!.channel, 'anime-akkio'); assert.equal(r[0]!.created, false); assert.equal(s.get<{ n: number }>(`SELECT COUNT(*) n FROM channels WHERE name LIKE 'Anime Akkio%'`)!.n, 1, 'no duplicate "anime-akkio-2"');
+});
