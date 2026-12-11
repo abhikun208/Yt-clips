@@ -70,7 +70,7 @@ async function handle(store: Store, cfg: Config, job: Job): Promise<void> {
     enqueue(store, 'meta', `meta:${res.clipId}`); return;
   }
   if (job.kind === 'meta') { if (!store.get('SELECT 1 FROM clips WHERE id=?', id)) return; try { await metaForClip(store, cfg, id, { force: (() => { try { return (JSON.parse(job.payload_json ?? '{}') as { force?: boolean }).force === true; } catch { return false; } })() }); } catch (e) { try { (await import('./seo/clipmeta.ts')).fallbackMetaForClip(store, cfg, id, String((e as Error).message)); } catch { /* best effort */ } throw e; } const vr = store.get<{ vid: number }>('SELECT c.video_id AS vid FROM clips k JOIN candidates c ON c.id=k.candidate_id WHERE k.id=?', id); if (vr) { try { maybeFreeSource(store, cfg, vr.vid); } catch (e) { warn('source cleanup skipped', { err: (e as Error).message }); } } return; } // clip deleted by the owner meanwhile: nothing to do
-  if (job.kind === 'rerender') { if (!store.get('SELECT 1 FROM clips WHERE id=?', id)) return; await rerenderClip(store, cfg, id, job.payload_json ? JSON.parse(job.payload_json) : {}); return; }
+  if (job.kind === 'rerender') { if (!store.get('SELECT 1 FROM clips WHERE id=?', id)) { warn('rerender skipped: clip ab database me nahi hai (purani request)', { clip: id }); return; } await rerenderClip(store, cfg, id, job.payload_json ? JSON.parse(job.payload_json) : {}); return; }
   throw new Error(`unknown job kind ${job.kind}`);
 }
 

@@ -10,8 +10,23 @@ export interface AdoptRow { pageId: string; pageName: string; accounts: string[]
  * (tokens, quota, schedule). If an enabled ROUTE points at it, give the Page its own channel (named after the Page) and attach it - exactly what the owner would do by hand.
  * Additive only: never deletes or re-assigns an account that already has a channel; dry-run unless apply.
  */
+/** An account whose saved mapping says channel "anime-akkio" while the DB has no such channel (fresh clone / restored secrets but new DB): recreate that channel under the SAME slug so the saved mapping and the routes work again. Additive; the existing channel rows are untouched. */
+export function healDanglingChannels(store: Store, apply: boolean): { slug: string; name: string; created: boolean }[] {
+  const rows = store.all<{ slug: string; platform: string; name: string }>(`SELECT d.channel_slug slug, d.platform, d.name FROM destinations d WHERE d.platform IN ('facebook','instagram') AND d.enabled=1 AND d.status!='disconnected' AND COALESCE(d.channel_slug,'')<>'' AND NOT EXISTS (SELECT 1 FROM channels c WHERE c.slug=d.channel_slug)`);
+  const by = new Map<string, { name: string; plats: Set<string> }>();
+  for (const r of rows) { const e = by.get(r.slug) ?? { name: r.name.replace(/ \(Instagram\)$/, ''), plats: new Set<string>() }; e.plats.add(r.platform === 'facebook' ? 'facebook_reels' : 'instagram_reels'); by.set(r.slug, e); }
+  const out: { slug: string; name: string; created: boolean }[] = [];
+  for (const [slug, e] of by) {
+    const name = (e.name.length >= 2 ? e.name : slug).slice(0, 60); let created = false;
+    if (apply) { try { const ch = createChannel(store, { name, config: { platforms: [...e.plats] } }, () => true); if (ch.slug !== slug) store.exec('UPDATE channels SET slug=? WHERE id=? AND NOT EXISTS (SELECT 1 FROM channels WHERE slug=?)', slug, ch.id, slug); created = !!store.get('SELECT 1 FROM channels WHERE slug=?', slug); } catch { created = false; } }
+    out.push({ slug, name, created });
+  }
+  return out;
+}
+
 export function adoptUnassignedAccounts(store: Store, cfg: Config, apply: boolean): AdoptRow[] {
   try { syncDestinations(store, cfg); } catch { /* registry stays as is */ }
+  try { healDanglingChannels(store, apply); } catch { /* next tick */ }
   const rows = store.all<{ id: string; platform: string; name: string; external_id: string; meta_json: string | null }>(
     `SELECT d.id, d.platform, d.name, d.external_id, d.meta_json FROM destinations d WHERE d.platform IN ('facebook','instagram') AND d.enabled=1 AND d.status='connected' AND COALESCE(d.channel_slug,'')=''
        AND EXISTS (SELECT 1 FROM source_routes r WHERE r.account_id=d.id AND r.enabled=1)`);

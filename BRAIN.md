@@ -51,3 +51,5 @@ Heavy STT can run off-device: audio.mp3 + job.json out, result.json back, import
 - LESSON (r111): every gate that can stop a download must be counted and reported (PollResult.held). A silent `continue` in the poller made "0 download" look like a broken pipeline.
 
 - LESSON (r112): a "weak" detector guess must never outrank a precise detector; test layout fixes with real-person pixels (skin tones), not flat synthetic boxes. OCR heuristics must key on WHAT the text is (handle/domain) and WHERE (fixed spot), never on text length.
+
+- LESSON (r113): anything that lives in data/ dies with `rm -rf` of the repo folder - keep an off-repo vault and restore it automatically. A retry regex that misses the real error text silently disables the whole fallback ladder (live capture).

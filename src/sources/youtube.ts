@@ -46,7 +46,7 @@ const cookiesFile = (): string | null => { const e = process.env.YT_DLP_COOKIES;
 export const extra = (): string[] => { const ck = cookiesFile(); return [...(jsRt ?? []), ...(ck ? ['--cookies', ck] : []), ...(process.env.YT_DLP_EXTRA_ARGS ?? '').split(/\s+/).filter(Boolean)]; };
 /** YouTube often answers "403 Forbidden" / "confirm you're not a bot" for one client type and not for another: after a failure the download is retried with other player clients before giving up. */
 export const YT_CLIENT_LADDER: string[][] = [[], ['--extractor-args', 'youtube:player_client=tv_simply,web_safari'], ['--extractor-args', 'youtube:player_client=android_vr'], ['--extractor-args', 'youtube:player_client=ios,mweb'], ['--force-ipv4', '--extractor-args', 'youtube:player_client=web_embedded']];
-export const RETRY_WITH_OTHER_CLIENT = /403|forbidden|not a bot|sign in|cookies|nsig|signature|player response|format is not available|requested format|unable to extract|po.?token/i;
+export const RETRY_WITH_OTHER_CLIENT = /needs to be reloaded|403|forbidden|not a bot|sign in|cookies|nsig|signature|player response|format is not available|requested format|unable to extract|po.?token/i;
 
 export interface Entry { id: string; title: string; duration: number | null; liveStatus?: string }
 /** A stream that is live / was live / is upcoming: yt-clips only CAPTURES live streams (live monitor), it never downloads the VOD. */

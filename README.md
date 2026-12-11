@@ -39,6 +39,9 @@ Manual tareeka: `git clone https://github.com/abhikun208/Yt-clips && cd Yt-clips
 Windows: `npm run setup:windows`. Baad me update: `git pull && npm start`.
 Sahi chal raha hai ya nahi: `npm run doctor`. Tests: `npm test` (`fail 0` aana chahiye).
 
+## Folder delete / re-clone ke baad data wapas (vault)
+`data/` repo folder ke andar hai, isliye folder delete karne par DB, logins, routes aur settings chale jaate the. Ab server roz ek backup `~/.yt-clips-vault` me rakhta hai (folder ke bahar, GitHub par nahi jaata, logins encrypted). Naya clone chalte hi (ya `sh setup.sh`) data apne aap wapas aa jaata hai. Commands: `node src/cli.ts vault-backup`, `vault-status`, `vault-restore --dry`.
+
 ## Asli posting on karna (sirf owner, `.env` me)
 
 Publishing API/dashboard se kabhi on nahi hoti. `.env` me ye likho aur restart karo:

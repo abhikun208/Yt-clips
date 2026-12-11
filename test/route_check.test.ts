@@ -46,3 +46,13 @@ test('adopt reuses a channel that already carries the Page name (no duplicate ch
   const { cfg, s } = world(); createChannel(s, { name: 'Anime Akkio' }, () => true); addRoute(s, { sourceId: 1, platform: 'facebook_reels', accountId: 'fb:P1' });
   const r = adoptUnassignedAccounts(s, cfg, true); assert.equal(r[0]!.channel, 'anime-akkio'); assert.equal(r[0]!.created, false); assert.equal(s.get<{ n: number }>(`SELECT COUNT(*) n FROM channels WHERE name LIKE 'Anime Akkio%'`)!.n, 1, 'no duplicate "anime-akkio-2"');
 });
+
+test('fresh clone: account mapped to channel "anime-akkio" but the DB has no such channel -> the channel is recreated under the SAME slug (dry-run changes nothing, second run is a no-op)', async () => {
+  const { healDanglingChannels } = await import('../src/accounts/adopt.ts');
+  const { cfg, s } = world(); void cfg; s.exec(`UPDATE destinations SET channel_slug='anime-akkio' WHERE id IN ('fb:P1')`);
+  assert.equal(s.get('SELECT 1 FROM channels WHERE slug=?', 'anime-akkio'), undefined);
+  const dry = healDanglingChannels(s, false); assert.equal(dry.length, 1); assert.equal(dry[0]!.created, false); assert.equal(s.get('SELECT 1 FROM channels WHERE slug=?', 'anime-akkio'), undefined, 'dry run writes nothing');
+  const a = healDanglingChannels(s, true); assert.equal(a[0]!.slug, 'anime-akkio'); assert.equal(a[0]!.created, true);
+  assert.ok(s.get('SELECT 1 FROM channels WHERE slug=?', 'anime-akkio')); assert.equal(healDanglingChannels(s, true).length, 0, 'idempotent');
+  assert.ok(s.get<{ n: number }>(`SELECT COUNT(*) n FROM channels`)!.n >= 2, 'main + recreated, nothing removed');
+});

@@ -25,6 +25,10 @@ have curl    || pm_install curl
 node -e 'const [a,b]=process.versions.node.split(".").map(Number);process.exit(a>22||(a===22&&b>=18)?0:1)' || echo "FAIL node >= 22.18 needed (https://nodejs.org or nvm install 24)"
 
 pipi() { python3 -m pip install -q -U "$@" 2>/dev/null || python3 -m pip install -q -U --break-system-packages "$@" 2>/dev/null || python3 -m pip install -q -U --user "$@" 2>/dev/null; }
+say "vault (purana data wapas)"
+# fresh clone but the owner's data exists OUTSIDE the folder (~/.yt-clips-vault): restore routes/logins/settings before first start. Never overwrites an existing DB.
+if [ ! -f data/yt-clips.sqlite ] && [ -d "${YT_CLIPS_VAULT:-$HOME/.yt-clips-vault}" ]; then node src/cli.ts vault-restore 2>&1 | tail -12 || true; else echo "skip (data already here or no vault yet)"; fi
+
 say "yt-dlp (YouTube download)"
 have yt-dlp && echo "ok" || { pipi yt-dlp && echo installed || echo "WARN yt-dlp not installed (node src/cli.ts install-ytdlp can retry)"; }
 say "OpenCV (speaker-follow crop)"

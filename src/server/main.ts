@@ -3,7 +3,10 @@ import { createApp, type App } from './app.ts';
 import { error, info } from '../util/log.ts';
 
 let app: App;
-try { app = createApp(); } catch (e) { error('cannot start', { err: (e as Error).message }); process.exit(1); }
+try {
+  // fresh clone (no DB yet) + an off-repo vault snapshot -> bring the owner's routes, logins and settings back BEFORE the DB is opened
+  const { loadConfig } = await import('../config.ts'); const { autoRestoreIfFresh } = await import('../ops/vault.ts'); const from = autoRestoreIfFresh(loadConfig()); if (from) info('vault: purana data wapas laaya gaya', { from });
+  app = createApp(); } catch (e) { error('cannot start', { err: (e as Error).message }); process.exit(1); }
 let down = false;
 for (const sig of ['SIGTERM', 'SIGINT'] as const) process.on(sig, () => { if (down) return; down = true; info('shutting down', { sig }); app.stop().then(() => process.exit(0), () => process.exit(1)); });
 process.on('unhandledRejection', (e) => error('unhandledRejection', { err: String(e) }));

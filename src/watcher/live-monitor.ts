@@ -6,6 +6,7 @@ import { extractEnds, makeBridge, type Ends } from './live-bridge.ts';
 import { run } from '../util/proc.ts';
 import { ingestLocal } from '../sources/local.ts';
 import { extra, YT_CLIENT_LADDER, RETRY_WITH_OTHER_CLIENT } from '../sources/youtube.ts';
+import { upgradeYtdlp, STALE_YTDLP } from '../sources/ytdlpupgrade.ts';
 import { info, warn } from '../util/log.ts';
 import { livePriorityOff } from '../db.ts';
 
@@ -31,10 +32,10 @@ const kvDel = (s: Store, k: string): void => { s.exec('DELETE FROM kv WHERE k=?'
 /** yt-dlp with the SAME cookies / JS runtime / extra args as the downloader (the live probe used to run bare and hit the bot-check the downloads already pass), and the player-client ladder when YouTube refuses one client. */
 async function ytdlp(args: string[], timeoutMs: number): Promise<{ code: number | null; stdout: string; stderr: string }> {
   let last = { code: 1 as number | null, stdout: '', stderr: '' };
-  for (const lad of YT_CLIENT_LADDER.slice(0, 3)) {
-    last = await run('yt-dlp', [...extra(), ...lad, ...args], { timeoutMs });
-    if (last.code === 0 || !RETRY_WITH_OTHER_CLIENT.test(last.stderr)) break;
-  }
+  const climb = async (): Promise<void> => { for (const lad of YT_CLIENT_LADDER) { last = await run('yt-dlp', [...extra(), ...lad, ...args], { timeoutMs }); if (last.code === 0 || !RETRY_WITH_OTHER_CLIENT.test(last.stderr)) break; } };
+  await climb();
+  // every client failed the same "YouTube changed" way -> yt-dlp is stale: upgrade it (max once / 6 h) and try the ladder once more ("The page needs to be reloaded" killed live capture for hours)
+  if (last.code !== 0 && STALE_YTDLP.test(last.stderr) && await upgradeYtdlp()) { info('yt-dlp upgraded after a stale-extractor error'); await climb(); }
   return last;
 }
 /** `https://youtube.com/@x/videos` (any channel tab) -> `https://youtube.com/@x/live` */
