@@ -16,11 +16,12 @@ export function planLayout(o: { kind: 'fit' | 'cam_stack'; outW: number; outH: n
     return { kind: 'fit', gameY: y, gameH, captionTop: y + gameH + gap, captionZoneH: capZone, usedH: total };
   }
   const b = 4, ca = Math.max(0.4, o.camAspect ?? 4 / 3);
-  let camH = ev(Math.min((W * 0.92) / ca, H * 0.34)); const fixed = gameH + gap * 2 + capZone + 2 * b; const room = safeBottom - reserve;
+  // owner's reference: the cam spans the FULL width and takes all the height left over (cover-cropped), not a small centred box
+  let camH = ev(Math.min(W / ca, H * 0.44)); const fixed = gameH + gap * 2 + capZone + 2 * b; const top0 = Math.max(reserve, ev(H * 0.035)); const room = safeBottom - top0; /* a small top margin even when the cam is big, so the block stays visually centred */
   if (camH + fixed > room) camH = ev(Math.max(H * 0.15, room - fixed));
   if (camH + fixed > room) { gameH = ev(Math.max(H * 0.2, room - camH - gap * 2 - capZone - 2 * b)); }
-  const camW = ev(Math.min(W * 0.92, camH * ca)); const total = camH + 2 * b + gap + gameH + gap + capZone;
-  const y0 = Math.max(reserve, Math.min(ev((H - total) / 2), safeBottom - total)); const gameY = y0 + camH + 2 * b + gap;
+  const camW = ev(W - 2 * b); const total = camH + 2 * b + gap + gameH + gap + capZone;
+  const y0 = Math.max(top0, Math.min(ev((H - total) / 2), safeBottom - total)); const gameY = y0 + camH + 2 * b + gap;
   return { kind: 'cam_stack', camY: y0, camH, camW, camBox: b, gameY, gameH, captionTop: gameY + gameH + gap, captionZoneH: capZone, usedH: total };
 }
 

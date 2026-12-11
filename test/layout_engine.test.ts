@@ -34,7 +34,7 @@ test('planner: cam on top, game centre, captions directly under game, block cent
   const p = planLayout({ kind: 'cam_stack', outW: 1080, outH: 1920, fgAspect: 16 / 9, camAspect: 1.33 });
   assert.equal(p.kind, 'cam_stack'); assert.ok(p.camY! < p.gameY && p.gameY + p.gameH <= p.captionTop);
   assert.ok(Math.abs(p.gameH - 607) <= 2, `game 16:9 at full width: ${p.gameH}`); assert.ok(p.captionTop - (p.gameY + p.gameH) < 60, 'caption starts right under the game');
-  assert.ok(Math.abs(p.camW! / p.camH! - 1.33) < 0.02, 'cam aspect kept');
+  assert.ok(p.camW! >= 1060 && p.camH! >= 700, `cam spans the full width like the owner's reference: ${p.camW}x${p.camH}`);
   const top = p.camY!, bottom = 1920 - (p.captionTop + p.captionZoneH); assert.ok(top < 260 && bottom < 260 && Math.abs(top - bottom) < 120, `balanced margins ${top}/${bottom}`);
   const f = planLayout({ kind: 'fit', outW: 1080, outH: 1920, fgAspect: 16 / 9 }); assert.equal(f.gameH, 608); assert.ok(f.captionTop - (f.gameY + f.gameH) < 60); assert.ok(f.gameY > 400 && f.gameY < 760, 'centred-ish');
   const t = planLayout({ kind: 'fit', outW: 1080, outH: 1920, fgAspect: 16 / 9, reserve: 250 }); assert.ok(t.gameY >= 250, 'title strip respected');
