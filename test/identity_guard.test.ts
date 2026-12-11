@@ -25,7 +25,7 @@ test('a stuck (revoked) account at the head of the queue never starves the other
       store.exec(`INSERT INTO candidates(id, video_id, start_sec, end_sec, score, fingerprint) VALUES (?,?,0,6,.5,?)`, i, i, 'c' + i);
       store.exec(`INSERT INTO clips(id, candidate_id, output_id, edited_path, qc_pass, metadata_json) VALUES (?,?,?,?,1,?)`, i, i, 'o' + i, file, JSON.stringify({ title: `${title} #Shorts`, description: 'd', tags: ['x'] }));
     }
-    const cfg = loadConfig(process.cwd(), { dataDir, overrides: { automation: { autoQueue: true, maxAdvancePerCycle: 1, blockGenericMetadata: false, unlistedBufferMin: 0, fairShare: false }, gates: { publishEnabled: true } } });
+    const cfg = loadConfig(process.cwd(), { dataDir, overrides: { automation: { platformNativeMeta: false, autoQueue: true, maxAdvancePerCycle: 1, blockGenericMetadata: false, unlistedBufferMin: 0, fairShare: false }, gates: { publishEnabled: true } } });
     for (let i = 0; i < 12; i++) await automationTick(store, cfg);
     assert.equal(f.by['Healthy B one #Shorts'], 'REFRESH-CH-B', 'B uploaded although A\'s jobs are stuck ahead of it'); assert.equal(f.by['Stuck A one #Shorts'], undefined);
   } finally { await f.close(); for (const k of Object.keys(process.env)) if (!(k in old)) delete process.env[k]; Object.assign(process.env, old); }
@@ -41,7 +41,7 @@ test('upload is blocked when the channel login belongs to a DIFFERENT channel th
     store.exec(`INSERT INTO sources(id, kind, uri, channel_id, authorized) VALUES (1,'local','r1',?,1)`, a.id); store.exec(`INSERT INTO videos(id, source_id, path, fingerprint) VALUES (1,1,'/x','f1')`);
     store.exec(`INSERT INTO candidates(id, video_id, start_sec, end_sec, score, fingerprint) VALUES (1,1,0,6,.5,'c1')`);
     store.exec(`INSERT INTO clips(id, candidate_id, output_id, edited_path, qc_pass, metadata_json) VALUES (1,1,'o1',?,1,?)`, file, JSON.stringify({ title: 'Mismatch clip #Shorts', description: 'd', tags: ['x'] }));
-    const cfg = loadConfig(process.cwd(), { dataDir, overrides: { automation: { autoQueue: true, maxAdvancePerCycle: 5, blockGenericMetadata: false, unlistedBufferMin: 0, fairShare: false }, gates: { publishEnabled: true } } });
+    const cfg = loadConfig(process.cwd(), { dataDir, overrides: { automation: { platformNativeMeta: false, autoQueue: true, maxAdvancePerCycle: 5, blockGenericMetadata: false, unlistedBufferMin: 0, fairShare: false }, gates: { publishEnabled: true } } });
     for (let i = 0; i < 4; i++) await automationTick(store, cfg);
     assert.equal(f.by['Mismatch clip #Shorts'], undefined, 'nothing was uploaded');
     const u = store.get<{ state: string; last_error: string | null }>('SELECT state, error AS last_error FROM uploads WHERE id=1'); assert.notEqual(u?.state, 'FAILED'); assert.match(u?.last_error ?? '', /AUTH_IDENTITY_MISMATCH/);

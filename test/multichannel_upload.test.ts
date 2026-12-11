@@ -24,7 +24,7 @@ test('two YouTube channels: each source\'s clip uploads with ITS OWN channel tok
       store.exec(`INSERT INTO candidates(id, video_id, start_sec, end_sec, score, fingerprint) VALUES (?,?,0,6,.5,?)`, i, i, 'c' + i);
       store.exec(`INSERT INTO clips(id, candidate_id, output_id, edited_path, qc_pass, metadata_json) VALUES (?,?,?,?,1,?)`, i, i, 'o' + i, file, JSON.stringify({ title: `${title} #Shorts`, description: 'd', tags: ['x'] }));
     }
-    const cfg = loadConfig(process.cwd(), { dataDir, overrides: { automation: { autoQueue: true, maxAdvancePerCycle: 5, blockGenericMetadata: false, unlistedBufferMin: 0, fairShare: false }, gates: { publishEnabled: true } } });
+    const cfg = loadConfig(process.cwd(), { dataDir, overrides: { automation: { platformNativeMeta: false, autoQueue: true, maxAdvancePerCycle: 5, blockGenericMetadata: false, unlistedBufferMin: 0, fairShare: false }, gates: { publishEnabled: true } } });
     for (let i = 0; i < 4; i++) await automationTick(store, cfg);
     assert.equal(f.by['Title for A #Shorts'], 'REFRESH-CH-A', 'A uploaded with A token'); assert.equal(f.by['Title for B #Shorts'], 'REFRESH-CH-B', 'B uploaded with B token');
     const st = store.all<{ id: number; state: string; channel_id: number }>('SELECT id, state, channel_id FROM uploads ORDER BY id'); assert.equal(st.length, 2); assert.deepEqual(st.map((x) => x.channel_id).sort(), [a.id, b.id].sort());

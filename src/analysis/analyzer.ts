@@ -132,7 +132,7 @@ export async function analyzeVideo(store: Store, cfg: Config, videoId: number, o
     // Legacy Mode: no clip reaches the VPS bar -> top the video up with tagged backup clips (never an empty queue). Strict 'only_gaming' keeps its content gate; a live chunk-seam / explicit whole-range video is left alone.
     if (cfg.clip.fallback !== false && !whole && !bridge && contentProfile !== 'only_gaming' && a.outroStart - a.introEnd >= cfg.clip.minSec) {
       const bar = cfg.clip.vpsFallbackBelow ?? 70; const best = Math.max(0, ...cands.map((c) => opportunity(c, oppCtx(c)).score ?? c.score * 100));
-      if (best < bar) { const fb = fallbackCandidates(selIn, selP, cands, Math.max(0, (cfg.clip.fallbackClips ?? 2) - cands.length)); if (fb.length) { cands = [...cands, ...fb].sort((x, y) => x.start - y.start); info('LEGACY MODE: no clip reached the VPS bar - backup clips added (tagged Fallback Generated)', { videoId, bestVps: Math.round(best), bar, added: fb.map((c) => `${c.category}@${Math.round(c.start)}s`) }); } }
+      if (best < bar) { const fb = fallbackCandidates(selIn, selP, cands, Math.max(0, Math.min(cfg.clip.fallbackClips ?? 2, cfg.clip.maxClipsPerVideo > 0 ? cfg.clip.maxClipsPerVideo : Infinity) - cands.length)); if (fb.length) { cands = [...cands, ...fb].sort((x, y) => x.start - y.start); info('LEGACY MODE: no clip reached the VPS bar - backup clips added (tagged Fallback Generated)', { videoId, bestVps: Math.round(best), bar, added: fb.map((c) => `${c.category}@${Math.round(c.start)}s`) }); } }
     }
     // truthful hook candidates (verbatim lines of the clip); the best one replaces the stored hook only when it is clearly stronger
     const hooksByFp = new Map<string, ReturnType<typeof hookCandidates>>();

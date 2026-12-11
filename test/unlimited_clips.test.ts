@@ -14,9 +14,10 @@ test('no arbitrary per-video clip cap: default is 0 (unlimited); channel + reque
   assert.throws(() => cleanConfig({ maxClips: -1 }, () => true), /maxClips/);
 });
 
-test('unlimited (0): a cap of 1 gives 1 clip, 0 gives every qualifying distinct non-overlapping moment', { timeout: 120_000 }, async () => {
+test('unlimited (0): a cap of 1 gives 1 clip, 0 gives every qualifying distinct non-overlapping moment', { timeout: 280_000 }, async () => {
+  // 240 s source: since the audio-energy series is aligned correctly (r108) the 120 s fixture yields exactly 12 distinct moments, so it can no longer tell "no cap" from "cap of 12"; 240 s yields 26
   const cfg = testConfig({ clip: { minSec: 5, maxSec: 8, targetSec: 6, maxClipsPerVideo: 0, minScore: 0.01 } } as never); const s = new Store(cfg.dbPath);
-  const src = join(tmpDir(), 'u.mp4'); await makeFixture(src, 120); const r = await ingestLocal(s, cfg, src);
+  const src = join(tmpDir(), 'u.mp4'); await makeFixture(src, 240); const r = await ingestLocal(s, cfg, src);
   const one = await analyzeVideo(s, cfg, r.videoId, { force: true, maxClips: 1 }); assert.equal(one.candidates, 1);
   const all = await analyzeVideo(s, cfg, r.videoId, { force: true, maxClips: 0 });
   assert.ok(all.candidates > 12, `the old cap of 12 must be gone, got ${all.candidates}`);

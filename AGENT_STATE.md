@@ -129,3 +129,5 @@ State: (100) offload export/run/import, yt-dlp 3-day auto refresh, live probe pa
 - Round 112: facecam pick order fixed + floating cam default ON, OCR watermark rewritten, token health tick. Owner approved ("sari chijen ke liye tumhe approved hai", Dec 10 17:57) and asked for push.
 
 - Round 113: vault (off-repo backup + auto-restore on fresh clone), dangling channel heal, live yt-dlp ladder+upgrade, rerender-unpublished, growth info line. Owner Dec 10 22:18 asked for everything fixed + pushed + backup; real tokens are NOT pushed to GitHub (vault is local, outside the repo).
+
+- Round 114: first full-suite run since r108 -> fixed Legacy-Mode cap bug + 4 stale tests. Next owner action: git pull, restart, `rerender-unpublished --dry`.

@@ -874,3 +874,11 @@ Root causes found by code reading + reproduced by tests (all VERIFIED in sandbox
 - Home: honest "Growth learning x/12" info line (learning needs published clips + 48 h of views; nothing is faked). Existing learning (categories, source bars, DNA, failure diagnosis, reports) unchanged.
 - Tests: vault 2, route_check +1, ytdlp_upgrade 2, rerender_unpublished 1. Related batch 62/62, typecheck clean. NOT VERIFIED ON PHONE. Real YouTube/Meta not reachable from the sandbox.
 - Round 113b: facecam-top layout now matches the owner's reference screenshots: the cam spans the FULL width (cover-cropped, taking the height left after the 16:9 game + caption zone), small top margin so the block stays centred. test/layout_engine.test.ts: the "cam aspect kept" assertion was replaced by "cam spans the full width" (intentional spec change); the margin-balance assertion is UNCHANGED and still passes.
+
+## Round 114 (Dec 11) - FULL suite run + 6 real fixes found by it
+- Full suite on the final code: 819 tests, 813 pass before the fixes below, 5 failures + 1 skipped; all 5 fixed, re-run 20/20 on the affected files. The suite had NOT been run in full since r108, so these were hidden:
+  1. Legacy Mode topped a video up past `maxClips` (cap 1 -> 2 clips): analyzer.ts now caps the backup clips by `maxClipsPerVideo` (REAL BUG, product code).
+  2-4. identity_guard / missing_file / multichannel_upload: fake-YouTube checks looked the upload up by the OLD title `... #Shorts`; platform-native metadata (r108) moves #Shorts into the description. The three tests now set `platformNativeMeta: false` (they test routing/tokens, not titles); assertions unchanged.
+  5. ui.test: clicked tabs `studio`/`analytics` that the 6-tab UI (r102) removed; it now reads the real tab buttons and asserts exactly the 6 tabs (stronger), then loads each tab in a real browser.
+  6. unlimited_clips: with the energy series aligned correctly (r108) a 120 s fixture gives exactly 12 moments (= the old cap number), so it could not tell "no cap" from "cap 12"; fixture is now 240 s (26 moments), assertion `> 12` unchanged. Verified no cap exists: 120 s -> 12, 240 s -> 26.
+- One earlier flaky fail (render "Refusing to overwrite") passed alone twice.

@@ -19,7 +19,7 @@ test('regression: a clip whose output file vanished is NOT failed for good - a r
     store.exec(`INSERT INTO sources(id, kind, uri, channel_id, authorized) VALUES (1,'local','r1',?,1)`, a.id); store.exec(`INSERT INTO videos(id, source_id, path, fingerprint) VALUES (1,1,'/x','f1')`);
     store.exec(`INSERT INTO candidates(id, video_id, start_sec, end_sec, score, fingerprint) VALUES (1,1,0,6,.5,'c1')`);
     store.exec(`INSERT INTO clips(id, candidate_id, output_id, edited_path, qc_pass, metadata_json) VALUES (1,1,'o1',?,1,?)`, file, JSON.stringify({ title: 'Vanished clip #Shorts', description: 'd', tags: ['x'] }));
-    const cfg = loadConfig(process.cwd(), { dataDir, overrides: { automation: { autoQueue: true, maxAdvancePerCycle: 5, blockGenericMetadata: false, unlistedBufferMin: 0, fairShare: false }, gates: { publishEnabled: true } } });
+    const cfg = loadConfig(process.cwd(), { dataDir, overrides: { automation: { platformNativeMeta: false, autoQueue: true, maxAdvancePerCycle: 5, blockGenericMetadata: false, unlistedBufferMin: 0, fairShare: false }, gates: { publishEnabled: true } } });
     for (let i = 0; i < 6; i++) await automationTick(store, cfg);
     const u = store.get<{ state: string; error: string | null }>('SELECT state, error FROM uploads WHERE clip_id=1')!;
     assert.notEqual(u.state, 'FAILED'); assert.match(String(u.error), /NOT_READY: clip file missing/);
