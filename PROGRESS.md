@@ -882,3 +882,7 @@ Root causes found by code reading + reproduced by tests (all VERIFIED in sandbox
   5. ui.test: clicked tabs `studio`/`analytics` that the 6-tab UI (r102) removed; it now reads the real tab buttons and asserts exactly the 6 tabs (stronger), then loads each tab in a real browser.
   6. unlimited_clips: with the energy series aligned correctly (r108) a 120 s fixture gives exactly 12 moments (= the old cap number), so it could not tell "no cap" from "cap 12"; fixture is now 240 s (26 moments), assertion `> 12` unchanged. Verified no cap exists: 120 s -> 12, 240 s -> 26.
 - One earlier flaky fail (render "Refusing to overwrite") passed alone twice.
+
+## Round 115 (Dec 12)
+- Dec 11 recording analysis: 13 QC-pass clips, Published/Uploads 0. Queue only takes clips with metadata_json; audit now names that reason ("metadata baaki") instead of generic "queue ki baari". Home "review" line is info (not warn) when requireReview is off. No gate changed. NOT VERIFIED ON PHONE.
+- r115b: `autopilot off` closes gates.commentsAutoPost but `autopilot on` never reopened it. New owner-run flag `autopilot on --comments --yes` (sets gates.commentsAutoPost + comments.autoReply; praise-only, safety-checked replies). Status now shows comments=. Nothing is enabled by the agent.

@@ -15,8 +15,8 @@ export function parseDelay(raw: string): Delay {
   return { minMin: a, maxMin: b };
 }
 
-const BOOL = new Set(['--yes', '--review', '--publish', '--approve', '--auto-approve', '--public', '--auto-public', '--unlisted']);
-const RISKY = ['--publish', '--approve', '--auto-approve', '--public', '--auto-public'];
+const BOOL = new Set(['--yes', '--review', '--publish', '--approve', '--auto-approve', '--public', '--auto-public', '--unlisted', '--comments']);
+const RISKY = ['--comments', '--publish', '--approve', '--auto-approve', '--public', '--auto-public'];
 export const DEFAULT_PUBLIC_DELAY: Delay = { minMin: 10, maxMin: 10 };
 
 export interface Parsed { patch: Record<string, unknown>; yes: boolean; summary: string[] }
@@ -46,12 +46,13 @@ export function parseAutopilotOn(args: string[]): Parsed {
     automation.autoPublic = { enabled: true, ...d }; gates.publishEnabled = true; gates.publicVisibilityAllowed = true;
     summary.push(`auto PUBLIC after ${d.minMin === d.maxMin ? d.minMin + 'm' : d.minMin + '-' + d.maxMin + 'm'}${delayRaw ? '' : ' (default delay)'}`);
   }
-  const patch: Record<string, unknown> = { automation }; if (Object.keys(gates).length) patch.gates = gates;
+  if (flags.has('--comments')) { gates.commentsAutoPost = true; summary.push('comments auto-reply (praise only, safety-checked)'); }
+  const patch: Record<string, unknown> = { automation }; if (flags.has('--comments')) patch.comments = { autoReply: true }; if (Object.keys(gates).length) patch.gates = gates;
   return { patch, yes, summary };
 }
 
 /** One-line human summary of what is actually in effect (CLI status + dashboard). */
-export function effectiveSummary(a: { autoQueue?: boolean; autoApprove?: boolean; requireReview?: boolean; unlistedFirst?: boolean; autoPublic?: { enabled?: boolean; minMin?: number; maxMin?: number } }, g: { publishEnabled?: boolean; publicVisibilityAllowed?: boolean }): string {
+export function effectiveSummary(a: { autoQueue?: boolean; autoApprove?: boolean; requireReview?: boolean; unlistedFirst?: boolean; autoPublic?: { enabled?: boolean; minMin?: number; maxMin?: number } }, g: { publishEnabled?: boolean; publicVisibilityAllowed?: boolean; commentsAutoPost?: boolean }): string {
   const ap = a.autoPublic?.enabled ? `auto-public after ${a.autoPublic.minMin === a.autoPublic.maxMin ? a.autoPublic.minMin + 'm' : a.autoPublic.minMin + '-' + a.autoPublic.maxMin + 'm'}` : 'auto-public OFF';
-  return `queue ${a.autoQueue ? 'ON' : 'off'} · approve ${a.autoApprove ? 'policy' : 'manual'} · review ${a.requireReview ? 'required' : 'not required'} · ${a.unlistedFirst || a.autoPublic?.enabled ? 'unlisted-first' : 'unlisted-first (default)'} · ${ap} · gates publish=${!!g.publishEnabled} public=${!!g.publicVisibilityAllowed}`;
+  return `queue ${a.autoQueue ? 'ON' : 'off'} · approve ${a.autoApprove ? 'policy' : 'manual'} · review ${a.requireReview ? 'required' : 'not required'} · ${a.unlistedFirst || a.autoPublic?.enabled ? 'unlisted-first' : 'unlisted-first (default)'} · ${ap} · gates publish=${!!g.publishEnabled} public=${!!g.publicVisibilityAllowed} comments=${!!g.commentsAutoPost}`;
 }

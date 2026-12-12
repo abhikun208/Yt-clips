@@ -91,9 +91,9 @@ export function publishAudit(store: Store, cfg: Config, now = new Date()): Publi
     add('bad', `${n} upload(s) atke: ${w}${retryNote}${ageNote}`, sample?.fix);
   }
 
-  const ready = store.all<{ id: number; review: string | null }>(`SELECT c.id, c.review FROM clips c WHERE c.qc_pass=1 AND c.edited_path IS NOT NULL AND COALESCE(c.review,'')<>'rejected' AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id)`);
+  const ready = store.all<{ id: number; review: string | null; meta: number }>(`SELECT c.id, c.review, (c.metadata_json IS NOT NULL) AS meta FROM clips c WHERE c.qc_pass=1 AND c.edited_path IS NOT NULL AND COALESCE(c.review,'')<>'rejected' AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id)`);
   const reasons: Record<string, number> = {}; const bump = (k: string) => { reasons[k] = (reasons[k] ?? 0) + 1; };
-  for (const c of ready) { const ed = editorialQc(store, c.id); if (!ed.ok) { bump('editorial QC hold'); continue; } const sp = sourceOfClip(store, c.id); const own = sourceAllows(store, sp, null, 'youtube_shorts'); if (!own.ok) { bump('source permission (own channel off)'); continue; } bump(gates.autoQueue ? 'queue ki baari (agle loop me jayegi)' : 'autoQueue off'); }
+  for (const c of ready) { if (!c.meta) { bump('metadata (title/caption) abhi bani nahi - AI key/network check karo, job khud retry karegi'); continue; } const ed = editorialQc(store, c.id); if (!ed.ok) { bump('editorial QC hold'); continue; } const sp = sourceOfClip(store, c.id); const own = sourceAllows(store, sp, null, 'youtube_shorts'); if (!own.ok) { bump('source permission (own channel off)'); continue; } bump(gates.autoQueue ? 'queue ki baari (agle loop me jayegi)' : 'autoQueue off'); }
   if (ready.length) add(gates.autoQueue ? 'info' : 'warn', `${ready.length} QC-pass clip(s) ka abhi koi upload job nahi: ${Object.entries(reasons).map(([k, n]) => `${k}: ${n}`).join(', ')}`, gates.autoQueue ? undefined : 'autoQueue on karo ya clips ko manually queue karo.');
   const published = uploads.PUBLISHED ?? 0; if (published === 0 && (stuck.length || ready.length)) add('info', 'Abhi tak koi upload PUBLISHED nahi hua.');
   const blocked = lines.some((l) => l.level === 'bad') || mode !== 'PUBLIC';

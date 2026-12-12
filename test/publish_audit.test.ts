@@ -38,3 +38,10 @@ test('END TO END: with PUBLISH_MODE=PUBLIC + gates open + autoQueue, a QC-passed
     assert.equal(publishAudit(store, cfg).uploads.PUBLISHED, 1);
   } finally { srv.close(); process.env = old; }
 });
+
+test('audit: QC-pass clip without metadata is reported as "metadata baaki", not a generic queue wait', () => {
+  const store = new Store(':memory:'); seed(store, '/x.mp4'); store.exec(`UPDATE clips SET metadata_json=NULL`);
+  const cfg = loadConfig(process.cwd(), { dataDir: tmpDir(), overrides: { automation: { autoQueue: true, platforms: ['telegram'] } } });
+  const a = publishAudit(store, cfg);
+  assert.match(a.lines.map((l) => l.text).join('\n'), /metadata \(title\/caption\) abhi bani nahi/);
+});

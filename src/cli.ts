@@ -163,7 +163,7 @@ async function main(): Promise<number> {
       } else if (sub === 'off') { if (args.some((x) => x !== '--yes')) throw new Error(`unsupported flag(s) for "autopilot off": ${args.join(' ')}`); updateOwnerConfig(cfg, { automation: { autoQueue: false, autoApprove: false, autoPublic: { enabled: false } }, gates: { publishEnabled: false, publicVisibilityAllowed: false, commentsAutoPost: false } }); console.log('autopilot OFF (all gates closed)'); }
       else if (sub !== 'status') throw new Error(`unknown autopilot subcommand "${sub}" (on | off | status)`);
       else if (args.length) throw new Error(`"autopilot status" takes no flags (got ${args.join(' ')})`);
-      const c2 = loadConfig(); const { effectiveSummary } = await import('./autopilot/flags.ts'); console.log('EFFECTIVE:', effectiveSummary(c2.automation, c2.gates)); console.log(JSON.stringify({ automation: c2.automation, gates: c2.gates }, null, 2)); return 0;
+      const c2 = loadConfig(); const { effectiveSummary } = await import('./autopilot/flags.ts'); console.log('EFFECTIVE:', effectiveSummary(c2.automation, c2.gates)); console.log(JSON.stringify({ automation: c2.automation, gates: c2.gates, comments: { autoReply: !!c2.comments.autoReply } }, null, 2)); return 0;
     }
     if (cmd === 'tick') { console.log(await automationTick(s, cfg)); return 0; }
     if (cmd === 'platforms') { console.table(platformStatus(s, cfg)); return 0; }

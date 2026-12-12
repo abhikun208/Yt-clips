@@ -59,3 +59,12 @@ test('end-to-end (fake YouTube): unlisted first → persisted random delay survi
     const again = await automationTick(store, cfg, new Date(t0.getTime() + 60 * 60_000)); assert.equal(again.published, 0); assert.equal(again.queued, 0, 'no duplicate publishing');
   } finally { await f.close(); for (const k of Object.keys(process.env)) if (!(k in old)) delete process.env[k]; Object.assign(process.env, old); }
 });
+
+test('autopilot on --comments: needs --yes, opens commentsAutoPost + comments.autoReply, and is shown in the summary', () => {
+  assert.throws(() => parseAutopilotOn(['--comments']), /--yes/);
+  const p = parseAutopilotOn(['--comments', '--yes']);
+  assert.equal((p.patch.gates as { commentsAutoPost: boolean }).commentsAutoPost, true);
+  assert.deepEqual(p.patch.comments, { autoReply: true });
+  assert.match(effectiveSummary({}, { commentsAutoPost: true }), /comments=true/);
+  assert.equal(parseAutopilotOn(['--yes', '--publish']).patch.comments, undefined);
+});
