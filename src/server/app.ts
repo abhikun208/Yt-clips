@@ -1,5 +1,6 @@
 import { fixNow } from '../ops/fixnow.ts';
 import { createServer, type IncomingMessage, type ServerResponse, type Server } from 'node:http';
+import { spawnSync } from 'node:child_process';
 import { createWriteStream, createReadStream, existsSync, statSync, mkdirSync, rmSync, writeFileSync, readFileSync, readdirSync, unlinkSync } from 'node:fs';
 import { pipeline } from 'node:stream/promises';
 import { timingSafeEqual, randomUUID, randomBytes, createHash } from 'node:crypto';
@@ -342,6 +343,19 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
         for (const f of [c.edited_path, c.thumbnail_path]) if (f) { try { rmSync(f, { force: true }); } catch { /* already gone */ } }
         return json(res, 200, { ok: true }); } }
       if (p === '/api/claims' && m === 'GET') return json(res, 200, claimSummary(store));
+      { const im = p.match(/^\/api\/clips\/(\d+)\/inspect(\.jpg)?$/); if (im && req.method === 'GET') { // Facecam Inspector: what the facecam/layout stage decided for this clip + a source or final frame with the chosen box drawn on it
+          const row = store.get<{ edited_path: string | null; manifest_path: string | null; qc_json: string | null; start_sec: number; end_sec: number; path: string }>(`SELECT c.edited_path, c.manifest_path, c.qc_json, k.start_sec, k.end_sec, v.path FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id WHERE c.id=?`, Number(im[1]));
+          if (!row) return json(res, 404, { error: 'clip nahi mila' });
+          let man: { layout?: string; detection?: { rect: { x: number; y: number; w: number; h: number } | null } | null; qcReport?: unknown } = {}; try { if (row.manifest_path) man = JSON.parse(readFileSync(row.manifest_path, 'utf8')); } catch { /* old clip without manifest */ }
+          let rep: unknown = man.qcReport ?? null; if (!rep && row.qc_json) { try { rep = (JSON.parse(row.qc_json) as { report?: unknown }).report ?? null; } catch { rep = null; } }
+          const dur = Math.max(1, row.end_sec - row.start_sec);
+          if (!im[2]) return json(res, 200, { clipId: Number(im[1]), layout: man.layout ?? null, detection: man.detection ?? null, report: rep, window: { start: row.start_sec, end: row.end_sec, duration: dur }, sourceAvailable: existsSync(row.path), finalAvailable: !!row.edited_path && existsSync(row.edited_path), note: rep ? undefined : 'Is clip ka report nahi hai (purana render): rerender karne par ban jayega.' });
+          const q = new URL(req.url ?? '/', 'http://x').searchParams; const t = Math.min(dur - 0.05, Math.max(0, Number(q.get('t')) || 0)); const which = q.get('which') === 'final' ? 'final' : 'source';
+          const file = which === 'final' ? row.edited_path : row.path; if (!file || !existsSync(file)) return json(res, 404, { error: `${which} file maujood nahi` });
+          const r = man.detection?.rect; const vf = which === 'source' && r ? `drawbox=x=iw*${r.x.toFixed(4)}:y=ih*${r.y.toFixed(4)}:w=iw*${r.w.toFixed(4)}:h=ih*${r.h.toFixed(4)}:color=red@0.9:t=6,scale=720:-2` : 'scale=720:-2';
+          const out = spawnSync('ffmpeg', ['-v', 'error', '-ss', String(which === 'source' ? row.start_sec + t : t), '-i', file, '-frames:v', '1', '-vf', vf, '-q:v', '4', '-f', 'image2pipe', '-c:v', 'mjpeg', '-'], { maxBuffer: 8 * 1024 * 1024, timeout: 20_000 });
+          if (out.status !== 0 || !out.stdout?.length) return json(res, 500, { error: 'frame nikalne me ffmpeg fail' });
+          res.writeHead(200, { 'content-type': 'image/jpeg', 'cache-control': 'no-store' }); return void res.end(out.stdout); } }
       { const cm = p.match(/^\/api\/clips\/(\d+)\/claim$/); if (cm && req.method === 'POST') { const b = JSON.parse((await readBody(req, 4096)).toString('utf8') || '{}') as { kind: ClaimKind; ranges?: unknown; note?: string }; try { const cr = await recordClaim(store, Number(cm[1]), b); if (cr.sourcePaused) void notify(store, cfg, `srcpause:${cr.sourceId}`, `Source #${cr.sourceId} paused after ${cr.sourceClaims} copyright claims.`); return json(res, 200, cr); } catch (e) { const msg = (e as Error).message; return json(res, /^not found/.test(msg) ? 404 : 400, { error: msg }); } } }
       if (p === '/api/doctor' && m === 'GET') return json(res, 200, { report: lastDoctor_(store) });
       { const pm = p.match(/^\/api\/sources\/(\d+)\/upload-policy$/); if (pm) { const sid = Number(pm[1]); if (m === 'GET') return json(res, 200, { policy: getSourcePolicy(store, sid), allowedPlatforms: getAllowedPlatforms(store, sid), mappings: listSourceMappings(store, sid), ownChannel: store.get<{ slug: string }>('SELECT ch.slug FROM sources s JOIN channels ch ON ch.id=COALESCE(s.channel_id, ?) WHERE s.id=?', mainChannel(store).id, sid)?.slug ?? null }); if (m === 'POST') { const b = JSON.parse((await readBody(req, 1024)).toString('utf8') || '{}') as { mode?: string; skipOwn?: boolean; allowedPlatforms?: string[] | null }; try { if (b.allowedPlatforms !== undefined) setAllowedPlatforms(store, sid, b.allowedPlatforms); return json(res, 200, { ok: true, policy: b.mode !== undefined || b.skipOwn !== undefined ? setSourcePolicy(store, sid, b) : getSourcePolicy(store, sid), allowedPlatforms: getAllowedPlatforms(store, sid) }); } catch (e) { const msg = (e as Error).message; return json(res, /^not found/.test(msg) ? 404 : 400, { error: msg }); } } } }

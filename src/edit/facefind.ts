@@ -105,3 +105,20 @@ export function detectFloatingFacecam(path: string, duration: number, minConfide
 export function pickFacecam<T extends { zone: string | null; note?: string }, F extends { zone: string | null }>(corner: T, floating: F | null | undefined): T | F {
   const weak = !corner.zone || /weak/.test(corner.note ?? ''); return weak && floating?.zone ? floating : corner;
 }
+
+/** Frames from ONE clip window of the source (scene-wise re-detection: a camera can appear, move or vanish between scenes, so the whole-video guess is re-checked on the clip's own seconds). */
+export function sampleRgb(path: string, startSec: number, durSec: number, n = 8): Uint8Array[] {
+  const dur = Math.max(2, durSec), fps = n / dur;
+  const r = spawnSync('ffmpeg', ['-v', 'error', '-ss', String(Math.max(0, startSec)), '-t', String(dur), '-i', path, '-an', '-vf', `fps=${fps.toFixed(4)},scale=${FW}:${FH}:flags=area`, '-pix_fmt', 'rgb24', '-f', 'rawvideo', '-frames:v', String(n), '-'], { maxBuffer: 64 * 1024 * 1024, timeout: 60_000 });
+  const sz = FW * FH * 3, out: Uint8Array[] = []; if (r.status !== 0 || !r.stdout?.length) return out; for (let o = 0; o + sz <= r.stdout.length; o += sz) out.push(new Uint8Array(r.stdout.subarray(o, o + sz))); return out;
+}
+export interface WindowVerdict { action: 'kept' | 'switched' | 'appeared' | 'unverified' | 'none'; note: string; found: (FacecamGuess & { why?: string }) | null }
+const ovl = (a: { x: number; y: number; w: number; h: number }, b: { x: number; y: number; w: number; h: number }): number => { const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)), iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)), i = ix * iy; return i / (a.w * a.h + b.w * b.h - i || 1); };
+/** pure: whole-video camera box (or null) + what the finders see inside this clip's window -> keep / switch / appeared / unverified. A window finding below 75 % never replaces anything (a dim cam is often invisible to the finders), so a valid prior is only flagged "unverified", never dropped on silence. */
+export function reconcileWindow(prior: { x: number; y: number; w: number; h: number } | null, frames: Uint8Array[], minConfidence = 0.75): WindowVerdict {
+  if (frames.length < 4) return { action: prior ? 'unverified' : 'none', note: 'too few frames in this clip window', found: null };
+  const a = findStableBox(frames, minConfidence); const found = a.zone ? a : findFloatingFacecam(frames, minConfidence);
+  if (!found.zone || !found.rect || found.confidence < minConfidence) return { action: prior ? 'unverified' : 'none', note: prior ? 'camera not confirmed inside this clip window (kept, flagged)' : 'no camera in this clip window', found: null };
+  if (!prior) return { action: 'appeared', note: 'camera found in this clip window although the whole-video scan had none', found };
+  return ovl(prior, found.rect) >= 0.4 ? { action: 'kept', note: 'camera confirmed in this clip window', found } : { action: 'switched', note: `scene change: camera is elsewhere in this clip window (${found.zone}), whole-video box not used`, found };
+}
