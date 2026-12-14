@@ -4,6 +4,7 @@ import { guessLanguage } from '../analysis/transcript.ts';
 import { realHook } from '../seo/hook.ts';
 import { transcribeVideo, sttPrompt } from '../analysis/stt.ts';
 import { detectFacecam, type FacecamGuess } from './facecamdetect.ts';
+import { centralBox } from './facefind.ts';
 import { adviseFraming, type FramingAdvice } from '../framing/advisor.ts';
 import { isInterlaced, hasBurnedSubs, bottomBandBusy } from './sourcecheck.ts';
 import { ensureLocal } from '../storage/cloud.ts';
@@ -206,6 +207,7 @@ export async function renderCandidate(store: Store, cfgIn: Config, candidateId: 
       const key = `facecam:${c.video_id}`; const cached = store.get<{ v: string }>('SELECT v FROM kv WHERE k=?', key)?.v; let g = cached ? JSON.parse(cached) as FacecamGuess : null;
       if (!g) { g = await detectFacecam(editSrc, m.duration, cfg.edit.facecamMinConfidence ?? 0.7); if ((!g.zone || /weak/.test((g as { note?: string }).note ?? '')) && cfg.edit.floatingFacecam !== false) { const { detectFloatingFacecam, pickFacecam } = await import('./facefind.ts'); g = pickFacecam(g as FacecamGuess & { note?: string }, detectFloatingFacecam(editSrc, m.duration)) as FacecamGuess; } /* a weak corner guess ("weak edges + face inside") must never beat the precise border-box finder: it cut the wrong part of the picture */ store.exec('INSERT INTO kv(k, v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', key, JSON.stringify(g)); info('facecam auto-detect', { video: c.video_id, zone: g.zone, confidence: g.confidence, scores: g.scores }); }
       const cl = classifyLayout({ gaming: chan.profile === 'gaming', cam: { zone: g.zone, confidence: g.confidence, hasHint: !!g.hint }, minConfidence: cfg.edit.facecamMinConfidence ?? 0.7 }); layoutClass = cl.cls; info('layout class', { video: c.video_id, cls: cl.cls, reason: cl.reason });
+      if (g.zone && g.rect && centralBox(g.rect)) { warn('facecam box ignored: it is in the middle of the picture (player character, not a camera)', { video: c.video_id, rect: g.rect }); g = { ...g, zone: null, rect: null }; }
       if (g.zone && g.rect) { const p = 0.012; const x = Math.max(0, g.rect.x - p), y = Math.max(0, g.rect.y - p); facecam = { x, y, w: Math.min(1 - x, g.rect.w + 2 * p), h: Math.min(1 - y, g.rect.h + 2 * p) }; reframe = 'facecam_top'; reframeNote = `layout A: auto facecam ${g.zone} (${Math.round(g.confidence * 100)}%)`; }
       else reframeNote = `layout ${cl.cls}: ${cl.reason}`;
     } catch (e) { warn('facecam auto-detect failed, normal layout', { err: (e as Error).message }); }

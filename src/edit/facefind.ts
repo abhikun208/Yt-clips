@@ -8,6 +8,8 @@ import type { FacecamGuess } from './facecamdetect.ts';
  * Result has the same shape as FacecamGuess (zone = nearest corner, only a label; the renderer uses `rect`). Heuristic: tuned on synthetic frames + owner screenshots, other footage UNVERIFIED.
  */
 export const FW = 192, FH = 108;
+/** A real facecam sits toward an edge/corner. A box whose centre is in the middle of the picture is the player's own character/avatar (third-person games keep it steady at screen centre), never a camera: covering it with black and cropping it to the top is exactly the wrong clip. */
+export const centralBox = (r: { x: number; y: number; w: number; h: number }): boolean => { const cx = r.x + r.w / 2, cy = r.y + r.h / 2; return cx > 0.25 && cx < 0.75 && cy > 0.2 && cy < 0.62; };
 const isSkin = (r: number, g: number, b: number): boolean => { const Y = 0.299 * r + 0.587 * g + 0.114 * b, cb = 128 - 0.1687 * r - 0.3313 * g + 0.5 * b, cr = 128 + 0.5 * r - 0.4187 * g - 0.0813 * b; return Y > 45 && cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173 && r > g && r > b; };
 
 /** pure core: RGB frames (FW*FH*3 bytes each) -> facecam anywhere, or zone:null */
@@ -44,6 +46,7 @@ export function findFloatingFacecam(frames: Uint8Array[], minConfidence = 0.6): 
   const stab = (() => { let s = 0, c = 0; for (let y = best.y0; y <= best.y1; y++) for (let x = best.x0; x <= best.x1; x++) { s += hits[y * FW + x]!; c++; } return s / Math.max(1, c); })(); // how steadily the face is there (0.7..1)
   const confidence = Math.round(Math.min(1, 0.45 + stab * 0.35 + Math.min(1, best.n / 160) * 0.2) * 100) / 100;
   const rect = { x: x0 / FW, y: y0 / FH, w: w / FW, h: h / FH }; const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
+  if (centralBox(rect)) return null;
   return { zone: (cy < 0.5 ? 't' : 'b') + (cx < 0.5 ? 'l' : 'r') as 'tl', confidence, rect, scores: { floating: confidence }, frames: frames.length };
   }
 }
@@ -83,6 +86,7 @@ export function findStableBox(rgb: Uint8Array[], minConfidence = 0.6): FacecamGu
   const w = best.x1 - best.x0, h = best.y1 - best.y0; const confidence = Math.round(Math.min(1, best.s * 0.8 + Math.min(1, sin / 0.06) * 0.2) * 100) / 100;
   if (confidence < minConfidence) return none('low confidence', confidence);
   const rect = { x: best.x0 / FW, y: best.y0 / FH, w: w / FW, h: h / FH }; const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
+  if (centralBox(rect)) return none('box is in the middle of the picture - not a camera');
   return { zone: (cy < 0.5 ? 't' : 'b') + (cx < 0.5 ? 'l' : 'r') as 'tl', confidence, rect, scores: { border: confidence }, frames: rgb.length };
 }
 

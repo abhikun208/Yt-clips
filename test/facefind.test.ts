@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { findFloatingFacecam, findStableBox, FW, FH } from '../src/edit/facefind.ts';
+import { findFloatingFacecam, findStableBox, centralBox, FW, FH } from '../src/edit/facefind.ts';
 
 // synthetic frame: moving coloured "gameplay" noise + an optional facecam (dark room, bordered, skin-tone head) at ANY place
 function frame(seed: number, cam?: { x: number; y: number; w: number; h: number }): Uint8Array {
@@ -41,4 +41,14 @@ test('pickFacecam: weak corner guess loses to the border-box finder, strong corn
   assert.equal(pickFacecam({ zone: null }, fl), fl);
   const strong = { zone: 'tr' }; assert.equal(pickFacecam(strong, fl), strong);
   const none = { zone: null }; assert.equal(pickFacecam(none, { zone: null }), none); assert.equal(pickFacecam(none, null), none);
+});
+
+test('a steady "face" in the MIDDLE of the picture (player avatar in a third-person game) is never taken as the facecam', () => {
+  const mid = { x: 70, y: 28, w: 50, h: 40 }; // centre ~ (0.49, 0.47)
+  assert.equal(centralBox({ x: mid.x / FW, y: mid.y / FH, w: mid.w / FW, h: mid.h / FH }), true);
+  const fr = [0, 1, 2, 3, 4, 5, 6, 7].map((i) => frame(i, mid));
+  assert.equal(findFloatingFacecam(fr).zone, null, 'steady-face blob in the centre rejected');
+  assert.equal(findStableBox(fr).zone, null, 'bordered box in the centre rejected');
+  assert.equal(centralBox({ x: 0.7, y: 0.02, w: 0.28, h: 0.33 }), false, 'top-right cam stays valid');
+  assert.equal(centralBox({ x: 0.35, y: 0.6, w: 0.3, h: 0.35 }), false, 'bottom-middle cam stays valid');
 });
