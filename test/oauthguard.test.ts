@@ -105,3 +105,12 @@ test('Instagram media base: PUBLIC_URL, else saved https link (hand-started clou
 });
 
 test('media base never becomes a github.io (login relay) link, even if it was typed into "Link save"', () => { const old = process.env.PUBLIC_URL; delete process.env.PUBLIC_URL; try { setSavedBase('https://abhikun208.github.io'); assert.equal(mediaBase(), undefined); } finally { setSavedBase(null); if (old !== undefined) process.env.PUBLIC_URL = old; } });
+
+test('mediaBase ignores an invalid/relay PUBLIC_URL (github.io page with a path) and falls back to the tunnel - Instagram must never fetch a clip from the login relay', async () => {
+  const { mediaBase } = await import('../src/publish/oauthguard.ts'); const old = process.env.PUBLIC_URL;
+  try {
+    process.env.PUBLIC_URL = 'https://abhikun208.github.io/Yt-clips/oauth-relay.html'; assert.equal(mediaBase(), undefined);
+    process.env.PUBLIC_URL = 'https://abhikun208.github.io'; assert.equal(mediaBase(), undefined);
+    process.env.PUBLIC_URL = 'https://clips.example.com'; assert.equal(mediaBase(), 'https://clips.example.com');
+  } finally { if (old === undefined) delete process.env.PUBLIC_URL; else process.env.PUBLIC_URL = old; }
+});

@@ -56,3 +56,12 @@ test('fresh clone: account mapped to channel "anime-akkio" but the DB has no suc
   assert.ok(s.get('SELECT 1 FROM channels WHERE slug=?', 'anime-akkio')); assert.equal(healDanglingChannels(s, true).length, 0, 'idempotent');
   assert.ok(s.get<{ n: number }>(`SELECT COUNT(*) n FROM channels`)!.n >= 2, 'main + recreated, nothing removed');
 });
+
+test('automationTick itself heals a dangling channel_slug (no waiting for the hourly adopt) so "route not queued" stops after a restart', async () => {
+  const { automationTick } = await import('../src/publish/service.ts');
+  const { cfg, s } = world(); s.exec(`UPDATE destinations SET channel_slug='anime-akkio' WHERE id IN ('fb:P1')`);
+  assert.equal(s.get('SELECT 1 FROM channels WHERE slug=?', 'anime-akkio'), undefined);
+  await automationTick(s, cfg);
+  assert.ok(s.get('SELECT 1 FROM channels WHERE slug=?', 'anime-akkio'), 'channel recreated by the tick');
+  const { routeDiagnostics } = await import('../src/publish/service.ts'); assert.ok(!routeDiagnostics(s, cfg).some((d) => /no channel with that slug/.test(d.verdict)));
+});

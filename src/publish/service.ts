@@ -34,7 +34,7 @@ import { planFromStore, reserveSlot } from '../schedule/analytics.ts';
 import { publicAtFor } from '../autopilot/engine.ts';
 import { destinationBlock, destinationFor, destinationBlockById, stampUpload } from '../accounts/destinations.ts';
 import { getChannel, listChannels, scheduleFor, ytSecretName, mainChannel, type Channel } from '../channels.ts';
-import { info } from '../util/log.ts';
+import { info, warn } from '../util/log.ts';
 import { execFileSync } from 'node:child_process';
 import { categoryWeights, updateCategoryWeights } from '../analytics/learn.ts';
 import { overrideFactors } from '../analysis/review.ts';
@@ -247,6 +247,7 @@ export function queueRoutedClips(store: Store, cfg: Config, r: TickResult): void
 
 export async function automationTick(store: Store, cfg: Config, now = new Date()): Promise<TickResult> {
   const r: TickResult = { queued: 0, advanced: 0, published: 0, blocked: {}, errors: [] };
+  try { const { healDanglingChannels } = await import('../accounts/adopt.ts'); for (const h of healDanglingChannels(store, true)) if (h.created) info('routing: channel for saved account mapping recreated', { slug: h.slug, name: h.name }); else warn('routing: could not recreate channel for saved mapping', { slug: h.slug }); } catch (e) { warn('routing: heal skipped', { err: (e as Error).message }); } // every tick (cheap SELECT): a saved channel_slug without a channels row must not wait for the hourly adopt
   try { // analytics loop auto-wire: every 6h refresh category SELECTION weights from real results (>=8 judged clips per category). Never touches schedule/route policy; each change is logged with its reason.
     store.exec(`INSERT OR IGNORE INTO kv(k,v) VALUES('learn:catw:last','0')`);
     const stamp = now.getTime(); // atomic compare-and-set: only ONE overlapping tick/process wins the 6h window (the others see changes=0 and skip)
