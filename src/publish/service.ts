@@ -455,6 +455,7 @@ export const isGenericSql = (a: string) => `(json_extract(${a}.metadata_json,'$.
 export async function channelVideos(store: Store, cfg: Config, ch: Channel) {
   const tp = tokenFor(cfg, ch); if (!tp.connected()) throw new Error('Is channel ka YouTube connect nahi hai');
   const vids = await new YouTubeAdapter(store, tp).listMyVideos(30);
+  recordYoutubeViews(store, vids);
   return { videos: vids.map((v) => ({ ...v, genericTitle: /Josh Wala Moment/i.test(v.title) })), note: 'Content ID claim / "Partially blocked" sirf YouTube Studio mein dikhta hai; YouTube ka API ye nahi deta. rejectionReason/failureReason yahan dikhte hain.' };
 }
 
@@ -512,4 +513,17 @@ export function sourceQueueFull(store: Store, cfg: Config, sourceId: number): bo
   for (const r of store.all<{ platform: string; slug: string | null }>(`SELECT r.platform, d.channel_slug slug FROM source_routes r JOIN destinations d ON d.id=r.account_id WHERE r.source_id=? AND r.enabled=1`, sourceId)) { const c = r.slug ? chans.get(r.slug) : undefined; if (c) targets.push({ ch: c, platform: r.platform }); else return false; /* a route we cannot judge: never pause on a guess */ }
   for (const m of store.all<{ channel_id: number; platform: string }>(`SELECT channel_id, platform FROM source_destinations WHERE source_id=? AND enabled=1`, sourceId)) { const c = byId.get(m.channel_id); if (c) targets.push({ ch: c, platform: m.platform }); }
   return targets.length > 0 && targets.every((t) => targetFull(store, cfg, t.ch.id, t.platform, channelQuota(store, cfg, t.ch, t.platform).cap).full);
+}
+
+/** Views the owner can already see in "Status pull" are also written to analytics, so learning/insights never say "unavailable" for a video YouTube reported. Only uploads we published (remote_id known); never invents data. */
+export function recordYoutubeViews(store: Store, vids: { id: string; views: number | null; comments: number | null; likes: number | null }[]): number {
+  let n = 0;
+  for (const v of vids) {
+    if (v.views == null) continue;
+    const u = store.get<{ remote_id: string; channel_id: number | null; published_at: string | null }>(`SELECT u.remote_id, u.channel_id, u.updated_at AS published_at FROM uploads u WHERE u.remote_id=? AND u.platform='youtube_shorts' AND u.state IN ('PUBLISHED','ANALYTICS_WAIT','ANALYZING','LEARNING','NEXT_CYCLE')`, v.id); if (!u) continue;
+    store.exec(`INSERT INTO analytics_snapshots(platform, remote_id, published_at, views, likes, comments) VALUES ('youtube_shorts',?,?,?,?,?)`, v.id, u.published_at, v.views, v.likes, v.comments);
+    if (u.published_at) store.exec(`INSERT INTO analytics(platform, published_at, views, note, channel_id) VALUES ('youtube_shorts',?,?, 'api', ?) ON CONFLICT(platform, published_at) DO UPDATE SET views=excluded.views, channel_id=COALESCE(excluded.channel_id, analytics.channel_id)`, u.published_at, v.views, u.channel_id);
+    n++;
+  }
+  return n;
 }

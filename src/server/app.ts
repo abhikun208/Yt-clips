@@ -74,6 +74,7 @@ import { diagnose } from '../analytics/failure.ts';
 import { channelDnaFor } from '../analytics/dna.ts';
 import { buildReport } from '../analytics/report.ts';
 import { createExperiment, listExperiments, addObservation, concludeExperiment, observeFromStudio } from '../analytics/experiments.ts';
+import { liteMode } from '../config.ts';
 import { collectAnalytics, analyticsSummary, analyticsBreakdown } from '../analytics/collect.ts';
 import { titleTestTick, funnelTick, listTitleTests } from '../publish/titletest.ts';
 import { PLATFORMS, platformInfo, saveCredentials, credentialsConfigured, markPosted } from '../publish/direct.ts';
@@ -767,7 +768,7 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
       try { resumeStudio(store, cfg, o.studioDeps); } catch { /* studio tables missing is impossible after migrate; never block start */ }
       server.listen(o.port ?? Number(process.env.PORT ?? 8080), host, () => {
         const port = (server.address() as { port: number }).port;
-        if (o.autoRun ?? process.env.AUTO_RUN !== '0') { const every = (o.loopSeconds ?? Number(process.env.LOOP_SECONDS ?? 30)) * 1000; timer = setInterval(() => { if (!stopping) void runOnce(); }, every); void runOnce(); }
+        if (o.autoRun ?? process.env.AUTO_RUN !== '0') { const every = (o.loopSeconds ?? Number(process.env.LOOP_SECONDS ?? (liteMode() ? 60 : 30))) * 1000; timer = setInterval(() => { if (!stopping) void runOnce(); }, every); void runOnce(); }
         try { const sf = autoBackup(store, cfg.dataDir); if (!sf.integrity.ok) warn('DATABASE INTEGRITY PROBLEM', { detail: sf.integrity.detail, fix: 'backups-auto/ me last good snapshot hai: server band karke data/yt-clips.db ko usse badal do' }); setInterval(() => { try { autoBackup(store, cfg.dataDir); } catch { /* next time */ } }, 3_600_000).unref(); } catch { /* optional */ }
         info('server listening', { host, port, auth: token ? 'token' : 'none(loopback)', autoRun: !!timer }); ok(port);
       try { installModelHealing(cfg, (m) => warn('ai model self-heal', { m })); } catch { /* optional */ }

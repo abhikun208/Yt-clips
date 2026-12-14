@@ -39,7 +39,7 @@ test('Sources tab: one tap on an account chip adds the route, a second tap turns
   try {
     const { Store } = await import('../src/db.ts'); const { loadConfig } = await import('../src/config.ts'); const st = new Store(loadConfig(process.cwd(), { dataDir }).dbPath);
     const { SecretStore } = await import('../src/publish/secrets.ts'); const sec = new SecretStore(join(dataDir, 'secrets'), undefined);
-    for (const [id, pf, nm] of [['fb:1', 'facebook', 'Team Shinzooo'], ['ig:2', 'instagram', 'Team Shinzooo IG']]) st.exec(`INSERT INTO destinations(id, platform, external_id, name, secret_ref, status) VALUES (?,?,?,?,?, 'connected')`, id, pf, id, nm, 'ref-' + pf), sec.write('ref-' + pf, { access_token: 'x', page_id: '1', ig_user_id: '2' });
+    for (const [id, pf, nm] of [['fb:1', 'facebook', 'Team Shinzooo'], ['ig:2', 'instagram', 'Team Shinzooo IG']] as [string, string, string][]) st.exec(`INSERT INTO destinations(id, platform, external_id, name, secret_ref, status) VALUES (?,?,?,?,?, 'connected')`, id, pf, id, nm, 'ref-' + pf!), sec.write('ref-' + pf!, { access_token: 'x', page_id: '1', ig_user_id: '2' });
     const src = await (await fetch(base + '/api/sources', { method: 'POST', headers: h, body: JSON.stringify({ url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', authorized: true }) })).json() as { id?: number; sourceId?: number }; const sid = (src.id ?? src.sourceId)!;
     const ctx = await browser.newContext({ extraHTTPHeaders: { authorization: `Bearer ${T}` }, viewport: { width: 390, height: 800 } }); const page = await ctx.newPage(); page.on('pageerror', (e: Error) => errors.push(e.message));
     await page.goto(base + '/'); await page.waitForSelector('nav button[data-tab="sources"]'); await page.click('nav button[data-tab="sources"]');
