@@ -31,6 +31,7 @@ export async function qcClip(path: string, x: QcExpect): Promise<QcResult> {
   const bd = await run('ffmpeg', ['-nostats', '-hide_banner', '-i', path, '-an', '-vf', 'fps=4,scale=160:-2,blackdetect=d=0.4:pic_th=0.95:pix_th=0.1', '-f', 'null', '-'], { timeoutMs: 5 * 60_000 });
   let black = 0; for (const mm of bd.stderr.matchAll(/black_duration:([\d.]+)/g)) black += Number(mm[1]);
   set('black_frames', black / m.duration <= (x.maxBlackRatio ?? 0.25), +(black / m.duration).toFixed(3), 'too much black');
+  try { const { findBlackRect, sampleGray } = await import('./blackrect.ts'); const br = findBlackRect(sampleGray(path, m.duration)); set('black_rectangle', !br, br ? `${(br.x * 100).toFixed(0)}%,${(br.y * 100).toFixed(0)}% ${(br.w * 100).toFixed(0)}x${(br.h * 100).toFixed(0)}% in ${br.frames}/${br.of} frames` : 'none', 'solid black box inside the picture (wrong cam mask / crop?)'); } catch { /* QC extra never blocks */ }
   const dec = await run('ffmpeg', ['-v', 'error', '-i', path, '-f', 'null', '-'], { timeoutMs: 5 * 60_000 });
   set('decodes_clean', dec.code === 0 && dec.stderr.trim() === '', dec.stderr.trim().slice(0, 120) || 'ok');
   try { const { measureHook, hookVerdict } = await import('./hookcheck.ts'); const hs = measureHook(path); if (hs) { const hv = hookVerdict(hs); checks['hook_first3s'] = { ok: true, value: hv.strong ? 'ok' : 'weak', ...(hv.strong ? {} : { note: 'WARNING (not a failure): ' + hv.reasons.join('; ') }) }; } } catch { /* warning-only check: never breaks QC */ }
