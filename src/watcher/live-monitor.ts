@@ -60,7 +60,7 @@ export const realDeps = (cfg: Config): LiveDeps => ({
       if (g.code !== 0 || !stream) return { ok: false, reason: `stream URL nahi mila: ${g.stderr.trim().slice(-160) || 'khali'}` };
       hit = { url: stream, at: Date.now() }; streamCache.set(url, hit);
     }
-    const f = await run('ffmpeg', ['-y', '-loglevel', 'error', '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5', '-i', stream, '-t', String(seconds), '-c', 'copy', '-bsf:a', 'aac_adtstoasc', '-movflags', '+faststart', out], { timeoutMs: (seconds + 90) * 1000 });
+    const f = await run('ffmpeg', ['-y', '-loglevel', 'error', '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '5', '-i', stream, '-t', String(seconds), '-c', 'copy', '-bsf:a', 'aac_adtstoasc', '-movflags', '+frag_keyframe+empty_moov+default_base_moof', out], { timeoutMs: (seconds + 90) * 1000 });
     // a dropped connection ends ffmpeg early: whatever was written is still a usable chunk (judged by the caller via its size)
     if (f.code !== 0) streamCache.delete(url); // a stale/expired manifest: resolve again next time
     return { ok: existsSync(out) && statSync(out).size > 0, reason: f.code === 0 ? 'ok' : `ffmpeg ruka (${f.timedOut ? 'timeout' : f.stderr.trim().slice(-120) || 'code ' + f.code})` };

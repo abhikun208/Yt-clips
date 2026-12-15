@@ -48,6 +48,8 @@ async function handle(store: Store, cfg: Config, job: Job): Promise<void> {
   const id = Number(job.key.split(':')[1]);
   // live chunk already removed by the rolling buffer: fail with the exact cause (path + reason) instead of a vague ffmpeg error
   if (job.kind === 'analyze' || job.kind === 'render') {
+    const vid0 = job.kind === 'analyze' ? id : store.get<{ video_id: number }>('SELECT video_id FROM candidates WHERE id=?', id)?.video_id;
+    if (vid0) { const { sourceIsRemoved } = await import('./sources/removal.ts'); if (sourceIsRemoved(store, vid0)) { info('job skipped: its source was removed', { kind: job.kind, key: job.key }); return; } }
     const vid = job.kind === 'analyze' ? id : store.get<{ video_id: number }>('SELECT video_id FROM candidates WHERE id=?', id)?.video_id;
     if (vid) { const gone = liveChunkGone(store, vid); if (gone) throw new Error(gone); }
   }

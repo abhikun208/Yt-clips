@@ -129,7 +129,7 @@ export async function advance(store: Store, cfg: Config, uploadId: number, o: { 
       const ch = channelByUpload(store, uploadId); const p = setUploadLimitPause(store, cfg, ch, u.platform, m); const moved = rescheduleAfterPause(store, cfg, ch, u.platform, p.until);
       store.exec(`UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, `Upload quota reached. ${ch.name} paused until ${fmtIST(p.until, cfg.timezone)} IST. Pending clips rescheduled.`.slice(0, 400), uploadId);
       void notify(store, cfg, `uplimit:${ch.id}:${u.platform}:${Math.floor(p.at / 3600_000)}`, `⏸ ${ch.name} (${u.platform}): YouTube upload limit reached. Account paused until ${fmtIST(p.until, cfg.timezone)} IST; ${moved} pending clip(s) rescheduled, nothing lost. Action: koi nahi (auto resume). Limit badhani ho to channel phone-verify karo.`);
-    } else if (/^QUOTA_EXCEEDED/.test(m)) void notify(store, cfg, `quota-hit:${quotaDay(new Date())}`, '⏸ YouTube ka daily quota khatam. Uploads kal (midnight Pacific ke baad) apne aap resume honge; video banti rahegi.'); if (/^(PUBLISH_DISABLED|PUBLIC_DISABLED|NEEDS_APPROVAL|NOT_READY|QUOTA_EXCEEDED|AUTH_|WAIT_SCHEDULE|MANUAL_POST_REQUIRED|PUBLIC_URL_REQUIRED|UNLISTED_BUFFER|HELD_RESTRICTED)/.test(m)) return { state: store.get<{ state: string }>('SELECT state FROM uploads WHERE id=?', uploadId)!.state, blocked: m }; throw e; }
+    } else if (/^QUOTA_EXCEEDED/.test(m)) void notify(store, cfg, `quota-hit:${quotaDay(new Date())}`, '⏸ YouTube ka daily quota khatam. Uploads kal (midnight Pacific ke baad) apne aap resume honge; video banti rahegi.'); if (/^(PUBLISH_DISABLED|PUBLIC_DISABLED|NEEDS_APPROVAL|NOT_READY|QUOTA_EXCEEDED|AUTH_|WAIT_SCHEDULE|MANUAL_POST_REQUIRED|PUBLIC_URL_REQUIRED|UNLISTED_BUFFER|HELD_RESTRICTED)/.test(m)) return { state: (store.get<{ state: string }>('SELECT state FROM uploads WHERE id=?', uploadId)?.state ?? u.state), blocked: m }; throw e; }
 }
 
 export { queueUpload };
@@ -301,7 +301,7 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
   for (const u of pending) {
     for (let step = 0; step < 8; step++) {
       try {
-        const cur = store.get<{ state: string }>('SELECT state FROM uploads WHERE id=?', u.id)!.state; let at: Date | null = null;
+        const curRow = store.get<{ state: string }>('SELECT state FROM uploads WHERE id=?', u.id); if (!curRow) break; /* upload removed meanwhile (source/clip deleted): nothing to advance, not an error */ const cur = curRow.state; let at: Date | null = null;
         if (cur === 'UNLISTED_VERIFIED' && !cfg.automation.autoApprove) { r.blocked.NEEDS_APPROVAL = (r.blocked.NEEDS_APPROVAL ?? 0) + 1; break; }
         let policyGo = false;
         if (cur === 'UNLISTED_VERIFIED' && cfg.automation.autoPublic?.enabled) { // unlisted → wait the persisted random delay → public (QC + restriction checks still run inside advance)
@@ -319,6 +319,7 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
       } catch (e) { r.errors.push(`upload ${u.id}: ${(e as Error).message.slice(0, 160)}`); break; }
     }
   }
+  if (cfg.automation.deleteSourceAfterPublish === true) { try { const { cleanupPublishedSources } = await import('../storage/sourcecleanup.ts'); const c = cleanupPublishedSources(store, cfg); if (c.deleted) info('source video deleted: all its clips are published', { videos: c.deleted, freedMB: c.freedMB }); } catch (e) { warn('source cleanup failed', { err: (e as Error).message }); } } // OPT-IN (default OFF, owner standing rule)
   return r;
 }
 

@@ -432,7 +432,7 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
       }
       { const rm = /^\/api\/sources\/(\d+)(?:\/remove)?$/.exec(p); if (rm && (m === 'DELETE' || (m === 'POST' && p.endsWith('/remove')))) { // owner removes a source: it stops being watched and disappears from the lists; videos/clips already made are kept
         const id = Number(rm[1]); if (!store.get('SELECT 1 FROM sources WHERE id=?', id)) return json(res, 400, { error: `Unknown source ${id}` });
-        store.tx(() => { store.exec(`UPDATE sources SET status='removed' WHERE id=? OR json_extract(COALESCE(meta_json,'{}'),'$.channelSource')=?`, id, id); }); chCache = null;
+        { const { stopSourceWork } = await import('../sources/removal.ts'); stopSourceWork(store, id); } chCache = null; // status removed + routes off + queued jobs cancelled + candidates parked (always, not only with files=1)
         let freedMb = 0; if (url.searchParams.get('files') === '1') { // also free the disk: delete OUR copy of the source video(s) (never the owner's original) and stop any work that still needs them; finished clips stay
           const vids = store.all<{ id: number; path: string }>(`SELECT v.id, v.path FROM videos v JOIN sources s ON s.id=v.source_id WHERE s.id=? OR json_extract(COALESCE(s.meta_json,'{}'),'$.channelSource')=?`, id, id);
           for (const v of vids) { const inside = resolve(v.path).startsWith(resolve(cfg.dirs.sources) + sep); if (inside) { try { freedMb += statSync(v.path).size / 1048576; rmSync(v.path, { force: true }); } catch { /* already gone */ } }
