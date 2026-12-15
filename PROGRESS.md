@@ -898,3 +898,8 @@ Root causes found by code reading + reproduced by tests (all VERIFIED in sandbox
 - src/edit/qcreport.ts: PASS/WARNING/FAIL/MANUAL_REVIEW. Inspector: GET /api/clips/:id/inspect(.jpg) + UI button.
 - Tests: qc_report(2), inspector_api(1); regression 35/35 pass (sandbox only). Typecheck clean.
 - NOT TESTED: real Gemini/Groq vision (no keys, hosts blocked); original source of clip_002 not available; Termux/phone not verified.
+
+## r123 — owner clip_002_0070 complaint (NOT pushed)
+- facecam_top: cam no longer painted black in the game panel (facecamCover default false, matches owner reference); cam box trimmed (inner border strips + 2.5% margin) via trimCamBorder.
+- Doubtful-caption gate (captiongate.ts): captions dropped when STT unsure on >=50% cues (config edit.doubtfulCaptionGate=false to disable); review_note says so.
+- Tested on a RECONSTRUCTION of 0070 (not the original). Regression 44/44. Clip *selection* quality NOT changed/verified (no original source).

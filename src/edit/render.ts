@@ -161,7 +161,7 @@ export async function renderCandidate(store: Store, cfgIn: Config, candidateId: 
   }
 
   // 2) edit
-  let cuesRaw = ro.captions === false ? [] : loadTranscript(v.path.replace(/\.[^.]+$/, ''));
+  let doubtfulNote = ''; let cuesRaw = ro.captions === false ? [] : loadTranscript(v.path.replace(/\.[^.]+$/, ''));
   if (ro.captions !== false && cfg.stt.mode !== 'off' && !cuesRaw.some((q) => q.end > c.start_sec && q.start < c.end_sec)) {
     // The source was never transcribed (added before speech-to-text was available): transcribe just THIS clip (seconds, not hours) so captions are real, never invented.
     try {
@@ -179,6 +179,10 @@ export async function renderCandidate(store: Store, cfgIn: Config, candidateId: 
       const fx = await llmFixCaptions(cues, { title: srcTitle, vocabulary: chan0.config.vocabulary }, ch).catch(() => null); if (fx && fx.changed) { cues = fx.cues; translation = `${translation ? translation + '; ' : ''}spelling fixed (${fx.changed} lines) via ${fx.used}`; info('captions fixed by LLM', { lines: fx.changed, model: fx.used }); } } }
   if (cues.length && !cuts && !ramp && cfg.edit.silenceGate !== false) { // words the STT put into the clip's own digital silence are hallucinations: drop them (never add)
     try { const { silentRanges } = await import('../ops/diagclip.ts'); const { gateSilence } = await import('./silencegate.ts'); const g = gateSilence(cues, await silentRanges(rawPath), c.start_sec); if (g.dropped) { info('captions in silence dropped', { clip: outputId, words: g.dropped }); cues = g.cues; } } catch { /* gate is best-effort */ }
+  }
+  { // DOUBTFUL CAPTIONS: when the engine itself is unsure about most of this clip's speech, burned-in words like "pement / tarban / gop gop gop" look worse than no captions
+    const inC = cues.filter((q) => q.end > c.start_sec && q.start < effEnd);
+    if (inC.length >= 3 && cfg.edit.doubtfulCaptionGate !== false) { const { doubtfulShare } = await import('./captiongate.ts'); const d = doubtfulShare(inC); if (d.share >= 0.5) { info('captions dropped: speech recognition unsure', { clip: outputId, share: Number(d.share.toFixed(2)), cues: inC.length }); doubtfulNote = `captions off: speech recognition unsure on ${Math.round(d.share * 100)}% of cues`; cues = []; } }
   }
   let assPath: string | undefined; let cap: CaptionResult | undefined; const titleGiven = ro.title !== undefined; if (!titleGiven && ro.hook) ro = { ...ro, title: ro.hook };
   { const inClip = cues.filter((q) => q.end > c.start_sec && q.start < effEnd).map((q) => q.text).join(' ').trim();
@@ -219,7 +223,7 @@ export async function renderCandidate(store: Store, cfgIn: Config, candidateId: 
       }
       det = { source: fromCache ? 'cache' : (g.zone ? 'detected' : 'none'), method: String((g as { note?: string }).note ?? (g.scores && 'floating' in g.scores ? 'steady face + edges' : g.scores && 'border' in g.scores ? 'border box' : g.zone ? 'corner edges' : 'none')), zone: g.zone, confidence: g.confidence, rect: g.rect ?? null, layoutClass, scores: g.scores, ai: /ai-vision/.test((g as { note?: string }).note ?? ''), window: wnd ?? undefined };
       if (g.zone && g.rect && centralBox(g.rect) && !/ai-vision/.test((g as { note?: string }).note ?? '')) { if (det) det = { ...det, centralIgnored: true, zone: null, rect: null }; warn('facecam box ignored: it is in the middle of the picture (player character, not a camera)', { video: c.video_id, rect: g.rect }); g = { ...g, zone: null, rect: null }; }
-      if (g.zone && g.rect) { const p = 0.012; const x = Math.max(0, g.rect.x - p), y = Math.max(0, g.rect.y - p); facecam = { x, y, w: Math.min(1 - x, g.rect.w + 2 * p), h: Math.min(1 - y, g.rect.h + 2 * p) }; reframe = 'facecam_top'; reframeNote = `layout A: auto facecam ${g.zone} (${Math.round(g.confidence * 100)}%)`; }
+      if (g.zone && g.rect) { const { trimCamBorder } = await import('./facefind.ts'); const tr = trimCamBorder(editSrc, c.start_sec + (c.end_sec - c.start_sec) / 2, g.rect); facecam = { x: tr.x, y: tr.y, w: tr.w, h: tr.h }; if (det) det = { ...det, rect: tr }; reframe = 'facecam_top'; reframeNote = `layout A: auto facecam ${g.zone} (${Math.round(g.confidence * 100)}%)`; }
       else reframeNote = `layout ${cl.cls}: ${cl.reason}`;
     } catch (e) { warn('facecam auto-detect failed, normal layout', { err: (e as Error).message }); }
   }
@@ -268,7 +272,7 @@ export async function renderCandidate(store: Store, cfgIn: Config, candidateId: 
     assPath = join(cfg.dirs.tmp, `${outputId}.ass`);
     writeFileSync(assPath, cap.ass, 'utf8');
   }
-  const vg = buildVideoGraph({ speed, bgColor: ro.bgColor ?? cfg.edit.bgColor, punch, closeups, fitZoom: fitZ, coverCam: cfg.edit.facecamCover !== false,  inW: m.width, inH: m.height, outW: cfg.edit.width, outH: cfg.edit.height, fps: cfg.edit.fps, duration: m.duration, mood: c.category, reframe, ...(reframe === 'multi_stack' && tiles ? { tiles } : {}), fillIdx: fill ? (music && m.hasAudio ? 2 : 1) : undefined, facecam, topReserve: topRes, cropXFrac: cx, cropTrack: ctrack.length ? ctrack : undefined, deinterlace: deint, assPath, fontsDir: join(cfg.dirs.assets, 'fonts'), zoom: ro.zoom ?? recipe?.zoom ?? true, glow: ro.glow ?? recipe?.glow ?? true, fade: ro.fade ?? (ro.transition === 'none' ? false : true),
+  const vg = buildVideoGraph({ speed, bgColor: ro.bgColor ?? cfg.edit.bgColor, punch, closeups, fitZoom: fitZ, coverCam: cfg.edit.facecamCover === true,  inW: m.width, inH: m.height, outW: cfg.edit.width, outH: cfg.edit.height, fps: cfg.edit.fps, duration: m.duration, mood: c.category, reframe, ...(reframe === 'multi_stack' && tiles ? { tiles } : {}), fillIdx: fill ? (music && m.hasAudio ? 2 : 1) : undefined, facecam, topReserve: topRes, cropXFrac: cx, cropTrack: ctrack.length ? ctrack : undefined, deinterlace: deint, assPath, fontsDir: join(cfg.dirs.assets, 'fonts'), zoom: ro.zoom ?? recipe?.zoom ?? true, glow: ro.glow ?? recipe?.glow ?? true, fade: ro.fade ?? (ro.transition === 'none' ? false : true),
     vfx: { ...cfg.edit.vfx, ...(cleanFx ? { lut: false, grain: false, particles: false, lightLeak: false, flash: false } : {}), ...(ro.transition === 'flash' ? { flash: true } : ro.transition === 'none' ? { flash: false } : {}), ...(ro.vfx ?? {}), flashAt: [...(ro.transition === 'flash' ? [0.35] : []), ...punch.slice(0, 2), ...(ramp ? [ramp.a] : [])].sort((x, y) => x - y), lutFile: findLut(cfg.dirs.assets) } });
   const ag = buildAudioGraph({ speed, hasAudio: m.hasAudio, targetLufs: cfg.edit.targetLufs, music: !!music && m.hasAudio, musicVolume: musicPick?.volume ?? (recipe?.music.allowed ? recipe.music.volume : undefined) ?? cfg.edit.musicVolume, duration: m.duration, sfx: cfg.edit.sfx === false || cleanFx ? undefined : recipe ? (() => { const peak: CueKind = chan0early.profile === 'gaming' ? 'kill' : 'emphasis'; const plan = cuePlan(recipe, [{ t: 0.05, kind: 'hook' }, ...punch.filter((q) => q > 0.5 && q < m.duration - 0.6).map((t) => ({ t, kind: peak }))]); return plan.whoosh.length || plan.pop.length ? plan : undefined; })() : { whoosh: [0.05], pop: punch.filter((q) => q > 0.5 && q < m.duration - 0.6).slice(0, 4) } });
   const filter = ag.graph ? `${vg.graph};${ag.graph}` : vg.graph;
@@ -306,6 +310,7 @@ export async function renderCandidate(store: Store, cfgIn: Config, candidateId: 
   rmSync(assPath ?? '', { force: true });
   const row = prior ? prior.id : store.exec('INSERT INTO clips(candidate_id, output_id, variant) VALUES (?,?,?)', candidateId, outputId, ro.variant ?? 0).lastId;
   store.exec(`UPDATE clips SET raw_path=?, edited_path=?, manifest_path=?, qc_json=?, qc_pass=?, state=? WHERE id=?`, rawPath, finalPath, manifestPath, JSON.stringify({ ...qc, report: qcRep }), qc.pass ? 1 : 0, qc.pass ? 'QC_PASSED' : 'QC_FAILED', row);
+  if (doubtfulNote) store.exec(`UPDATE clips SET review_note=COALESCE(review_note || ' | ', '') || ? WHERE id=?`, doubtfulNote, row);
   if (qcRep.status === 'MANUAL_REVIEW' || qcRep.status === 'WARNING') store.exec(`UPDATE clips SET review_note=COALESCE(review_note || ' | ', '') || ? WHERE id=?`, `QC ${qcRep.status}: ${qcRep.reasons.slice(0, 2).join('; ').slice(0, 200)}`, row); // shown in the Review Gallery; does not stop the queue (automation stays hands-off)
   { const { acoustidKey, fingerprint, lookup } = await import('../media/acoustid.ts'); const key = acoustidKey(cfg); // advisory: the finished clip's audio vs AcoustID; a match is shown to the owner in the review note (never auto-rejected)
     if (key && cfg.copyright?.checkFinal !== false) { try { const fp = await fingerprint(finalPath, 120); const mt = fp ? await lookup(key, fp) : null; const note = mt && mt.score >= (cfg.copyright?.minScore ?? 0.85) ? `audio matches "${mt.title}" by ${mt.artist} (AcoustID ${mt.score.toFixed(2)}): copyright claim possible, check before publishing` : musicNote; if (note) store.exec(`UPDATE clips SET review_note=COALESCE(review_note || ' | ', '') || ? WHERE id=?`, note, row); } catch (e) { warn('audio check skipped', { err: (e as Error).message.slice(0, 80) }); } }
