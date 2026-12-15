@@ -903,3 +903,6 @@ Root causes found by code reading + reproduced by tests (all VERIFIED in sandbox
 - facecam_top: cam no longer painted black in the game panel (facecamCover default false, matches owner reference); cam box trimmed (inner border strips + 2.5% margin) via trimCamBorder.
 - Doubtful-caption gate (captiongate.ts): captions dropped when STT unsure on >=50% cues (config edit.doubtfulCaptionGate=false to disable); review_note says so.
 - Tested on a RECONSTRUCTION of 0070 (not the original). Regression 44/44. Clip *selection* quality NOT changed/verified (no original source).
+
+## r124 — cam panel sized like owner's good references (NOT verified on original footage)
+- layoutplan cam_stack: cam panel = 44% of height (cover-crop), caption zone 10%, safe bottom 97%. Regression 38/38.
