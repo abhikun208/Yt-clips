@@ -3,6 +3,7 @@ import type { Config } from '../config.ts';
 import { createChannel } from '../channels.ts';
 import { assignMetaPage } from '../publish/socialOauth.ts';
 import { syncDestinations } from './destinations.ts';
+import { warn } from '../util/log.ts';
 
 export interface AdoptRow { pageId: string; pageName: string; accounts: string[]; platforms: string[]; channel?: string; created?: boolean; error?: string }
 /**
@@ -16,9 +17,15 @@ export function healDanglingChannels(store: Store, apply: boolean): { slug: stri
   const by = new Map<string, { name: string; plats: Set<string> }>();
   for (const r of rows) { const e = by.get(r.slug) ?? { name: r.name.replace(/ \(Instagram\)$/, ''), plats: new Set<string>() }; e.plats.add(r.platform === 'facebook' ? 'facebook_reels' : 'instagram_reels'); by.set(r.slug, e); }
   const out: { slug: string; name: string; created: boolean }[] = [];
+  // ARCHIVED channel still referenced by a live route: every router check uses non-archived channels only, so it reported "no channel with that slug exists"
+  // while the row was right there (nothing recreated it either - the slug is taken). Un-archive it (reversible, keeps id/slug/config; no duplicate channel).
+  for (const r of store.all<{ slug: string; name: string }>(`SELECT DISTINCT c.slug, c.name FROM channels c JOIN destinations d ON d.channel_slug=c.slug AND d.enabled=1 AND d.status!='disconnected' JOIN source_routes r ON r.account_id=d.id AND r.enabled=1 WHERE c.archived=1`)) {
+    if (apply) { try { store.exec('UPDATE channels SET archived=0 WHERE slug=? AND archived=1', r.slug); out.push({ slug: r.slug, name: r.name, created: false, unarchived: true } as { slug: string; name: string; created: boolean }); } catch { /* next tick */ } }
+    else out.push({ slug: r.slug, name: r.name, created: false, unarchived: false } as { slug: string; name: string; created: boolean });
+  }
   for (const [slug, e] of by) {
     const name = (e.name.length >= 2 ? e.name : slug).slice(0, 60); let created = false;
-    if (apply) { try { const ch = createChannel(store, { name, config: { platforms: [...e.plats] } }, () => true); if (ch.slug !== slug) store.exec('UPDATE channels SET slug=? WHERE id=? AND NOT EXISTS (SELECT 1 FROM channels WHERE slug=?)', slug, ch.id, slug); created = !!store.get('SELECT 1 FROM channels WHERE slug=?', slug); } catch { created = false; } }
+    if (apply) { try { const ch = createChannel(store, { name, config: { platforms: [...e.plats] } }, () => true); if (ch.slug !== slug) store.exec('UPDATE channels SET slug=? WHERE id=? AND NOT EXISTS (SELECT 1 FROM channels WHERE slug=?)', slug, ch.id, slug); created = !!store.get('SELECT 1 FROM channels WHERE slug=?', slug); } catch (e) { created = false; warn('channel heal: could not recreate', { slug, err: (e as Error).message }); } }
     out.push({ slug, name, created });
   }
   return out;
