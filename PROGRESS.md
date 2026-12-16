@@ -906,3 +906,7 @@ Root causes found by code reading + reproduced by tests (all VERIFIED in sandbox
 
 ## r124 — cam panel sized like owner's good references (NOT verified on original footage)
 - layoutplan cam_stack: cam panel = 44% of height (cover-crop), caption zone 10%, safe bottom 97%. Regression 38/38.
+
+## r126 — live skip reasons on the dashboard (local commit, NOT pushed)
+- New additive table live_skips; recordLiveSkip() at the real skip sites (probe error, cap full, chunk record fail/too small, ingest fail/duplicate, retention discard, chunk missing, live hourly budget, no_route/source policy). GET /api/live/skips -> total + byReason + recent; Sources > Live card shows them; missing code -> "Unknown reason".
+- Full suite 842/843 pass, 0 fail (1 Windows-only skip). Not verified on phone / real stream.

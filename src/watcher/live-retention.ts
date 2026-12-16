@@ -1,3 +1,4 @@
+import { recordLiveSkip } from './liveskips.ts';
 import { existsSync, rmSync, statSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Store } from '../db.ts';
@@ -26,6 +27,7 @@ function discard(store: Store, v: { id: number; path: string }, why: string): nu
   let freed = 0;
   for (const p of [v.path, ...SIDE.map((e) => v.path.replace(/\.[^.]+$/, '') + e)]) { try { if (existsSync(p)) { freed += statSync(p).size; rmSync(p, { force: true }); } } catch { /* best effort */ } }
   store.exec(`INSERT INTO kv(k, v) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, `live:discarded:${v.id}`, `${why}@${new Date().toISOString()}`);
+  try { const sid = store.get<{ source_id: number | null }>('SELECT source_id FROM videos WHERE id=?', v.id)?.source_id; recordLiveSkip(store, { sourceId: sid ?? null, videoId: v.id, code: 'discarded', detail: why }); } catch { /* diagnostics only */ }
   return freed;
 }
 

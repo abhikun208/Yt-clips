@@ -1,3 +1,4 @@
+import { recordLiveSkip } from './liveskips.ts';
 import { mkdirSync, rmSync, existsSync, statSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Store } from '../db.ts';
@@ -65,7 +66,7 @@ export const realDeps = (cfg: Config): LiveDeps => ({
     if (f.code !== 0) streamCache.delete(url); // a stale/expired manifest: resolve again next time
     return { ok: existsSync(out) && statSync(out).size > 0, reason: f.code === 0 ? 'ok' : `ffmpeg ruka (${f.timedOut ? 'timeout' : f.stderr.trim().slice(-120) || 'code ' + f.code})` };
   },
-  async ingest(file, title, sourceId, channelId) { const r = await ingestLocal(store0(cfg), cfg, file, { authorized: true, title, sourceId, ...(channelId ? { channelId } : {}) }); return r.videoId; },
+  async ingest(file, title, sourceId, channelId) { const r = await ingestLocal(store0(cfg), cfg, file, { authorized: true, title, sourceId, ...(channelId ? { channelId } : {}) }); if (r.duplicate) { recordLiveSkip(store0(cfg), { sourceId, videoId: r.videoId, code: 'duplicate', detail: `${title}: same content as video #${r.videoId}` }); return null; } return r.videoId; },
 });
 // ingest needs the store: bound lazily in liveTick (keeps LiveDeps small for fakes)
 let boundStore: Store | null = null;
@@ -93,7 +94,7 @@ async function captureLoop(store: Store, cfg: Config, deps: LiveDeps, src: { id:
   const ingestChunk = (out: string, n: number, size: number, startMs: number): Promise<void> => (async () => {
     if (bridgeOn) ends.set(n, extractEnds(out, dir, String(n)).catch(() => null)); // copy-only, runs before the chunk file is removed
     try { const vid = await deps.ingest(out, `[LIVE] ${new Date(deps.now()).toISOString().slice(0, 16).replace('T', ' ')} #${n}`, src.id, src.channel_id); if (vid) { kvSet(store, `live:video:${vid}`, '1'); kvSet(store, `live:chunk:${vid}`, JSON.stringify({ source: src.id, stream: streamId || null, seq: n, startedAt: new Date(startMs).toISOString(), endedAt: new Date(deps.now()).toISOString(), bytes: size })); info('live: chunk analyze queue me gaya', { source: src.id, video: vid, bytes: size }); } }
-    catch (e) { warn('live: chunk ingest fail', { source: src.id, err: (e as Error).message }); }
+    catch (e) { { const em = (e as Error).message; recordLiveSkip(store, { sourceId: src.id, code: /UNIQUE constraint failed: videos\.fingerprint/.test(em) ? 'duplicate' : 'ingest_failed', detail: `chunk #${n}: ${em}` }); } warn('live: chunk ingest fail', { source: src.id, err: (e as Error).message }); }
     finally { rmSync(out, { force: true }); }
     if (bridgeOn && n > 1) { try { const [pe, ce] = await Promise.all([ends.get(n - 1), ends.get(n)]); if (pe && ce) { const bo = join(dir, `bridge_${n - 1}_${n}.mp4`); const b = await makeBridge(pe, ce, bo); if (b) { const bv = await deps.ingest(bo, `[LIVE] bridge #${n - 1}-${n}`, src.id, src.channel_id); if (bv) { kvSet(store, `live:video:${bv}`, '1'); kvSet(store, `live:bridge:${bv}`, JSON.stringify({ seam: b.seam, seq: n })); } } rmSync(bo, { force: true }); rmSync(pe.tail, { force: true }); rmSync(pe.head, { force: true }); } if (ends.has(n - 1)) ends.delete(n - 1); } catch (e) { warn('live: seam bridge skipped', { source: src.id, err: (e as Error).message.slice(0, 100) }); } }
   })();
@@ -107,7 +108,7 @@ async function captureLoop(store: Store, cfg: Config, deps: LiveDeps, src: { id:
       rmSync(out, { force: true });
       const p = await deps.probe(liveUrl(src.uri)); // failed chunk: ended, or just a blip?
       if (!p.live && !p.error) { info('live: stream khatam, capture band', { source: src.id }); break; }
-      fails++; kvSet(store, `live:failcount:${src.id}`, String(fails)); say(`rec:${src.id}`, 'warn', 'live: chunk record nahi hua, dobara koshish', { source: src.id, reason: rec.reason, bytes: size, fails }, 60_000);
+      fails++; kvSet(store, `live:failcount:${src.id}`, String(fails)); recordLiveSkip(store, { sourceId: src.id, code: rec.ok ? 'chunk_too_small' : 'chunk_record_failed', detail: rec.ok ? `chunk #${n}: ${size} bytes` : `chunk #${n}: ${rec.reason}` }); say(`rec:${src.id}`, 'warn', 'live: chunk record nahi hua, dobara koshish', { source: src.id, reason: rec.reason, bytes: size, fails }, 60_000);
       if (fails >= 6) break; await sleepMs(Math.min(60_000, 5_000 * fails));
     }
   } finally { // cleanup: leftover partial chunks of an ended / aborted capture (after the in-flight ingests finished)
@@ -146,9 +147,9 @@ export async function liveTick(store: Store, cfg: Config, deps: LiveDeps = realD
   // each probe is a yt-dlp run (seconds of CPU on a phone): at most PROBE_PARALLEL at once, so many "Live" sources can never pile up in one tick
   const handle = async (s: { id: number; uri: string; channel_id: number | null }): Promise<void> => {
     const p = await deps.probe(liveUrl(s.uri)); kvSet(store, `live:check:${s.id}`, JSON.stringify({ at: new Date(deps.now()).toISOString(), live: p.live, error: !!p.error, reason: p.reason.slice(0, 160) }));
-    if (!p.live) { noteProbe(s.id, p.error ? 'error' : 'offline'); skip(p.error ? 'check_error' : 'offline'); if (p.error) say(`probe:${s.id}`, 'warn', 'live: check nahi ho paya', { source: s.id, reason: p.reason }); return; }
+    if (!p.live) { noteProbe(s.id, p.error ? 'error' : 'offline'); skip(p.error ? 'check_error' : 'offline'); if (p.error) { recordLiveSkip(store, { sourceId: s.id, code: 'check_error', detail: p.reason }); say(`probe:${s.id}`, 'warn', 'live: check nahi ho paya', { source: s.id, reason: p.reason }); } return; }
     noteProbe(s.id, 'live');
-    if (kvGet(store, 'live:capexceeded') === '1') { skip('cap_exceeded'); say(`cap:${s.id}`, 'warn', 'live: storage cap full, naya capture nahi (selected highlights ke chunks safe)', { source: s.id }); return; }
+    if (kvGet(store, 'live:capexceeded') === '1') { skip('cap_exceeded'); recordLiveSkip(store, { sourceId: s.id, code: 'cap_exceeded', detail: 'live:capexceeded' }); say(`cap:${s.id}`, 'warn', 'live: storage cap full, naya capture nahi (selected highlights ke chunks safe)', { source: s.id }); return; }
     const prevStream = kvGet(store, `live:stream:${s.id}`); if (p.id) { if (prevStream && prevStream !== p.id) info('live: naya stream/restart detect hua', { source: s.id, from: prevStream, to: p.id }); kvSet(store, `live:stream:${s.id}`, p.id); }
     busy.add(s.id); r.started++; info('live: stream mili, 5-min chunk capture shuru', { source: s.id, chunkSec: lc.chunk });
     tasks.push(captureLoop(store, cfg, deps, s, p.id ?? '').catch((e) => { warn('live: capture crash', { source: s.id, err: (e as Error).message }); busy.delete(s.id); }));

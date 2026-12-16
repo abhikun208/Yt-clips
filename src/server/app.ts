@@ -661,6 +661,7 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
         if (b.backlog === true) store.exec(`DELETE FROM kv WHERE k=?`, `chend:${srcSet[1]}`); lastPoll = 0; void runOnce(); return json(res, 200, { ok: true, settings: sourceSettings(mj, cfg) });
       }
       if (p === '/api/live' && m === 'GET') return json(res, 200, liveStatus(store));
+      if (p === '/api/live/skips' && m === 'GET') { const { liveSkipReport } = await import('../watcher/liveskips.ts'); return json(res, 200, liveSkipReport(store)); }
       if (p === '/api/moments/summary' && m === 'GET') { const ls = liveStatus(store); return json(res, 200, { ...momentsSummary(store), live: { capturingNow: ls.capturingNow, chunks: ls.buffer.chunks }, resources: { sample: sampleResources(cfg.dirs.tmp), ...assess(sampleResources(cfg.dirs.tmp)) } }); }
       if (p === '/api/live/priority' && m === 'POST') { const b = JSON.parse((await readBody(req, 512)).toString('utf8') || '{}') as { on?: boolean }; setLivePriority(store, b.on !== false); return json(res, 200, { ok: true, priority: !livePriorityOff(store) }); }
       const srcLive = /^\/api\/sources\/(\d+)\/live$/.exec(p);

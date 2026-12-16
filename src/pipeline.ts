@@ -41,7 +41,9 @@ export function liveChunkGone(store: Store, videoId: number): string | null {
   const v = store.get<{ path: string }>('SELECT path FROM videos WHERE id=?', videoId); if (!v) return null;
   if (existsSync(v.path)) return null;
   const why = store.get<{ v: string }>('SELECT v FROM kv WHERE k=?', `live:discarded:${videoId}`)?.v;
-  return `live chunk missing: video ${videoId} file ${v.path} nahi mili${why ? ` (retention ne hataya: ${why})` : ' (kisi ne nahi hataya - disk/storage problem?)'}`;
+  const msg = `live chunk missing: video ${videoId} file ${v.path} nahi mili${why ? ` (retention ne hataya: ${why})` : ' (kisi ne nahi hataya - disk/storage problem?)'}`;
+  import('./watcher/liveskips.ts').then((m) => m.recordLiveSkip(store, { sourceId: store.get<{ source_id: number | null }>('SELECT source_id FROM videos WHERE id=?', videoId)?.source_id ?? null, videoId, code: 'chunk_missing', detail: why ? `retention: ${why}` : 'file not on disk and not discarded by retention' })).catch(() => {});
+  return msg;
 }
 
 async function handle(store: Store, cfg: Config, job: Job): Promise<void> {

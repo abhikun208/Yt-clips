@@ -50,6 +50,8 @@ const MIGRATIONS: string[] = [
   CREATE TABLE IF NOT EXISTS quota_usage (
     day TEXT NOT NULL, pool TEXT NOT NULL, units INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day, pool));
   CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT, updated_at TEXT NOT NULL DEFAULT (datetime('now')));
+  CREATE TABLE IF NOT EXISTS live_skips (id INTEGER PRIMARY KEY AUTOINCREMENT, source_id INTEGER, video_id INTEGER, code TEXT NOT NULL, detail TEXT, count INTEGER NOT NULL DEFAULT 1, first_at TEXT NOT NULL DEFAULT (datetime('now')), last_at TEXT NOT NULL DEFAULT (datetime('now')));
+  CREATE INDEX IF NOT EXISTS idx_live_skips_last ON live_skips(last_at);
   `,
   // v3 (additive): per-platform metric snapshots (one row per fetch) for ALL platforms.
   `
