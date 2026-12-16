@@ -1,6 +1,7 @@
 import { run } from '../util/proc.ts';
 import { probe } from '../media/probe.ts';
-import { existsSync, statSync, rmSync } from 'node:fs';
+import { existsSync, statSync, rmSync, mkdirSync } from 'node:fs';
+import { dirname } from 'node:path';
 
 async function fontFor(text: string): Promise<string | null> {
   const q = /[\u0900-\u097F]/.test(text) ? ':lang=hi:bold' : 'Poppins:bold';
@@ -15,6 +16,7 @@ const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/:/g, '\\:').replace
  * Validates the output (dimensions + non-trivial content). Returns null on failure instead of faking one.
  */
 export async function makeThumbnail(clipPath: string, out: string, text: string, atSec?: number): Promise<{ path: string; width: number; height: number } | null> {
+  try { mkdirSync(dirname(out), { recursive: true }); } catch { /* ENOENT on a missing thumbnails dir was the observed phone failure */ }
   const info = await probe(clipPath);
   let t = Math.min(Math.max(0.5, atSec ?? info.duration * 0.35), info.duration - 0.2);
   if (atSec === undefined && info.duration > 3) { // sample a few frames and keep the most detailed one (JPEG size tracks sharpness/detail; flat/black frames lose)
