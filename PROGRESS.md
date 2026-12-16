@@ -910,3 +910,11 @@ Root causes found by code reading + reproduced by tests (all VERIFIED in sandbox
 ## r126 — live skip reasons on the dashboard (local commit, NOT pushed)
 - New additive table live_skips; recordLiveSkip() at the real skip sites (probe error, cap full, chunk record fail/too small, ingest fail/duplicate, retention discard, chunk missing, live hourly budget, no_route/source policy). GET /api/live/skips -> total + byReason + recent; Sources > Live card shows them; missing code -> "Unknown reason".
 - Full suite 842/843 pass, 0 fail (1 Windows-only skip). Not verified on phone / real stream.
+
+## r127 — audit follow-up (local commits 9f7b638, b3edf86, a79ed28)
+- Routing: healDanglingChannels also restores an ARCHIVED channel still used by an enabled destination+route (Anime Akkio "no channel with that slug"). Test: archived_channel_heal. Code-proven in sandbox; NOT confirmed on the phone DB.
+- Facecam: kv cache trusted only for same source fingerprint and confidence >= facecamMinConfidence (clip 88 conf 0.3 "unverified"). Typecheck only; no dedicated render test. Original 0070/0081 footage NOT tested.
+- Thumbnail: makeThumbnail creates its output dir (ENOENT). Test: thumbnail_dir.
+- Upload "reading 'state'" crash: guards added, NOT REPRODUCED (not claimed fixed).
+- P0 safety: `npm run cli -- autopilot off --yes` and `autopilot status` already exist; phone config not touched from sandbox.
+- BLOCKED: real Gemini/Groq (hosts blocked), Termux profiling, original footage selection quality.

@@ -223,3 +223,8 @@
 - [ ] `git pull`, restart, `node src/cli.ts validate-routes --fix` then `node src/cli.ts unblock-clips` (add `--dry` to preview). Sources listed as "NO route" need "+ Add route" in Sources > Routing matrix first.
 - [ ] Telegram: make the bot admin of the channel/group, post one message there, then press "Chat ID auto-detect".
 - [ ] Comments: config.json `gates.commentsAutoPost:true` + `comments.autoReply:true` (praise) and/or `comments.autoApproveDraftsAfterHours:24`; check with `node src/cli.ts comments-check`.
+
+- [ ] Owner: run `autopilot status` on phone; `autopilot off --yes` if AutoPilot/PUBLIC/autoApprove must be OFF.
+- [ ] Owner: send original 0070/0081/0063 recordings for facecam/selection verification.
+- [ ] Phone: confirm Anime Akkio routes after heal; Gemini/Groq key health; Termux profiling.
+- [ ] Not done: metadata retry-count/status, PUBLIC_URL vs OAuth relay split, mobile UI pass, per-source route diagnostics panel.
