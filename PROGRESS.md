@@ -918,3 +918,9 @@ Root causes found by code reading + reproduced by tests (all VERIFIED in sandbox
 - Upload "reading 'state'" crash: guards added, NOT REPRODUCED (not claimed fixed).
 - P0 safety: `npm run cli -- autopilot off --yes` and `autopilot status` already exist; phone config not touched from sandbox.
 - BLOCKED: real Gemini/Groq (hosts blocked), Termux profiling, original footage selection quality.
+
+## r128 — recording review (Dec 16 20:40)
+- REAL BUG: `no such table: live_skips` on the phone - the table was added inside an already-applied migration, so existing DBs never got it. Now its own migration (additive, data untouched). Test: migration_upgrade (DB at the previous user_version gets the table, data kept).
+- Automation loop: uploads waiting for metadata/render no longer repeat as an error every tick; counted as blocked METADATA_WAIT/RENDER_WAIT and logged once per 6h with the meta job's real state/error. Quota-ledger "nothing queued" log is once per 6h per channel/platform.
+- UI: removed "(label: Main)" and the "general" chip (shown only for non-general profile); channel settings and slot preview collapsed; YouTube row (with logo) in Platform logins; "➕ Naya account jodo" (YouTube / Instagram / Facebook, existing or new channel); new "✋ Manual videos" filter in Clips (dashboard keeps its 6 tabs) = clips from videos added by hand (source kind local).
+- NOT done / unmeasured: load/speed on Termux (resource guard already exists, no phone profiling); real Gemini/Groq; metadata retry-count status; PUBLIC_URL vs OAuth relay split. Instagram per-platform schedule: already inside the collapsed "ALAG schedule" per channel (not changed).
