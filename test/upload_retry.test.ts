@@ -52,7 +52,7 @@ test('automation skips an upload until retry_at, then picks it up again', async 
   assert.deepEqual(w.errors, [], 'waiting for retry_at: not even attempted');
   s.exec(`UPDATE uploads SET retry_at=datetime('now','-1 minute') WHERE id=?`, id);
   const d = await automationTick(s, c);
-  assert.equal(d.errors.length, 1, 'due: attempted again (clip file is a fake path here)');
+  assert.equal(d.errors.length + (d.blocked.RENDER_WAIT ?? 0), 1, 'due: attempted again (clip file is a fake path here; a missing file is now a counted RENDER_WAIT, not a per-tick error)');
 });
 
 test('uploadLimitExceeded / quota / auth errors never burn a retry and never become FAILED (they pause the channel instead)', async () => {
