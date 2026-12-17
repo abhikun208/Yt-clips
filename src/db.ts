@@ -50,8 +50,6 @@ const MIGRATIONS: string[] = [
   CREATE TABLE IF NOT EXISTS quota_usage (
     day TEXT NOT NULL, pool TEXT NOT NULL, units INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(day, pool));
   CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT, updated_at TEXT NOT NULL DEFAULT (datetime('now')));
-  CREATE TABLE IF NOT EXISTS live_skips (id INTEGER PRIMARY KEY AUTOINCREMENT, source_id INTEGER, video_id INTEGER, code TEXT NOT NULL, detail TEXT, count INTEGER NOT NULL DEFAULT 1, first_at TEXT NOT NULL DEFAULT (datetime('now')), last_at TEXT NOT NULL DEFAULT (datetime('now')));
-  CREATE INDEX IF NOT EXISTS idx_live_skips_last ON live_skips(last_at);
   `,
   // v3 (additive): per-platform metric snapshots (one row per fetch) for ALL platforms.
   `
@@ -143,6 +141,11 @@ const MIGRATIONS: string[] = [
   // v29 (additive): moments the AI did NOT take, with the specific reason (Review gallery); decision = owner override (promoted) that feeds learning.
   `CREATE TABLE IF NOT EXISTS candidate_rejects (id INTEGER PRIMARY KEY AUTOINCREMENT, video_id INTEGER NOT NULL, start_sec REAL NOT NULL, end_sec REAL NOT NULL, score REAL NOT NULL, vps REAL, category TEXT, hook TEXT, transcript TEXT, language TEXT, reason TEXT NOT NULL, signals_json TEXT, fingerprint TEXT NOT NULL UNIQUE, decision TEXT, created_at TEXT NOT NULL DEFAULT (datetime('now')));
    CREATE INDEX IF NOT EXISTS idx_rejects_video ON candidate_rejects(video_id);`,
+  // vN (additive): live skip reasons. Kept in its OWN migration - an already-applied migration is never re-run on existing databases.
+  `
+  CREATE TABLE IF NOT EXISTS live_skips (id INTEGER PRIMARY KEY AUTOINCREMENT, source_id INTEGER, video_id INTEGER, code TEXT NOT NULL, detail TEXT, count INTEGER NOT NULL DEFAULT 1, first_at TEXT NOT NULL DEFAULT (datetime('now')), last_at TEXT NOT NULL DEFAULT (datetime('now')));
+  CREATE INDEX IF NOT EXISTS idx_live_skips_last ON live_skips(last_at);
+  `,
 ];
 
 export type Row = Record<string, unknown>;
