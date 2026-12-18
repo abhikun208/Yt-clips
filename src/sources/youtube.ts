@@ -64,7 +64,11 @@ const seenNames = new Map<string, string>();
 export const channelNameFor = (url: string): string | undefined => seenNames.get(url);
 export async function listChannelVideos(url: string, limit = 30, from = 1): Promise<Entry[]> {
   const r = await run('yt-dlp', [...extra(), '--flat-playlist', '--dump-single-json', ...(from > 1 ? ['--playlist-start', String(from)] : []), '--playlist-end', String(from + limit - 1), '--no-warnings', url], { timeoutMs: 5 * 60_000 });
-  if (r.code !== 0) throw new Error(`yt-dlp list failed: ${r.stderr.trim().slice(-200)}`);
+  if (r.code !== 0) {
+    // a channel without a Videos tab (streams-only / shorts-only creators): same channel, other tab - instead of failing every check forever
+    if (/does not have a videos tab/i.test(r.stderr) && /\/videos\/?$/.test(url)) for (const tab of ['streams', 'shorts']) { try { return await listChannelVideos(url.replace(/\/videos\/?$/, '/' + tab), limit, from); } catch { /* try the next tab */ } }
+    throw new Error(`yt-dlp list failed: ${r.stderr.trim().slice(-200)}`);
+  }
   try { const j = JSON.parse(r.stdout) as { channel?: string; uploader?: string; title?: string }; const nm = String(j.channel || j.uploader || (j.title ?? '').replace(/\s+-\s+(Videos|Shorts|Live|Streams)$/i, '') || '').trim(); if (nm) seenNames.set(url, nm.slice(0, 80)); } catch { /* name is cosmetic */ }
   return parseEntries(r.stdout);
 }
