@@ -41,3 +41,16 @@ test('promote of a moment whose live chunk is gone is refused with a clear reaso
   assert.equal(r.ok, false); assert.match((r as { error: string }).error, /retention se hat chuki/);
   assert.equal(s.get(`SELECT 1 FROM jobs WHERE kind='render'`), undefined);
 });
+
+test('promote of a moment that overlaps an already kept highlight is refused as a duplicate', async () => {
+  const { writeFileSync } = await import('node:fs'); const { join } = await import('node:path');
+  const s = new Store(':memory:'); const d = tmpDir(); const f = join(d, 'v.mp4'); writeFileSync(f, 'x');
+  s.exec(`INSERT INTO videos(source_id, path, fingerprint, state) VALUES (NULL, ?, 'fp-dup', 'ANALYZED')`, f); const vid = s.get<{ id: number }>(`SELECT id FROM videos WHERE fingerprint='fp-dup'`)!.id;
+  s.exec(`INSERT INTO candidates(video_id,start_sec,end_sec,score,category,reason,fingerprint,status) VALUES (?,100,120,0.8,'x','r','kept','candidate')`, vid);
+  s.exec(`INSERT INTO candidate_rejects(video_id,start_sec,end_sec,score,reason,fingerprint,decision) VALUES (?,105,125,0.3,'low','rej-dup','rejected')`, vid);
+  const id = s.get<{ id: number }>(`SELECT id FROM candidate_rejects WHERE fingerprint='rej-dup'`)!.id;
+  const r = override(s, { action: 'promote', rejectId: id }); assert.equal(r.ok, false); assert.match((r as { error: string }).error, /overlap/);
+  s.exec(`INSERT INTO candidate_rejects(video_id,start_sec,end_sec,score,reason,fingerprint,decision) VALUES (?,300,320,0.3,'low','rej-far','rejected')`, vid);
+  const far = s.get<{ id: number }>(`SELECT id FROM candidate_rejects WHERE fingerprint='rej-far'`)!.id;
+  assert.equal(override(s, { action: 'promote', rejectId: far }).ok, true, 'a different moment still promotes');
+});

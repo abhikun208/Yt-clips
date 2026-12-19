@@ -41,6 +41,9 @@ export function override(store: Store, b: { action: string; rejectId?: number; c
     if (!r) return { ok: false, error: 'unknown rejected moment' }; if (r.decision === 'promoted') return { ok: false, error: 'already promoted' };
     { const lv = store.get(`SELECT 1 FROM kv WHERE k=?`, `live:video:${r.video_id}`); const vp = store.get<{ path: string }>('SELECT path FROM videos WHERE id=?', r.video_id)?.path; // a live chunk the rolling buffer already removed cannot be rendered any more: say so now instead of queueing a render that can only fail
       if (lv && vp && !existsSync(vp)) return { ok: false, error: `Is moment ki live chunk (video ${r.video_id}) retention se hat chuki hai - ab render nahi ho sakta. Agli baar live aate hi chunk capture hoga.` }; }
+    { // duplicate protection by source timestamps: a moment that mostly overlaps a highlight already kept for this video would only make a near-identical second clip
+      const dup = store.all<{ id: number; start_sec: number; end_sec: number }>(`SELECT id, start_sec, end_sec FROM candidates WHERE video_id=? AND status NOT IN ('rejected') AND fingerprint<>(SELECT fingerprint FROM candidate_rejects WHERE id=?)`, r.video_id, r.id).find((c) => { const ov = Math.min(c.end_sec, r.end_sec) - Math.max(c.start_sec, r.start_sec); return ov > 0 && ov / Math.min(c.end_sec - c.start_sec, r.end_sec - r.start_sec) > 0.5; });
+      if (dup) return { ok: false, error: `Ye moment pehle se chuni hui highlight #${dup.id} (${Math.round(dup.start_sec)}s-${Math.round(dup.end_sec)}s) se overlap karta hai - duplicate clip nahi banayenge.` }; }
     const sig = { ...(JSON.parse(r.signals_json ?? '{}') as Record<string, number>), user_approved: 1 }; let cid = 0;
     store.tx(() => {
       store.exec(`INSERT INTO candidates(video_id, start_sec, end_sec, score, category, reason, hook, transcript, language, confidence, signals_json, fingerprint, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'candidate')

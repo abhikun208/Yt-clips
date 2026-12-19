@@ -929,3 +929,9 @@ Root causes found by code reading + reproduced by tests (all VERIFIED in sandbox
 - Chain seen on the phone: retention discarded live chunk of video 46 ("extracted") -> promoted highlights (Review Gallery) queued renders 141/154/155/156 -> they failed on the missing file -> 3 failures tripped the circuit breaker (queue paused 8+ min) -> meta jobs stayed "PENDING try 0" -> uploads sat at NOT_READY.
 - Fix: "live chunk missing" is permanent (job DEAD at once, no retries) and neutral for the breaker; while the breaker is open light `meta` jobs still run (claim(kinds)); promote of a moment whose chunk is gone is refused with a clear message; startup SAFETY warning when PUBLISH_MODE=PUBLIC/autoApprove/autoPublic is on (no setting changed).
 - Tests: live_chunk_breaker (3). Sandbox only; NOT verified on the phone. Not done from the big spec: full queue-state redesign, duplicate-clip perceptual check, platform readiness matrix, perf profiling, Sources search/pagination.
+
+## r130 — readiness matrix, queue filters, duplicate-promote guard
+- accounts/readiness.ts + GET /api/readiness + Accounts "Publish readiness" card: connected / token / verified / upload test / quota / gate are separate; "not_tested" is never green; publish-ready only if all hold (pure evaluateReadiness, tests readiness.test.ts). Stored state only - no live platform probing (BLOCKED in sandbox).
+- Queue tab: status groups (wait/active/scheduled/published/failed) with counts + search.
+- Promote from Review Gallery refuses a moment overlapping an already kept highlight (>50% of the shorter span).
+- Sandbox only. Still open: 7-state job-engine rename, per-job detail view/pagination, perceptual (visual) duplicate check, perf profiling, Sources search, original-footage verification.
