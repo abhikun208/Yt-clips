@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 /** Clip Review Gallery: what the AI picked (with VPS) and what it rejected (with the reason); the owner can promote / demote.
  *  Overrides are logged (kv ring `ovr:log`) and counted per category (kv `ovr:cat`); learnedCategoryPrior applies a small bounded nudge (0.9..1.1). No schema change beyond v29. */
 import type { Store } from '../db.ts';
@@ -38,6 +39,8 @@ export function override(store: Store, b: { action: string; rejectId?: number; c
   if (b.action === 'promote') {
     const r = store.get<{ id: number; video_id: number; start_sec: number; end_sec: number; score: number; vps: number | null; category: string | null; reason: string; hook: string | null; transcript: string | null; language: string | null; signals_json: string | null; fingerprint: string; decision: string | null }>('SELECT * FROM candidate_rejects WHERE id=?', b.rejectId ?? -1);
     if (!r) return { ok: false, error: 'unknown rejected moment' }; if (r.decision === 'promoted') return { ok: false, error: 'already promoted' };
+    { const lv = store.get(`SELECT 1 FROM kv WHERE k=?`, `live:video:${r.video_id}`); const vp = store.get<{ path: string }>('SELECT path FROM videos WHERE id=?', r.video_id)?.path; // a live chunk the rolling buffer already removed cannot be rendered any more: say so now instead of queueing a render that can only fail
+      if (lv && vp && !existsSync(vp)) return { ok: false, error: `Is moment ki live chunk (video ${r.video_id}) retention se hat chuki hai - ab render nahi ho sakta. Agli baar live aate hi chunk capture hoga.` }; }
     const sig = { ...(JSON.parse(r.signals_json ?? '{}') as Record<string, number>), user_approved: 1 }; let cid = 0;
     store.tx(() => {
       store.exec(`INSERT INTO candidates(video_id, start_sec, end_sec, score, category, reason, hook, transcript, language, confidence, signals_json, fingerprint, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'candidate')

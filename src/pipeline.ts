@@ -102,7 +102,7 @@ function noteOutcome(store: Store, cfg: Config, ok: boolean): boolean {
 let heavySince = 0; // when the device first looked overloaded (CPU only); after 10 min one job is let through
 export async function work(store: Store, cfg: Config, o: { maxJobs?: number; shouldStop?: () => boolean } = {}): Promise<{ done: number; failed: number; dead: number }> {
   let done = 0, failed = 0, dead = 0, started = 0, halt = false;
-  if (queuePaused(store)) return { done, failed, dead }; // breaker is open: let things recover first
+  const paused = queuePaused(store); // breaker open: heavy jobs wait, but light metadata jobs still run (uploads must not sit on 'metadata not generated' because of an unrelated render failure)
   const max = o.maxJobs ?? 1e9; const lanes = Math.max(1, Math.min(6, Math.floor(cfg.resources.renderConcurrency || 1)));
   // N lanes pull from the same lease-based queue (claim() is a single synchronous SQLite write, so two lanes never get the same job)
   let laneNo = 0; let lastGuard = 0; const guard = new ResourceGuard();
@@ -111,14 +111,15 @@ export async function work(store: Store, cfg: Config, o: { maxJobs?: number; sho
     while (!halt && started < max) {
       { const smp = sampleResources(cfg.dirs.tmp); const g = guard.check(smp); if (g.changed) info('resource guard level', { level: g.level, allowHeavy: g.allowHeavy, memFreeMB: smp.memFreeMB, memTotalMB: smp.memTotalMB, load1: smp.load1, cpus: smp.cpus, rssMB: smp.rssMB, diskFreeMB: smp.diskFreeMB, reasons: g.reasons }); const onlyLoad = !g.allowHeavy && g.reasons.every((r) => /CPU overloaded/.test(r)); if (onlyLoad) { heavySince ||= Date.now(); if (Date.now() - heavySince > 600_000) { heavySince = Date.now(); g.allowHeavy = true; g.maxLanes = 1; } } else heavySince = 0; if (!g.allowHeavy || me >= g.maxLanes) { if (Date.now() - lastGuard > 60_000) { lastGuard = Date.now(); warn('resource guard: heavy work paused, jobs stay queued (nothing is lost)', { level: g.level, reasons: g.reasons, lane: me, memFreeMB: smp.memFreeMB, load1: smp.load1, diskFreeMB: smp.diskFreeMB }); } break; } } // backpressure: critical = start nothing; warn = one lane only
       if (o.shouldStop?.()) break; // graceful shutdown between jobs; in-flight leases expire and are re-claimed after restart
-      const job = claim(store);
+      const job = paused ? claim(store, undefined, undefined, ['meta']) : claim(store);
       if (!job) break;
       started++; info('job start', { kind: job.kind, key: job.key });
       const hb = setInterval(() => { try { extendLease(store, job.id); } catch { /* db closing */ } }, 60_000); hb.unref?.();
       try { try { await handle(store, cfg, job); } finally { clearInterval(hb); } completeJob(store, job.id); done++; info('job done', { kind: job.kind, key: job.key }); noteOutcome(store, cfg, true); }
       catch (e) {
-        const st = failJob(store, job, (e as Error).message, cfg.resources.jobMaxAttempts);
-        failed++; if (noteOutcome(store, cfg, false)) halt = true; if (st === 'DEAD') { dead++; void notify(store, cfg, `dead:${job.key}`, `Job ${job.key} ${job.attempts} koshish ke baad ruk gaya: ${(e as Error).message.slice(0, 160)}`).catch(() => undefined); } // dead-letter: stays visible (UI/doctor) and the owner is told once
+        const permanent = /^live chunk missing:/.test((e as Error).message); // retrying a render whose source chunk was removed can never succeed - and must not trip the circuit breaker for everyone else
+        const st = failJob(store, job, (e as Error).message, cfg.resources.jobMaxAttempts, Date.now(), Math.random, permanent);
+        failed++; if (!permanent && noteOutcome(store, cfg, false)) halt = true; if (st === 'DEAD') { dead++; void notify(store, cfg, `dead:${job.key}`, `Job ${job.key} ${job.attempts} koshish ke baad ruk gaya: ${(e as Error).message.slice(0, 160)}`).catch(() => undefined); } // dead-letter: stays visible (UI/doctor) and the owner is told once
         error('job failed', { key: job.key, attempt: job.attempts, state: st, err: (e as Error).message.slice(0, 200) });
         if (/LOW_DISK/.test((e as Error).message)) halt = true; // stop hard on disk pressure
         if (job.kind === 'render' && DECODE_ERR.test((e as Error).message)) { // undecodable source (AV1/corrupt): fetch it again as H.264 right now (max once per 6 h per video), then the job is re-queued
