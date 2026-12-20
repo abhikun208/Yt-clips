@@ -935,3 +935,12 @@ Root causes found by code reading + reproduced by tests (all VERIFIED in sandbox
 - Queue tab: status groups (wait/active/scheduled/published/failed) with counts + search.
 - Promote from Review Gallery refuses a moment overlapping an already kept highlight (>50% of the shorter span).
 - Sandbox only. Still open: 7-state job-engine rename, per-job detail view/pagination, perceptual (visual) duplicate check, perf profiling, Sources search, original-footage verification.
+
+## r131 (Dec 20)
+- Job engine view (`src/queue/jobview.ts`, `GET /api/jobs`, Queue tab "⚙ Job engine"): the 7 owner states PENDING / PROCESSING / BLOCKED / RETRY_WAIT / FAILED / COMPLETED / CANCELLED are DERIVED from the DB states (no migration, no rename; breaker-open => heavy jobs BLOCKED, meta jobs still run). Each job shows its error CLASS (quota / rate_limit / auth / timeout / network / invalid_response / missing_file / chunk_gone / tool_missing) and next retry time; paged (30), filter by state + kind, search key/error. Tests jobview.test.ts (4).
+- Visual duplicate check on promote (`src/analysis/visualdup.ts`): 64-bit dHash of 3 frames (20/50/80%); promote refused only when all 3 frames are within 4 bits of an already kept highlight (re-upload / same footage under another timestamp). Strict on purpose. Signatures cached in kv. Tests visualdup.test.ts (2, synthetic footage).
+- Sources tab: search + status filter (shows up to 60 when filtering, 12 otherwise). Home live log: text search + Warn+Error filter. /api/logs accepts `q`.
+- Token lifecycle test (mock OAuth server, NOT real Google): cache, refresh inside 60 s margin, invalid_grant => health flag, reconnect clears it, transient 503 is not "revoked" (token_lifecycle.test.ts).
+- Default render CRF 21 -> 18 (commit 41d6786).
+- Known pre-existing: legacy `srcMapLoad()` throws "opts is not defined" (card #srcmap never rendered; the real list is #ylist). Not touched.
+- Still BLOCKED: real Gemini/Groq/YouTube/OAuth, original-footage verification, Termux profiling.

@@ -227,4 +227,5 @@
 - [ ] Owner: run `autopilot status` on phone; `autopilot off --yes` if AutoPilot/PUBLIC/autoApprove must be OFF.
 - [ ] Owner: send original 0070/0081/0063 recordings for facecam/selection verification.
 - [ ] Phone: confirm Anime Akkio routes after heal; Gemini/Groq key health; Termux profiling.
-- [ ] Not done: metadata retry-count/status, PUBLIC_URL vs OAuth relay split, mobile UI pass, per-source route diagnostics panel.
+- [x] r131: job engine view (7 states, error class, next retry), visual duplicate guard, Sources + log search, token lifecycle test.
+- [ ] Not done: PUBLIC_URL vs OAuth relay split, mobile UI pass, per-source route diagnostics panel, legacy srcMapLoad cleanup (opts undefined).

@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { momentSig, sameFootage } from './visualdup.ts';
 /** Clip Review Gallery: what the AI picked (with VPS) and what it rejected (with the reason); the owner can promote / demote.
  *  Overrides are logged (kv ring `ovr:log`) and counted per category (kv `ovr:cat`); learnedCategoryPrior applies a small bounded nudge (0.9..1.1). No schema change beyond v29. */
 import type { Store } from '../db.ts';
@@ -44,6 +45,13 @@ export function override(store: Store, b: { action: string; rejectId?: number; c
     { // duplicate protection by source timestamps: a moment that mostly overlaps a highlight already kept for this video would only make a near-identical second clip
       const dup = store.all<{ id: number; start_sec: number; end_sec: number }>(`SELECT id, start_sec, end_sec FROM candidates WHERE video_id=? AND status NOT IN ('rejected') AND fingerprint<>(SELECT fingerprint FROM candidate_rejects WHERE id=?)`, r.video_id, r.id).find((c) => { const ov = Math.min(c.end_sec, r.end_sec) - Math.max(c.start_sec, r.start_sec); return ov > 0 && ov / Math.min(c.end_sec - c.start_sec, r.end_sec - r.start_sec) > 0.5; });
       if (dup) return { ok: false, error: `Ye moment pehle se chuni hui highlight #${dup.id} (${Math.round(dup.start_sec)}s-${Math.round(dup.end_sec)}s) se overlap karta hai - duplicate clip nahi banayenge.` }; }
+    { // visual duplicate: the same footage under a different timestamp/source (re-upload, mirrored stream) - three-frame difference hash, strict, cached in kv
+      const vsig = (vid: number, a: number, b: number): string[] | null => { const key = `vsig:${vid}:${a.toFixed(1)}:${b.toFixed(1)}`; const hit = kvGet(store, key); if (hit) { try { return JSON.parse(hit) as string[]; } catch { /* recompute */ } }
+        const path = store.get<{ path: string }>('SELECT path FROM videos WHERE id=?', vid)?.path; const sg = path ? momentSig(path, a, b) : null; if (sg) store.exec(`INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, key, JSON.stringify(sg)); return sg; };
+      const mine = vsig(r.video_id, r.start_sec, r.end_sec);
+      if (mine) { const others = store.all<{ id: number; video_id: number; start_sec: number; end_sec: number }>(`SELECT id, video_id, start_sec, end_sec FROM candidates WHERE status NOT IN ('rejected') AND fingerprint<>(SELECT fingerprint FROM candidate_rejects WHERE id=?) ORDER BY id DESC LIMIT 12`, r.id);
+        const twin = others.find((o) => { const sg = vsig(o.video_id, o.start_sec, o.end_sec); return !!sg && sameFootage(mine, sg); });
+        if (twin) return { ok: false, error: `Ye moment dikhne mein highlight #${twin.id} jaisa hi hai (same footage, alag timestamp) - duplicate clip nahi banayenge.` }; } }
     const sig = { ...(JSON.parse(r.signals_json ?? '{}') as Record<string, number>), user_approved: 1 }; let cid = 0;
     store.tx(() => {
       store.exec(`INSERT INTO candidates(video_id, start_sec, end_sec, score, category, reason, hook, transcript, language, confidence, signals_json, fingerprint, status) VALUES (?,?,?,?,?,?,?,?,?,?,?,?, 'candidate')
