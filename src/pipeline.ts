@@ -100,7 +100,7 @@ function noteOutcome(store: Store, cfg: Config, ok: boolean): boolean {
 
 /** Process jobs until the queue is empty (or `maxJobs`). Crash-safe: leases expire and jobs are re-claimed. */
 let heavySince = 0; // when the device first looked overloaded (CPU only); after 10 min one job is let through
-export async function work(store: Store, cfg: Config, o: { maxJobs?: number; shouldStop?: () => boolean } = {}): Promise<{ done: number; failed: number; dead: number }> {
+export async function work(store: Store, cfg: Config, o: { maxJobs?: number; shouldStop?: () => boolean; sample?: typeof sampleResources } = {}): Promise<{ done: number; failed: number; dead: number }> {
   let done = 0, failed = 0, dead = 0, started = 0, halt = false;
   const paused = queuePaused(store); // breaker open: heavy jobs wait, but light metadata jobs still run (uploads must not sit on 'metadata not generated' because of an unrelated render failure)
   const max = o.maxJobs ?? 1e9; const lanes = Math.max(1, Math.min(6, Math.floor(cfg.resources.renderConcurrency || 1)));
@@ -109,9 +109,10 @@ export async function work(store: Store, cfg: Config, o: { maxJobs?: number; sho
   const lane = async () => {
     const me = laneNo++;
     while (!halt && started < max) {
-      { const smp = sampleResources(cfg.dirs.tmp); const g = guard.check(smp); if (g.changed) info('resource guard level', { level: g.level, allowHeavy: g.allowHeavy, memFreeMB: smp.memFreeMB, memTotalMB: smp.memTotalMB, load1: smp.load1, cpus: smp.cpus, rssMB: smp.rssMB, diskFreeMB: smp.diskFreeMB, reasons: g.reasons }); const onlyLoad = !g.allowHeavy && g.reasons.every((r) => /CPU overloaded/.test(r)); if (onlyLoad) { heavySince ||= Date.now(); if (Date.now() - heavySince > 600_000) { heavySince = Date.now(); g.allowHeavy = true; g.maxLanes = 1; } } else heavySince = 0; if (!g.allowHeavy || me >= g.maxLanes) { if (Date.now() - lastGuard > 60_000) { lastGuard = Date.now(); warn('resource guard: heavy work paused, jobs stay queued (nothing is lost)', { level: g.level, reasons: g.reasons, lane: me, memFreeMB: smp.memFreeMB, load1: smp.load1, diskFreeMB: smp.diskFreeMB }); } break; } } // backpressure: critical = start nothing; warn = one lane only
+      let lightOnly = false; // resource guard says no heavy work: only LIGHT jobs (meta = API calls, no ffmpeg) may still run - otherwise titles/captions never get made under high CPU load and nothing is ever uploaded
+      { const smp = (o.sample ?? sampleResources)(cfg.dirs.tmp); const g = guard.check(smp); if (g.changed) info('resource guard level', { level: g.level, allowHeavy: g.allowHeavy, memFreeMB: smp.memFreeMB, memTotalMB: smp.memTotalMB, load1: smp.load1, cpus: smp.cpus, rssMB: smp.rssMB, diskFreeMB: smp.diskFreeMB, reasons: g.reasons }); const onlyLoad = !g.allowHeavy && g.reasons.every((r) => /CPU overloaded/.test(r)); if (onlyLoad) { heavySince ||= Date.now(); if (Date.now() - heavySince > 600_000) { heavySince = Date.now(); g.allowHeavy = true; g.maxLanes = 1; } } else heavySince = 0; if (!g.allowHeavy || me >= g.maxLanes) { if (Date.now() - lastGuard > 60_000) { lastGuard = Date.now(); warn('resource guard: heavy work paused, jobs stay queued (nothing is lost)', { level: g.level, reasons: g.reasons, lane: me, memFreeMB: smp.memFreeMB, load1: smp.load1, diskFreeMB: smp.diskFreeMB }); } lightOnly = true; } } // backpressure: critical = start nothing; warn = one lane only
       if (o.shouldStop?.()) break; // graceful shutdown between jobs; in-flight leases expire and are re-claimed after restart
-      const job = paused ? claim(store, undefined, undefined, ['meta']) : claim(store);
+      const job = paused || lightOnly ? claim(store, undefined, undefined, ['meta']) : claim(store);
       if (!job) break;
       started++; info('job start', { kind: job.kind, key: job.key });
       const hb = setInterval(() => { try { extendLease(store, job.id); } catch { /* db closing */ } }, 60_000); hb.unref?.();

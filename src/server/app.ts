@@ -414,7 +414,7 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
       if (p === '/api/activity' && m === 'GET') {
         return json(res, 200, { running, log: store.all(`SELECT entity, entity_id, from_state, to_state, note, at FROM state_log ORDER BY id DESC LIMIT 25`),
           jobs: store.all(`SELECT kind, key, state, attempts, last_error FROM jobs WHERE state IN ('RUNNING','PENDING','RETRY') ORDER BY id LIMIT 12`),
-          failed: store.all(`SELECT kind, key, last_error FROM jobs WHERE state='DEAD' ORDER BY id DESC LIMIT 5`) });
+          failed: store.all(`SELECT kind, key, last_error FROM jobs WHERE state='DEAD' AND COALESCE(last_error,'') NOT LIKE 'live chunk missing:%' ORDER BY id DESC LIMIT 5`) });
       }
       if (p === '/api/autopilot') {
         if (m === 'POST') {
@@ -726,11 +726,12 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
         const review = one(`SELECT count(*) n FROM clips WHERE review='pending' AND qc_pass=1`);
         const blocked = store.all<{ id: number; platform: string; state: string; error: string | null }>(`SELECT id, platform, state, error FROM uploads WHERE error IS NOT NULL AND error<>'' AND state NOT IN ('PUBLISHED') ORDER BY id DESC LIMIT 20`);
         const manualDue = one(`SELECT count(*) n FROM uploads WHERE state='SCHEDULED_OR_APPROVED' AND platform IN (${PLATFORMS.filter((x) => x.kind === 'manual').map((x) => `'${x.id}'`).join(',')}) AND (scheduled_at IS NULL OR scheduled_at <= datetime('now'))`);
-        const dead = store.all<{ key: string; last_error: string | null }>(`SELECT key, last_error FROM jobs WHERE state='DEAD' ORDER BY id DESC LIMIT 5`);
+        const dead = store.all<{ key: string; last_error: string | null }>(`SELECT key, last_error FROM jobs WHERE state='DEAD' AND COALESCE(last_error,'') NOT LIKE 'live chunk missing:%' ORDER BY id DESC LIMIT 5`); const gone = store.get<{ n: number }>(`SELECT COUNT(*) n FROM jobs WHERE state='DEAD' AND last_error LIKE 'live chunk missing:%'`)?.n ?? 0;
         const items: { level: 'bad' | 'warn' | 'ok' | 'info'; text: string; go?: string }[] = [];
         { const { collectObservations, MIN_TOTAL } = await import('../analytics/learn.ts'); const pub = one(`SELECT count(*) n FROM uploads WHERE state IN ('PUBLISHED','ANALYTICS_WAIT','ANALYZING','LEARNING','NEXT_CYCLE')`); const obs = collectObservations(store).length;
           if (obs < MIN_TOTAL) items.push({ level: 'info', text: pub ? `Growth learning: ${obs}/${MIN_TOTAL} clips ka data mila (publish ke 48 ghante baad views gine jaate hain). ${MIN_TOTAL} hote hi system khud seekhna shuru karega` : 'Growth learning abhi shuru nahi: koi clip publish hi nahi hui. Pehle clips publish honge, 48 ghante baad views aate hain, phir system seekhta hai (kuch bhi fake nahi dikhata)', go: 'home' }); }
         { const { readTokenIssues } = await import('../ops/tokenhealth.ts'); for (const t of readTokenIssues(store)) items.push({ level: t.level, text: t.text, go: 'accounts' }); }
+        if (gone) items.push({ level: 'info', text: `${gone} purani live clip ban nahi sakti - uski source chunk retention se hat chuki thi (koi action nahi chahiye)`, go: 'home' });
         if (dead.length) items.push({ level: 'bad', text: `${dead.length} job fail hui: ${dead[0]!.key} — ${(dead[0]!.last_error ?? '').slice(0, 90)}`, go: 'home' });
         if (review) items.push({ level: cfg.automation.requireReview ? 'warn' : 'info', text: cfg.automation.requireReview ? `${review} clip aapke review ka wait kar rahi hai` : `${review} clip review me hain (optional: requireReview off hai, ye queue ko rokti nahi)`, go: 'clips' });
         if (manualDue) items.push({ level: 'warn', text: `${manualDue} manual post abhi karni hai (Instagram/TikTok etc.)`, go: 'publish' });

@@ -944,3 +944,13 @@ Root causes found by code reading + reproduced by tests (all VERIFIED in sandbox
 - Default render CRF 21 -> 18 (commit 41d6786).
 - Known pre-existing: legacy `srcMapLoad()` throws "opts is not defined" (card #srcmap never rendered; the real list is #ylist). Not touched.
 - Still BLOCKED: real Gemini/Groq/YouTube/OAuth, original-footage verification, Termux profiling.
+
+## r132 (Dec 20, from owner's Termux + Chrome recordings 19:47-19:52)
+Findings from the recordings (VERIFIED in his logs/UI): 92 clips "ready" but Uploads 0 / Published 0; Publishing audit: "QC-pass clips ka koi upload job nahi: metadata abhi bani nahi"; Live pipeline lists meta:52 + analyze:4..21 PENDING for hours; every channel "BUSY (video #72/#75/#78: analyze shuru hone wala hai)"; resource guard at CPU load 10-14 on 4 cores; Home shows 5 red "job fail hui: live chunk missing"; yt-dlp "Requested format is not available".
+Root causes found in code and fixed (sandbox-tested only, NOT yet seen on the phone):
+- Resource guard `break`-ed the whole lane under CPU overload => even LIGHT `meta` jobs (API calls, no ffmpeg) never ran => no title/caption => no upload job ever. Now overload = light-only mode (meta still runs, heavy stays queued). `work()` got an injectable sampler for tests (guard_light_jobs.test.ts).
+- claim() order (live first, shortest video first) starved long/old analyze jobs forever, and the one-active-video-per-channel rule then kept every channel BUSY. Added AGING: an analyze job waiting >3 h goes first (analyze_aging.test.ts).
+- Expected `live chunk missing` DEAD jobs no longer show as red failures on Home / attention list; one grey info line instead.
+- yt-dlp: after the whole client ladder says "format is not available", one last try with no format filter, `-S res:<cap>,vcodec:h264` (fake yt-dlp test; NOT run against real YouTube).
+- Unsupported Twitch/Kick URL error now says channel/live links do not work, VOD link needed.
+Not changed / observed: QC status WARNING on most clips = facecam "scene check unverified: too few frames" (does not block upload); CPU load itself comes from live capture + render + the phone, only lanes=1 is default.

@@ -25,7 +25,7 @@ export function parseYoutubeUrl(raw: string): { kind: YtKind; url: string; video
     return { kind: 'video', web: true, videoId: m[1], url: `https://vimeo.com/${m[1]}${m[2] ? '/' + m[2] : ''}` };
   }
   if (u.protocol === 'https:' && VOD_HOSTS.test(u.hostname)) {
-    if (!/^\/(videos\/\d{5,14}|video\/[0-9a-f-]{20,40}|[\w.-]{2,40}\/(videos|clips)\/[\w-]{5,60})\/?$/i.test(u.pathname)) throw new Error('unsupported VOD URL (use a twitch.tv/videos/ID or kick.com/video/ID link)');
+    if (!/^\/(videos\/\d{5,14}|video\/[0-9a-f-]{20,40}|[\w.-]{2,40}\/(videos|clips)\/[\w-]{5,60})\/?$/i.test(u.pathname)) throw new Error('unsupported VOD URL (use a twitch.tv/videos/ID or kick.com/video/ID link) - channel / live page ka link yahan nahi chalta: stream ka recording (VOD) link do, ya YouTube channel add karo');
     return { kind: 'video', web: true, videoId: u.pathname.replace(/\/$/, '').split('/').pop(), url: `https://${u.hostname.replace(/^(www\.|m\.)/, '')}${u.pathname.replace(/\/$/, '')}` };
   }
   if (u.protocol !== 'https:' || !HOSTS.test(u.hostname)) throw new Error('only https://youtube.com or youtu.be URLs are allowed');
@@ -132,6 +132,10 @@ export async function downloadVideo(url: string, dir: string, maxHeight: number,
     if (r.code === 0 && path && existsSync(path)) { if (i > 0) info('yt-dlp worked with another player client', { attempt: i + 1 }); return path; }
     lastErr = r.stderr.trim().slice(-400);
     if (!RETRY_WITH_OTHER_CLIENT.test(lastErr)) break; // network/DNS/removed-video errors: another client will not help
+  }
+  if (/format is not available|requested format/i.test(lastErr)) { // every player client refused the exact format string (SABR / limited formats): last resort = no format filter at all, just SORT by the height cap and prefer H.264 - any playable video beats none
+    const r = await run('yt-dlp', [...extra(), '--retries', '5', '--fragment-retries', '10', '--socket-timeout', '30', '--no-playlist', '--no-warnings', ...sect, '-f', 'bv*+ba/b', '-S', `res:${maxHeight},vcodec:h264`, '--merge-output-format', 'mp4', '-o', join(dir, o.name ?? '%(id)s.%(ext)s'), '--print', 'after_move:filepath', url], { timeoutMs: 60 * 60_000 });
+    const path = r.stdout.trim().split('\n').filter(Boolean).pop(); if (r.code === 0 && path && existsSync(path)) { info('yt-dlp worked with format-sort fallback'); return path; } lastErr = r.stderr.trim().slice(-400) || lastErr;
   }
   throw new Error(`yt-dlp download failed: ${lastErr}`);
 }

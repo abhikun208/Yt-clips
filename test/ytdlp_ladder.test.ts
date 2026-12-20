@@ -24,3 +24,17 @@ test('download retries other YouTube player clients after 403, and not after a D
     assert.equal(readFileSync(join(d2, 'calls.log'), 'utf8').trim().split('\n').length, 1, 'DNS error in the guard stops at once - no download attempted');
   } finally { process.env.PATH = old; }
 });
+
+test('every client says "Requested format is not available" -> last resort: no format filter, sort by height cap', async () => {
+  const d = tmpDir(); const bin = join(d, 'bin'); mkdirSync(bin, { recursive: true }); const log = join(d, 'calls.log');
+  writeFileSync(join(bin, 'yt-dlp'), `#!/bin/sh
+echo "$@" >> ${log}
+case "$*" in *live_status*) echo not_live; exit 0;; esac
+case "$*" in *"-S res:"*) out=""; for a in "$@"; do case "$prev" in -o) out="$a";; esac; prev="$a"; done; f="$(dirname "$out")/vid.mp4"; mkdir -p "$(dirname "$out")"; echo x > "$f"; echo "$f"; exit 0;; esac
+echo "ERROR: [youtube] abc: Requested format is not available. Use --list-formats for a list of available formats" >&2; exit 1
+`); chmodSync(join(bin, 'yt-dlp'), 0o755); const old = process.env.PATH; process.env.PATH = `${bin}:${old}`;
+  try {
+    const p = await downloadVideo('https://www.youtube.com/watch?v=abcdefghijk', join(d, 'out'), 720); assert.match(p, /vid\.mp4$/);
+    const calls = readFileSync(log, 'utf8').trim().split('\n').filter((l) => !/live_status/.test(l)); assert.ok(calls.length >= 2, 'ladder tried first'); assert.match(calls[calls.length - 1]!, /-f bv\*\+ba\/b -S res:720,vcodec:h264/);
+  } finally { process.env.PATH = old; }
+});
