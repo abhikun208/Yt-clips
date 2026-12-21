@@ -24,3 +24,11 @@ test('AGING does not touch render/meta ordering and young jobs keep shortest-fir
   const a = vid(st, 1, 600); const b = vid(st, 2, 60); enqueue(st, 'analyze', `analyze:${a}`); enqueue(st, 'analyze', `analyze:${b}`);
   assert.equal(claim(st)!.key, `analyze:${b}`, 'shortest first while nobody has aged');
 });
+
+test('REGRESSION (owner recording Dec 20): live chunks + aged analyze backlog must NEVER keep a metadata job PENDING - meta is claimed first', () => {
+  const st = new Store(loadConfig(process.cwd(), { dataDir: tmpDir() }).dbPath);
+  enqueue(st, 'meta', 'meta:151');
+  for (let i = 0; i < 6; i++) { const v = vid(st, i, 300); st.exec(`INSERT INTO kv(k,v) VALUES (?, '1')`, `live:video:${v}`); enqueue(st, 'analyze', `analyze:${v}`); }
+  for (let i = 10; i < 20; i++) { const v = vid(st, i, 3000); enqueue(st, 'analyze', `analyze:${v}`); st.exec(`UPDATE jobs SET updated_at=datetime('now','-5 hours') WHERE key=?`, `analyze:${v}`); }
+  assert.equal(claim(st)!.key, 'meta:151', 'light metadata job goes before any live/aged heavy work');
+});

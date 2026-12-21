@@ -954,3 +954,10 @@ Root causes found in code and fixed (sandbox-tested only, NOT yet seen on the ph
 - yt-dlp: after the whole client ladder says "format is not available", one last try with no format filter, `-S res:<cap>,vcodec:h264` (fake yt-dlp test; NOT run against real YouTube).
 - Unsupported Twitch/Kick URL error now says channel/live links do not work, VOD link needed.
 Not changed / observed: QC status WARNING on most clips = facecam "scene check unverified: too few frames" (does not block upload); CPU load itself comes from live capture + render + the phone, only lanes=1 is default.
+
+## r133 (Dec 21, from owner's Dec 20 22:00 log + recording) - r132 was INCOMPLETE
+Owner log after pulling r132: analyze jobs ran (aging worked) but `upload waiting ... metaJob: PENDING (try 0)` - metadata still never generated, uploads #93-#96 stuck NOT_READY.
+Why r132 did not fix it (my miss): I only let meta jobs through the CPU guard and never tested the real claim ORDER. Reproduced with a phone-like queue (6 live analyze + 10 aged analyze + 1 meta): meta came LAST of 17. Live-first + aging rules put all heavy work ahead of the light meta job.
+Fix: claim() now serves `meta` FIRST (light = a few API calls). Regression test `analyze_aging.test.ts` (phone-like queue) so this ordering can not silently regress.
+Also: NOT_READY(metadata) hint no longer says "YouTube is processing" (misleading) - says the metadata job is queued; PUBLIC_URL warning explains that it is only the server's own internet address (Instagram fetch), not the login relay.
+Still NOT verified on the phone: that the meta job itself succeeds with his Groq/Gemini keys (never ran there yet). Dedicated parallel meta lane NOT built (meta waits at most for the job currently running).
