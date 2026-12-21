@@ -961,3 +961,10 @@ Why r132 did not fix it (my miss): I only let meta jobs through the CPU guard an
 Fix: claim() now serves `meta` FIRST (light = a few API calls). Regression test `analyze_aging.test.ts` (phone-like queue) so this ordering can not silently regress.
 Also: NOT_READY(metadata) hint no longer says "YouTube is processing" (misleading) - says the metadata job is queued; PUBLIC_URL warning explains that it is only the server's own internet address (Instagram fetch), not the login relay.
 Still NOT verified on the phone: that the meta job itself succeeds with his Groq/Gemini keys (never ran there yet). Dedicated parallel meta lane NOT built (meta waits at most for the job currently running).
+
+## r134 (Dec 21) — metadata engine fix, opt-in clip cleanup, other-platform source links
+- ROOT CAUSE of "2–4 line template": AI returned up to 30 tags (>500 chars) → `validateMetadata` rejected the whole AI answer → template. Fix: `fitTags()` trims tags to the 470-char budget; `calmCaps()` normalises ALL-CAPS titles. Tests: test/llm_tags_fit.test.ts (VERIFIED in sandbox with mocked LLM; NOT VERIFIED on phone/real Groq).
+- NEW opt-in `automation.deleteClipsAfterPublish` (default OFF, config.json only) + `deleteClipsGraceHours` (24): deletes rendered raw/edited mp4 only after every upload is published + grace. Source videos, thumbnails, DB rows never touched. test/clip_cleanup.test.ts.
+- Sources: single-video links from Instagram/TikTok/Facebook/X/Reddit/Dailymotion/Pinterest/Rumble/Streamable accepted (allow-list, yt-dlp extractor). NOT TESTED against real sites (sandbox blocked); login-only posts may fail.
+- Round-robin (1 clip per source, persistent pointer) already exists in src/publish/router.ts + rotation.ts (tests router/rotation_engine pass).
+- NOT REPRODUCED: qwen3-32b vision call (current code does not select it). NOT DONE: separate "send next" manual lane UI, UI toggle for clip cleanup.

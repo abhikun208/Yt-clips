@@ -328,6 +328,7 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
     }
   }
   if (cfg.automation.deleteSourceAfterPublish === true) { try { const { cleanupPublishedSources } = await import('../storage/sourcecleanup.ts'); const c = cleanupPublishedSources(store, cfg); if (c.deleted) info('source video deleted: all its clips are published', { videos: c.deleted, freedMB: c.freedMB }); } catch (e) { warn('source cleanup failed', { err: (e as Error).message }); } } // OPT-IN (default OFF, owner standing rule)
+  if (cfg.automation.deleteClipsAfterPublish === true) { try { const { cleanupPublishedClips } = await import('../storage/sourcecleanup.ts'); const c = cleanupPublishedClips(store, cfg); if (c.deleted) info('rendered clip files deleted: published and past the grace window', { files: c.deleted, freedMB: c.freedMB }); } catch (e) { warn('clip cleanup failed', { err: (e as Error).message.slice(0, 100) }); } }
   return r;
 }
 

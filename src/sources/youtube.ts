@@ -15,6 +15,8 @@ import { info, warn } from '../util/log.ts';
 export type YtKind = 'channel' | 'video';
 const HOSTS = /^(www\.|m\.|music\.)?(youtube\.com|youtu\.be)$/i;
 /** Twitch/Kick VODs are accepted as single videos only (yt-dlp has extractors for both; NOT run against the real sites from this project's sandbox). */
+/** Single-video links of other platforms that yt-dlp has extractors for. */
+const OTHER_HOSTS = /^(www\.|m\.|mobile\.|vm\.|vt\.)?(instagram\.com|tiktok\.com|facebook\.com|fb\.watch|x\.com|twitter\.com|dailymotion\.com|reddit\.com|streamable\.com|pinterest\.com|pin\.it|rumble\.com)$/i;
 const VOD_HOSTS = /^(www\.|m\.)?(twitch\.tv|kick\.com)$/i;
 
 /** Accept only https YouTube URLs. Returns kind + normalized URL. Throws on anything else (no arbitrary-host fetching). */
@@ -28,7 +30,12 @@ export function parseYoutubeUrl(raw: string): { kind: YtKind; url: string; video
     if (!/^\/(videos\/\d{5,14}|video\/[0-9a-f-]{20,40}|[\w.-]{2,40}\/(videos|clips)\/[\w-]{5,60})\/?$/i.test(u.pathname)) throw new Error('unsupported VOD URL (use a twitch.tv/videos/ID or kick.com/video/ID link) - channel / live page ka link yahan nahi chalta: stream ka recording (VOD) link do, ya YouTube channel add karo');
     return { kind: 'video', web: true, videoId: u.pathname.replace(/\/$/, '').split('/').pop(), url: `https://${u.hostname.replace(/^(www\.|m\.)/, '')}${u.pathname.replace(/\/$/, '')}` };
   }
-  if (u.protocol !== 'https:' || !HOSTS.test(u.hostname)) throw new Error('only https://youtube.com or youtu.be URLs are allowed');
+  if (u.protocol === 'https:' && OTHER_HOSTS.test(u.hostname)) { // other platforms: ONE public video link, downloaded by yt-dlp's own extractor (allow-list, never an arbitrary host); private/login-only posts fail later with a clear message
+    const h = u.hostname.toLowerCase().replace(/^(www\.|m\.|mobile\.|vm\.|vt\.)/, ''); const path = u.pathname.replace(/\/$/, '');
+    if (!path || path === '') throw new Error(`unsupported ${h} link: ek video/reel ka seedha link do (profile ya home page nahi)`);
+    const id = path.split('/').filter(Boolean).pop() ?? h; return { kind: 'video', web: true, videoId: `${h.split('.')[0]}-${id}`.slice(0, 60), url: `https://${u.hostname.replace(/^(www\.|m\.|mobile\.)/, '')}${path}${/^(facebook|dailymotion)/.test(h) ? u.search : ''}` };
+  }
+  if (u.protocol !== 'https:' || !HOSTS.test(u.hostname)) throw new Error('only https YouTube / Vimeo / Twitch / Kick / Instagram / TikTok / Facebook / X / Reddit / Dailymotion / Pinterest video links are allowed');
   const id = u.hostname.toLowerCase().endsWith('youtu.be') ? u.pathname.slice(1) : u.pathname === '/watch' ? (u.searchParams.get('v') ?? '') : u.pathname.startsWith('/shorts/') ? u.pathname.split('/')[2] ?? '' : '';
   if (id) { if (!/^[\w-]{6,20}$/.test(id)) throw new Error('invalid video id'); return { kind: 'video', videoId: id, url: `https://www.youtube.com/watch?v=${id}` }; }
   if (u.pathname === '/playlist') { const l = u.searchParams.get('list'); if (!l || !/^[\w-]{10,60}$/.test(l)) throw new Error('invalid playlist'); return { kind: 'channel', url: `https://www.youtube.com/playlist?list=${l}` }; }

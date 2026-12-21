@@ -22,6 +22,10 @@ async function toHinglishLlm(env: LlmEnv, fetchFn: typeof fetch, lines: string[]
     const a = JSON.parse(m[0]) as unknown; return Array.isArray(a) && a.length === lines.length && a.every((x) => typeof x === 'string' && x.trim()) ? (a as string[]).map((x) => x.replace(/\s+/g, ' ').trim().slice(0, 220)) : null;
   } catch { return null; }
 }
+/** Keep as many tags as fit YouTube's 500-char field (quotes count for multi-word tags); drop the rest instead of rejecting the AI answer. */
+export function fitTags(tags: string[], max = 470): string[] { const out: string[] = []; let len = 0; for (const t of tags) { const c = t.replace(/[<>]/g, '').trim(); if (!c || out.some((o) => o.toLowerCase() === c.toLowerCase())) continue; const add = c.length + (/\s/.test(c) ? 2 : 0) + (out.length ? 1 : 0); if (len + add > max) continue; out.push(c); len += add; } return out; }
+/** "YE BUNDLE DEKH KAR PLAYERS RO PADENGE" -> keep the first 2 words shouting, the rest Title Case (CTR style without looking like spam). */
+export function calmCaps(title: string): string { const letters = title.replace(/[^A-Za-z]/g, ''); if (letters.length < 8 || letters !== letters.toUpperCase()) return title; let n = 0; return title.replace(/[A-Za-z][A-Za-z']*/g, (w) => (++n <= 2 || w.length <= 2 ? w : w[0]! + w.slice(1).toLowerCase())); }
 const clip = (s: unknown, n: number) => String(s ?? '').replace(/\s+/g, ' ').trim().slice(0, n);
 
 /**
@@ -37,10 +41,10 @@ export async function llmMetadata(base: Metadata, transcript: string, env: LlmEn
     const content = ch0?.message?.content || ch0?.message?.reasoning || '';
     const m = /\{[\s\S]*\}/.exec(content); if (!m) throw new Error(`no JSON in reply (finish=${ch0?.finish_reason ?? '?'}, ${content.length} chars: ${content.slice(0, 60).replace(/\s+/g, ' ')})`);
     const j = JSON.parse(m[0]) as Record<string, unknown>;
-    const title = clip(j.title, 90); if (!title) throw new Error('empty title');
+    const title = calmCaps(clip(j.title, 90)); if (!title) throw new Error('empty title');
     const arr = (v: unknown, n: number, len: number): string[] => Array.isArray(v) ? v.map((t) => clip(t, len)).filter(Boolean).slice(0, n) : [];
-    const tags = arr(j.tags, 30, 40); const aiHashtags = arr(j.hashtags, 25, 32).map((h) => h.replace(/^#+/, '').replace(/\s+/g, '')).filter(Boolean).map((h) => '#' + h);
-    const alts = Array.isArray(j.titles) ? j.titles.map((t) => clip(t, 95)).filter(Boolean).slice(0, 3) : [];
+    const tags = fitTags(arr(j.tags, 30, 40)); const aiHashtags = arr(j.hashtags, 25, 32).map((h) => h.replace(/^#+/, '').replace(/\s+/g, '')).filter(Boolean).map((h) => '#' + h);
+    const alts = Array.isArray(j.titles) ? j.titles.map((t) => calmCaps(clip(t, 95))).filter(Boolean).slice(0, 3) : [];
     let about = clip(j.about, 220); let highlights = arr(j.highlights, 10, 90); const searches = arr(j.searches, 8, 50); const warn: string[] = [];
     if (base.language !== 'en' && (looksEnglish(about) || highlights.some(looksEnglish))) { // the owner's rule: description in Roman Hinglish, never an English translation
       const fixed = await toHinglishLlm(env, fetchFn, [about, ...highlights]);
