@@ -40,5 +40,23 @@ export async function ingestLocal(store: Store, cfg: Config, file: string, opts:
     `INSERT INTO videos(source_id, path, fingerprint, size, duration, width, height, fps, has_audio, state) VALUES (?,?,?,?,?,?,?,?,?, 'NEW')`,
     srcRow.id, dest, fp, statSync(dest).size, info.duration, info.width, info.height, info.fps, info.hasAudio ? 1 : 0);
   store.logState('video', v.lastId, null, 'NEW', 'ingested local');
+  if (!opts.sourceId && manualHoldOn(store)) holdManualVideo(store, v.lastId); // owner's "send next" lane: waits (PARKED) until he sends it to process
   return { videoId: v.lastId, duplicate: false, path: dest };
 }
+
+/** Manual-videos lane: when the hold switch is ON (kv manual:hold=1) a hand-added video waits instead of being analysed at once; the owner sends them one by one. Default OFF. */
+export const manualHoldOn = (store: Store): boolean => store.get<{ v: string }>(`SELECT v FROM kv WHERE k='manual:hold'`)?.v === '1';
+export function setManualHold(store: Store, on: boolean): void { store.exec(`INSERT INTO kv(k,v) VALUES('manual:hold',?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, on ? '1' : '0'); }
+export function holdManualVideo(store: Store, videoId: number): void { store.exec(`UPDATE videos SET state='PARKED', updated_at=datetime('now') WHERE id=? AND state='NEW'`, videoId); store.exec(`INSERT INTO kv(k,v) VALUES(?, '1') ON CONFLICT(k) DO UPDATE SET v='1'`, `manual:held:${videoId}`); store.logState('video', videoId, 'NEW', 'PARKED', 'manual lane: waiting for "send to process"'); }
+export interface ManualVideo { id: number; title: string; state: string; held: boolean; clips: number; addedAt: string }
+export function listManualVideos(store: Store): ManualVideo[] {
+  return store.all<{ id: number; title: string | null; path: string; state: string; at: string; held: string | null; clips: number }>(`SELECT v.id, s.title, v.path, v.state, v.created_at at, (SELECT v2.v FROM kv v2 WHERE v2.k='manual:held:'||v.id) held, (SELECT COUNT(*) FROM clips c JOIN candidates k ON k.id=c.candidate_id WHERE k.video_id=v.id) clips
+    FROM videos v JOIN sources s ON s.id=v.source_id WHERE s.kind='local' ORDER BY v.id DESC LIMIT 200`).map((r) => ({ id: r.id, title: r.title || r.path.split('/').pop() || `video ${r.id}`, state: r.state, held: r.state === 'PARKED' && r.held === '1', clips: r.clips, addedAt: r.at }));
+}
+/** Send ONE held manual video to processing (state back to NEW; the normal pipeline picks it up). Returns false when it is not a held manual video. */
+export function sendManualVideo(store: Store, videoId: number): boolean {
+  const v = store.get<{ state: string }>(`SELECT v.state FROM videos v JOIN sources s ON s.id=v.source_id WHERE v.id=? AND s.kind='local'`, videoId); if (!v || v.state !== 'PARKED') return false;
+  store.exec(`UPDATE videos SET state='NEW', updated_at=datetime('now') WHERE id=?`, videoId); store.exec(`UPDATE candidates SET status='candidate' WHERE video_id=? AND status='parked'`, videoId); store.exec(`DELETE FROM kv WHERE k=?`, `manual:held:${videoId}`); store.logState('video', videoId, 'PARKED', 'NEW', 'manual lane: sent to process'); return true;
+}
+/** Send the OLDEST held manual video ("next"). */
+export function sendNextManualVideo(store: Store): number | null { const h = listManualVideos(store).filter((x) => x.held).sort((a, b) => a.id - b.id)[0]; return h && sendManualVideo(store, h.id) ? h.id : null; }

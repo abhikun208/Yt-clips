@@ -11,13 +11,16 @@ import { identityOf } from '../publish/webauth.ts';
  * Rows are upserted by id, never replaced wholesale, so adding/reconnecting one account cannot touch another. `status` is derived from evidence
  * (does the secret hold a usable token?), `enabled` is the owner's switch and survives reconnects.
  */
-export type DestPlatform = 'youtube' | 'facebook' | 'instagram' | 'tiktok';
+export type DestPlatform = 'youtube' | 'facebook' | 'instagram' | 'tiktok' | ManualPlatform;
+/** Platforms without a public upload API for individuals: an account here is a "manual-post account" - the clip + copy-ready title/description is prepared as a task and the owner posts it. */
+export const MANUAL_PLATFORMS = ['pinterest', 'snapchat', 'x', 'threads', 'linkedin', 'reddit'] as const;
+export type ManualPlatform = (typeof MANUAL_PLATFORMS)[number];
 export type DestStatus = 'connected' | 'unverified' | 'expired' | 'disconnected';
 export interface Destination { id: string; platform: DestPlatform; externalId: string; name: string; thumb: string | null; channelSlug: string | null; secretRef: string; status: DestStatus; enabled: boolean; lastUploadAt: string | null; verifiedAt: string | null; createdAt: string; warnings: string[] }
 interface Row { id: string; platform: string; external_id: string; name: string; thumb: string | null; channel_slug: string | null; secret_ref: string; status: string; enabled: number; created_at: string; meta_json: string }
 
 /** upload platform id (queue) -> destination platform */
-export const destPlatformOf = (uploadPlatform: string): DestPlatform | null => uploadPlatform === 'youtube_shorts' || uploadPlatform === 'youtube' ? 'youtube' : uploadPlatform === 'facebook_reels' ? 'facebook' : uploadPlatform === 'instagram_reels' ? 'instagram' : uploadPlatform === 'tiktok' ? 'tiktok' : null;
+export const destPlatformOf = (uploadPlatform: string): DestPlatform | null => uploadPlatform === 'youtube_shorts' || uploadPlatform === 'youtube' ? 'youtube' : uploadPlatform === 'facebook_reels' ? 'facebook' : uploadPlatform === 'instagram_reels' ? 'instagram' : uploadPlatform === 'tiktok' ? 'tiktok' : (MANUAL_PLATFORMS as readonly string[]).includes(uploadPlatform) ? (uploadPlatform as ManualPlatform) : null;
 
 function upsert(store: Store, d0: { id: string; platform: DestPlatform; externalId: string; name: string; thumb?: string | null; channelSlug: string | null; secretRef: string; status: DestStatus; meta?: Record<string, unknown> }): void {
   const d = { ...d0 }; if (d.platform !== 'youtube') { const old = store.get<{ meta_json: string }>('SELECT meta_json FROM destinations WHERE id=?', d.id); const v = old ? (JSON.parse(old.meta_json || '{}') as { verifiedAt?: string }).verifiedAt : undefined; if (v && !d.meta?.verifiedAt) d.meta = { ...d.meta, verifiedAt: v }; }
@@ -67,6 +70,7 @@ export function syncDestinations(store: Store, cfg: Config): void {
     upsert(store, { id: `tt:${t.open_id}`, platform: 'tiktok', externalId: t.open_id, name: t.display_name ?? `TikTok ${t.open_id.slice(-6)}`, channelSlug: store.get<{ channel_slug: string | null }>('SELECT channel_slug FROM destinations WHERE id=?', `tt:${t.open_id}`)?.channel_slug ?? MAIN_SLUG, secretRef: ref, status: refreshDead ? 'expired' : accessDead && !(t as { refresh_token?: string }).refresh_token ? 'expired' : 'connected' }); mark(`tt:${t.open_id}`);
   }
   for (const r of store.all<{ id: string }>(`SELECT id FROM destinations WHERE platform!='youtube' AND status='connected'`)) if (seen.has(r.id) && rd<{ bad?: string }>(cfg, healthName(r.id))?.bad) store.exec(`UPDATE destinations SET status='expired' WHERE id=?`, r.id);
+  for (const r of store.all<{ id: string }>(`SELECT id FROM destinations WHERE secret_ref='manual'`)) seen.add(r.id); // manual-post accounts have no token: they stay as the owner registered them
   // anything registered earlier whose evidence is gone is disconnected (row + history stay; other rows untouched)
   for (const r of store.all<{ id: string }>(`SELECT id FROM destinations WHERE status!='disconnected'`)) if (!seen.has(r.id)) { store.exec(`UPDATE destinations SET status='disconnected', updated_at=datetime('now') WHERE id=?`, r.id); /* routes stay enabled: they are inactive while the account is disconnected and resume by themselves on reconnect */ }
 }
@@ -230,4 +234,15 @@ async function testSocial(store: Store, cfg: Config, r: Row): Promise<TestRes> {
     mark(null); store.exec(`UPDATE destinations SET status='connected', meta_json=json_set(meta_json,'$.verifiedAt',?) WHERE id=?`, new Date().toISOString(), r.id);
     return { ok: true, status: 'connected', message: `✓ ${r.platform} ne confirm kiya: ${title}`, identity: { id: r.external_id, title } };
   } catch (e) { return { ok: false, status: 'error', message: String((e as Error).message).slice(0, 200) }; }
+}
+
+/** Register a manual-post account (Pinterest, Snapchat, ...). Nothing secret is stored; it needs a channel so schedule/quota/routes work like any other account. */
+export function addManualDestination(store: Store, o: { platform: string; name: string; channelSlug: string }): Destination['id'] {
+  if (!(MANUAL_PLATFORMS as readonly string[]).includes(o.platform)) throw new Error(`invalid: ${o.platform} manual account nahi ban sakta (YouTube/Instagram/Facebook ke liye login use karo)`);
+  const name = o.name.trim().slice(0, 60); if (!name) throw new Error('invalid: account ka naam likho');
+  if (!store.get('SELECT 1 FROM channels WHERE slug=?', o.channelSlug)) throw new Error('not found: channel');
+  const ext = name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'account'; const id = `man:${o.platform}:${ext}`;
+  store.exec(`INSERT INTO destinations(id, platform, external_id, name, channel_slug, secret_ref, status, meta_json) VALUES (?,?,?,?,?,'manual','connected','{}')
+    ON CONFLICT(id) DO UPDATE SET name=excluded.name, channel_slug=excluded.channel_slug, status='connected', updated_at=datetime('now')`, id, o.platform, ext, name, o.channelSlug);
+  return id;
 }

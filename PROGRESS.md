@@ -975,3 +975,9 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - Rerank breaker: providers in 429/5xx cooldown are skipped (no per-clip storm). test/rerank_breaker.test.ts. Metadata/vision breakers already existed.
 - Routing log now shows the real account name instead of "main".
 - NOT DONE / not reproducible here: analyze jobs PENDING on phone (CPU-guard override after 10 min already exists; needs phone log), per-source clip cap/QC pre-queue gate (QC gate already exists), manual "send next" lane, facecam crop, blank tiles.
+
+## r136 (Dec 22) — manual-post accounts, manual videos lane
+- "Naya account jodo" now offers Pinterest / Snapchat Spotlight / X / Threads / LinkedIn / Reddit as MANUAL-POST accounts (no public upload API for individuals): `addManualDestination` (id `man:<platform>:<name>`, no secret stored), `POST /api/destinations/manual`, routes accepted (`destPlatformOf`), survive `syncDestinations`. Upload = prepared manual task (ManualAdapter). test/manual_accounts.test.ts.
+- Manual videos lane: Home card "✋ Manual videos": hold switch (kv `manual:hold`, default OFF) parks new hand-added videos (state PARKED + kv `manual:held:<id>`); `POST /api/manual-videos/next|/:id/send|hold`, `GET /api/manual-videos`. Manual (local-source) clips are excluded from `deleteClipsAfterPublish`. test/manual_lane.test.ts.
+- NOT DONE: real OAuth for Pinterest/Snapchat/TikTok publishing (needs their app approval); 2nd YouTube account error — needs the exact error text/screenshot (log showed "account disabled - reconnect it" = expired token; set Google consent screen to "In production").
+- `reslot` dry-run (default) unchanged: `node src/cli.ts reslot` prints the plan; `--apply` only with owner approval.

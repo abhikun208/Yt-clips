@@ -31,7 +31,7 @@ export function cleanupPublishedSources(store: Store, cfg: Config): { deleted: n
 export function cleanupPublishedClips(store: Store, cfg: Config, o: { dryRun?: boolean; now?: number } = {}): { deleted: number; freedMB: number; files: string[] } {
   const roots = [cfg.dirs.rawClips, cfg.dirs.editedShorts].map((d) => resolve(d) + sep); const graceMs = Math.max(1, cfg.automation.deleteClipsGraceHours ?? 24) * 3600_000; const now = o.now ?? Date.now();
   let deleted = 0, freed = 0; const files: string[] = [];
-  const rows = store.all<{ id: number; raw_path: string | null; edited_path: string | null }>(`SELECT id, raw_path, edited_path FROM clips WHERE COALESCE(edited_path,'')<>'' OR COALESCE(raw_path,'')<>''`);
+  const rows = store.all<{ id: number; raw_path: string | null; edited_path: string | null }>(`SELECT id, raw_path, edited_path FROM clips WHERE (COALESCE(edited_path,'')<>'' OR COALESCE(raw_path,'')<>'') AND NOT EXISTS (SELECT 1 FROM candidates k JOIN videos v ON v.id=k.video_id JOIN sources s ON s.id=v.source_id WHERE k.id=clips.candidate_id AND s.kind='local')`);
   for (const c of rows) {
     const ups = store.all<{ state: string; t: string }>('SELECT state, updated_at t FROM uploads WHERE clip_id=?', c.id);
     if (!ups.length || !ups.every((u) => DONE.includes(u.state))) continue;

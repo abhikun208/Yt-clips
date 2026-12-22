@@ -19,6 +19,8 @@ export function listRoutes(store: Store, sourceId: number): Route[] {
 export function addRoute(store: Store, o: { sourceId: number; platform: string; accountId: string; enabled?: boolean; priority?: number }): { created: boolean; id: number; warning?: string } {
   if (!store.get('SELECT 1 FROM sources WHERE id=?', o.sourceId)) throw new Error('not found: source');
   const d = store.get<{ platform: string }>('SELECT platform FROM destinations WHERE id=?', o.accountId); if (!d) throw new Error('not found: account');
+  const dsec = store.get<{ secret_ref: string }>('SELECT secret_ref FROM destinations WHERE id=?', o.accountId)?.secret_ref;
+  if (['pinterest', 'snapchat', 'x', 'threads', 'linkedin', 'reddit'].includes(o.platform) && dsec !== 'manual') throw new Error(`invalid: ${o.platform} ke liye pehle "manual-post account" jodo (Account jodo > ${o.platform}); is account me adapter nahi hai`);
   if (destPlatformOf(o.platform) !== d.platform) throw new Error(`invalid: account ${o.accountId} is ${d.platform}, not ${o.platform}`);
   const r = store.exec('INSERT INTO source_routes(source_id, platform, account_id, enabled, priority) VALUES (?,?,?,?,?) ON CONFLICT(source_id, platform, account_id) DO NOTHING', o.sourceId, o.platform, o.accountId, o.enabled === false ? 0 : 1, o.priority ?? 0);
   if (!r.changes) return { created: false, id: store.get<{ id: number }>('SELECT id FROM source_routes WHERE source_id=? AND platform=? AND account_id=?', o.sourceId, o.platform, o.accountId)!.id };
