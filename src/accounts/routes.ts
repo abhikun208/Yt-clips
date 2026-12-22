@@ -26,8 +26,19 @@ export function addRoute(store: Store, o: { sourceId: number; platform: string; 
   const warning = !slug || !store.get('SELECT 1 FROM channels WHERE slug=?', slug) ? `warning: ye account kisi channel se juda nahi hai (channel_slug "${slug ?? ''}"), isliye route chalega nahi. Accounts tab me us channel ke liye Facebook/Instagram assign karo.` : undefined;
   return { created: true, id: r.lastId, ...(warning ? { warning } : {}) };
 }
-export function setRouteEnabled(store: Store, routeId: number, enabled: boolean): boolean { return store.exec('UPDATE source_routes SET enabled=? WHERE id=?', enabled ? 1 : 0, routeId).changes > 0; }
-export function removeRoute(store: Store, routeId: number): boolean { return store.exec('DELETE FROM source_routes WHERE id=?', routeId).changes > 0; }
+/**
+ * KILL-SWITCH: when a route is switched off or removed, every upload that THIS route queued and that has not started uploading yet is CANCELLED
+ * (row kept, history kept). Uploads in flight (UPLOADING/UPLOAD_VERIFYING), published ones and manually queued ones are never touched.
+ */
+export function cancelRouteUploads(store: Store, r: { sourceId: number; platform: string; accountId: string }): number {
+  const rows = store.all<{ id: number; state: string }>(`SELECT u.id, u.state FROM uploads u JOIN clips c ON c.id=u.clip_id JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id
+    WHERE v.source_id=? AND u.platform=? AND u.destination_id=? AND u.origin='route' AND u.state IN ('READY_FOR_QC','QC_PASSED','UPLOAD_PENDING','UNLISTED_VERIFIED','SCHEDULED_OR_APPROVED')`, r.sourceId, r.platform, r.accountId);
+  for (const u of rows) { store.exec(`UPDATE uploads SET state='CANCELLED', error='route switched off: upload cancelled', updated_at=datetime('now') WHERE id=?`, u.id); store.logState('upload', u.id, u.state, 'CANCELLED', 'route switched off or removed'); }
+  return rows.length;
+}
+const routeOf = (store: Store, routeId: number) => store.get<{ sourceId: number; platform: string; accountId: string }>('SELECT source_id sourceId, platform, account_id accountId FROM source_routes WHERE id=?', routeId);
+export function setRouteEnabled(store: Store, routeId: number, enabled: boolean): boolean { const r = routeOf(store, routeId); const ok = store.exec('UPDATE source_routes SET enabled=? WHERE id=?', enabled ? 1 : 0, routeId).changes > 0; if (ok && !enabled && r) cancelRouteUploads(store, r); return ok; }
+export function removeRoute(store: Store, routeId: number): boolean { const r = routeOf(store, routeId); const ok = store.exec('DELETE FROM source_routes WHERE id=?', routeId).changes > 0; if (ok && r) cancelRouteUploads(store, r); return ok; }
 /** Disconnecting an account disables ONLY that account's routes (rows stay, so a reconnect can re-enable them). */
 export function disableRoutesForAccount(store: Store, accountId: string): number { return store.exec('UPDATE source_routes SET enabled=0 WHERE account_id=? AND enabled=1', accountId).changes; }
 

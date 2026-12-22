@@ -1,5 +1,5 @@
 import type { Candidate } from '../analysis/select.ts';
-import { llmFetch, orderChain } from './health.ts';
+import { llmFetch, orderChain, allProvidersDown } from './health.ts';
 import type { AiCreds } from './settings.ts';
 
 /**
@@ -14,6 +14,7 @@ export async function rerankCandidates(cands: Candidate[], chain: AiCreds[], fet
   const prompt = `You judge short-video clips for viewer retention. Score each clip 0-10 (hook strength, self-contained story, emotion/value, clean ending). Use ONLY the text. Return ONLY JSON: {"scores":[{"id":number,"score":number,"why":"<=12 words"}]}\nClips:\n${JSON.stringify(list)}`;
   let lastErr = '';
   for (const env of orderChain(chain)) {
+    if (allProvidersDown([env])) { lastErr ||= `${env.baseUrl}: cooling down after 429/5xx`; continue; } // breaker: a provider in cooldown is not called again (storm protection); local ranking is used instead
     try {
       const res = await llmFetch(fetchFn, env, `${env.baseUrl}/chat/completions`, { method: 'POST', signal: AbortSignal.timeout(60_000), headers: { 'content-type': 'application/json', ...(env.apiKey ? { authorization: `Bearer ${env.apiKey}` } : {}) }, body: JSON.stringify({ model: env.model, temperature: 0.1, messages: [{ role: 'user', content: prompt }] }) });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);

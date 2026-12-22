@@ -968,3 +968,10 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - Sources: single-video links from Instagram/TikTok/Facebook/X/Reddit/Dailymotion/Pinterest/Rumble/Streamable accepted (allow-list, yt-dlp extractor). NOT TESTED against real sites (sandbox blocked); login-only posts may fail.
 - Round-robin (1 clip per source, persistent pointer) already exists in src/publish/router.ts + rotation.ts (tests router/rotation_engine pass).
 - NOT REPRODUCED: qwen3-32b vision call (current code does not select it). NOT DONE: separate "send next" manual lane UI, UI toggle for clip cleanup.
+
+## r135 (Dec 21/22) — regressions seen in the post-d323675 recording
+- WAIT_SCHEDULE 2027 drift: ROOT CAUSE = slot planner searched 60 days ahead and ignored the queue horizon. Now `slotWindowDays(cfg)` (horizon+1d) bounds it; overflow = no slot (blocker), not far-future. test/slot_window.test.ts (fails without fix: last slot 2027-01-09). OLD rows already scheduled in 2027 stay until the owner runs `reslot` dry-run → approval → `--apply` (NOT run by me).
+- Route kill-switch: removing/disabling a route CANCELS that route's not-yet-started uploads (origin='route'; in-flight/published/manual untouched). test/route_killswitch.test.ts.
+- Rerank breaker: providers in 429/5xx cooldown are skipped (no per-clip storm). test/rerank_breaker.test.ts. Metadata/vision breakers already existed.
+- Routing log now shows the real account name instead of "main".
+- NOT DONE / not reproducible here: analyze jobs PENDING on phone (CPU-guard override after 10 min already exists; needs phone log), per-source clip cap/QC pre-queue gate (QC gate already exists), manual "send next" lane, facecam crop, blank tiles.

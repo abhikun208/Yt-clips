@@ -12,3 +12,6 @@ export function targetFull(store: Store, cfg: Config, channelId: number, platfor
   const days = horizonDays(cfg); const limit = Math.max(1, cap) * days; const pending = pendingFor(store, channelId, platform);
   return { full: days > 0 && pending >= limit, pending, limit, days };
 }
+
+/** How far ahead a single upload may be scheduled: the queue horizon + 1 day (60 when the horizon is off). Prevents slots weeks away (2027 drift). */
+export const slotWindowDays = (cfg: Config): number => { const d = horizonDays(cfg); return d > 0 ? d + 1 : 60; };
