@@ -1,6 +1,6 @@
 export const CONTENT_PROFILES = [
   'general', 'auto', 'gaming', 'only_gaming', 'vlog', 'mixed', 'podcast',
-  'comedy', 'reaction', 'educational', 'custom',
+  'comedy', 'reaction', 'educational', 'sports', 'custom',
 ] as const;
 
 export type ContentProfile = typeof CONTENT_PROFILES[number];

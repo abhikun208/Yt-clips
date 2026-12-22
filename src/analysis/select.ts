@@ -44,6 +44,9 @@ export function overlapRatio(a: [number, number], b: [number, number]): number {
   const o = Math.max(0, Math.min(a[1], b[1]) - Math.max(a[0], b[0]));
   return o / Math.max(0.001, Math.min(a[1] - a[0], b[1] - b[0]));
 }
+/** Sports moments: the big-play words commentators shout (EN + Hinglish). 0..1 */
+const SPORTS_WORDS = ['goal', 'gol', 'wicket', 'six', 'sixer', 'chhakka', 'chakka', 'four', 'out', 'bowled', 'catch', 'dropped', 'lbw', 'drs', 'review', 'penalty', 'var', 'offside', 'save', 'saved', 'red card', 'century', 'hat-trick', 'hattrick', 'run out', 'what a', 'unbelievable', 'last ball', 'last minute', 'winner'];
+export function sportsScore(text: string): number { const t = ` ${text.toLowerCase()} `; let n = 0; for (const w of SPORTS_WORDS) if (new RegExp(`[^a-z0-9]${w.replace(/[-\s]/g, '[- ]')}[^a-z0-9]`).test(t)) n++; return Math.min(1, n / 3); }
 function customVocabularyScore(text: string, terms: string[]): number {
   if (!text || !terms.length) return 0;
   const lower = text.toLocaleLowerCase();
@@ -121,6 +124,7 @@ export function selectDetailed(inp: SelectInput, p: SelectParams): { picked: Can
       else if (profile === 'podcast') profileSignal = 0.1 * speech + 0.04 * hk + 0.03 * complete;
       else if (profile === 'comedy' || profile === 'reaction') profileSignal = 0.1 * (ts.emotion ? 0.75 : 0) + 0.08 * ext + 0.04 * peak;
       else if (profile === 'educational') profileSignal = 0.08 * speech + 0.07 * hk + 0.05 * pay;
+      else if (profile === 'sports') profileSignal = 0.12 * sportsScore(txt) + 0.08 * peak + 0.06 * ext + 0.04 * complete; // goal/wicket/six + crowd roar + a finished play
       else if (profile === 'custom') profileSignal = 0.12 * custom;
       score += profileSignal;
       score *= 1 - 0.8 * clamp01(sil - 0.25) - 0.6 * ts.filler;

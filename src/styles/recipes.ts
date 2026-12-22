@@ -21,6 +21,7 @@ const R = (o: Partial<Omit<StyleRecipe, 'reason'>>, reason: string): StyleRecipe
 const TYPES: Record<string, StyleRecipe> = {
   gaming: R({ zoom: true, emphasisZoom: true, jumpCuts: true, speedRamp: true, beats: true, pace: 'fast', sfx: { whoosh: ['hook', 'reveal'], pop: ['kill', 'emphasis'] }, music: { allowed: true, volume: 0.15 }, silenceTrim: 'normal' }, 'gaming: fast pace, zoom + SFX on kills/reveals'),
   comedy: R({ zoom: true, emphasisZoom: true, jumpCuts: true, pace: 'fast', sfx: { whoosh: [], pop: ['punchline'] }, music: { allowed: true, volume: 0.12 }, silenceTrim: 'normal' }, 'comedy: tight cuts, a pop only on the punchline'),
+  sports: R({ zoom: true, emphasisZoom: true, speedRamp: true, pace: 'fast', sfx: { whoosh: ['hook'], pop: ['emphasis'] }, music: { allowed: false, volume: 0.1 }, silenceTrim: 'light' }, 'sports: keep the crowd/commentary audio, punch-in on the big play, no music'),
   reaction: R({ jumpCuts: true, pace: 'medium', sfx: { whoosh: [], pop: ['punchline', 'reveal'] }, silenceTrim: 'light' }, 'reaction: keep the source audio clear, no music'),
   podcast: R({ pace: 'relaxed', silenceTrim: 'light' }, 'podcast: natural speech, no effects, no music over voices'),
   educational: R({ pace: 'medium', bRoll: 'topic', silenceTrim: 'light' }, 'educational: clarity first, topic B-roll, no SFX'),

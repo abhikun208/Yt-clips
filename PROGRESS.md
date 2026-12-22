@@ -981,3 +981,9 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - Manual videos lane: Home card "✋ Manual videos": hold switch (kv `manual:hold`, default OFF) parks new hand-added videos (state PARKED + kv `manual:held:<id>`); `POST /api/manual-videos/next|/:id/send|hold`, `GET /api/manual-videos`. Manual (local-source) clips are excluded from `deleteClipsAfterPublish`. test/manual_lane.test.ts.
 - NOT DONE: real OAuth for Pinterest/Snapchat/TikTok publishing (needs their app approval); 2nd YouTube account error — needs the exact error text/screenshot (log showed "account disabled - reconnect it" = expired token; set Google consent screen to "In production").
 - `reslot` dry-run (default) unchanged: `node src/cli.ts reslot` prints the plan; `--apply` only with owner approval.
+
+## r137 (Dec 22) — sports profile, facecam head-room, preview tiles
+- New content profile `sports` (football/cricket): detection words, `sportsScore` (goal/wicket/six/DRS/penalty… EN+Hinglish) + crowd peak + clean ending in `select.ts`; Channel settings dropdown. test/sports_profile.test.ts. Existing: gaming/podcast/vlog/comedy/reaction/educational(finance, tech) profiles, sponsor/filler penalty (`NEGATIVE_FILLER`), per-candidate `reason`.
+- Head-cut ROOT CAUSE: cam panel is cover-cropped from the CENTRE → tall cam boxes lose the top of the head. Fix: crop biased to top (6 % from top) in `facecam_top` and `gamer_stack` (src/edit/filters.ts). test/facecam_headroom.test.ts (failed before, synthetic footage only — NOT validated on original footage).
+- Blank preview tiles: tiles without poster now request `#t=0.1` so mobile browsers paint the first frame (NOT VERIFIED on phone).
+- Not done: 2nd YouTube add error (needs the exact error text), face-tracking with Kalman, per-genre selectors for ads/news, real-API tests (sandbox blocked).
