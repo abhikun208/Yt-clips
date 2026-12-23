@@ -12,7 +12,7 @@ export const effectiveSttPrompt = (cfg: Config, hintPrompt?: string): string => 
 import { transcribeViaApi } from './sttApi.ts';
 import { transcribeViaGemini } from './geminiStt.ts';
 import { llmChain } from '../ai/settings.ts';
-import { isTermux, pickLocal, runLocalCli, voiceStudioUrl } from './localStt.ts';
+import { isTermux, sttTimeoutMs, pickLocal, runLocalCli, voiceStudioUrl } from './localStt.ts';
 
 /** Only ONE local model (whisper) may load/run at a time: parallel loads would exhaust RAM on small hosts. Queue is FIFO. */
 let localTail: Promise<void> = Promise.resolve();
@@ -173,7 +173,7 @@ async function transcribeCore(cfg: Config, videoPath: string, hint: { language?:
     const ex = await run('ffmpeg', ['-y', '-v', 'error', '-i', videoPath, '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le', wav], { timeoutMs: 30 * 60_000 });
     if (ex.code !== 0) return { status: 'failed', cues: [], engine: eng.name, error: `audio extraction failed: ${ex.stderr.slice(0, 150)}` };
     let r = { code: 0, stdout: '', stderr: '' }; let parsed: { cues: Cue[]; language?: string };
-    try { if (eng.cmd) { r = await run(eng.cmd, [...eng.args, wav, cfg.stt.model, sttLang(cfg, hint.language)], { timeoutMs: 4 * 60 * 60_000 }); parsed = parseSttJson(r.stdout); } else parsed = await runLocalCli(cfg, eng.name as 'whisper-cpp' | 'whisper-cli', wav, sttLang(cfg, hint.language), hint.prompt ?? cfg.stt.prompt ?? HINGLISH_PRIMER); } catch (e) { return { status: 'failed', cues: [], engine: eng.name, error: (e as Error).message.slice(0, 200) }; }
+    try { if (eng.cmd) { r = await run(eng.cmd, [...eng.args, wav, cfg.stt.model, sttLang(cfg, hint.language)], { timeoutMs: sttTimeoutMs() }); parsed = parseSttJson(r.stdout); } else parsed = await runLocalCli(cfg, eng.name as 'whisper-cpp' | 'whisper-cli', wav, sttLang(cfg, hint.language), hint.prompt ?? cfg.stt.prompt ?? HINGLISH_PRIMER); } catch (e) { return { status: 'failed', cues: [], engine: eng.name, error: (e as Error).message.slice(0, 200) }; }
     if (r.code !== 0) return { status: 'failed', cues: [], engine: eng.name, error: `engine exit ${r.code}` };
     if (!parsed.cues.length) return { status: 'no_speech', cues: [], engine: eng.name, language: parsed.language };
     writeFileSync(videoPath.replace(/\.[^.]+$/, '') + '.json', JSON.stringify(parsed.cues));

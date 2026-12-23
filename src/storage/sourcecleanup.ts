@@ -44,3 +44,24 @@ export function cleanupPublishedClips(store: Store, cfg: Config, o: { dryRun?: b
   }
   return { deleted, freedMB: Math.round(freed), files };
 }
+
+const DEAD = ['CANCELLED', 'FAILED', 'QC_FAILED'];
+/** OPT-IN (automation.pruneDeadClipsDays > 0, or dryRun report). Rendered files of clips that were NEVER uploaded (no remote_id) and whose uploads all ended dead (cancelled / failed / QC-failed)
+ *  and are older than N days. Same safety as cleanupPublishedClips: only inside the clip folders, local-source (manual) clips and anything with a remote id or a live upload are kept; DB rows stay. */
+export function pruneDeadClips(store: Store, cfg: Config, o: { dryRun?: boolean; days?: number; now?: number } = {}): { deleted: number; freedMB: number; clips: number } {
+  const days = o.days ?? cfg.automation.pruneDeadClipsDays ?? 0; if (!(days > 0)) return { deleted: 0, freedMB: 0, clips: 0 };
+  const roots = [cfg.dirs.rawClips, cfg.dirs.editedShorts].map((d) => resolve(d) + sep); const now = o.now ?? Date.now(); let deleted = 0, freed = 0, clips = 0;
+  const rows = store.all<{ id: number; raw_path: string | null; edited_path: string | null }>(`SELECT id, raw_path, edited_path FROM clips WHERE (COALESCE(edited_path,'')<>'' OR COALESCE(raw_path,'')<>'') AND NOT EXISTS (SELECT 1 FROM candidates k JOIN videos v ON v.id=k.video_id JOIN sources s ON s.id=v.source_id WHERE k.id=clips.candidate_id AND s.kind='local')`);
+  for (const c of rows) {
+    const ups = store.all<{ state: string; t: string; remote_id: string | null }>('SELECT state, updated_at t, remote_id FROM uploads WHERE clip_id=?', c.id);
+    if (!ups.length || ups.some((u) => !DEAD.includes(u.state) || u.remote_id)) continue;
+    if (ups.some((u) => now - Date.parse(u.t.replace(' ', 'T') + 'Z') < days * 86400_000)) continue;
+    let any = false;
+    for (const f of [c.edited_path, c.raw_path]) {
+      if (!f) continue; const p = resolve(f); if (!roots.some((r) => p.startsWith(r)) || !existsSync(p)) continue;
+      try { const sz = statSync(p).size; if (!o.dryRun) rmSync(p, { force: true }); deleted++; freed += sz / 1048576; any = true; } catch { /* keep going */ }
+    }
+    if (any) clips++;
+  }
+  return { deleted, freedMB: Math.round(freed), clips };
+}

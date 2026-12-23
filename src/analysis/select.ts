@@ -46,6 +46,12 @@ export function overlapRatio(a: [number, number], b: [number, number]): number {
 }
 /** Sports moments: the big-play words commentators shout (EN + Hinglish). 0..1 */
 const SPORTS_WORDS = ['goal', 'gol', 'wicket', 'six', 'sixer', 'chhakka', 'chakka', 'four', 'out', 'bowled', 'catch', 'dropped', 'lbw', 'drs', 'review', 'penalty', 'var', 'offside', 'save', 'saved', 'red card', 'century', 'hat-trick', 'hattrick', 'run out', 'what a', 'unbelievable', 'last ball', 'last minute', 'winner'];
+/** News: breaking/announcement/claim words. Ads: offer/CTA words (ads are kept short + product-benefit led). 0..1 */
+const NEWS_WORDS = ['breaking', 'update', 'announced', 'confirmed', 'report', 'according to', 'government', 'minister', 'police', 'court', 'election', 'war', 'attack', 'just in', 'khabar', 'sarkar', 'live'];
+const ADS_WORDS = ['offer', 'discount', 'sale', 'buy now', 'limited', 'free', 'price', 'only', 'order', 'download', 'link in bio', 'shop', 'launch', 'new', 'best', 'guarantee', 'coupon', 'code'];
+const wordHits = (text: string, ws: string[]): number => { const t = ` ${text.toLowerCase()} `; let n = 0; for (const w of ws) if (t.includes(' ' + w + ' ') || t.includes(' ' + w + ',') || t.includes(' ' + w + '.')) n++; return Math.min(1, n / 3); };
+export const newsScore = (text: string): number => wordHits(text, NEWS_WORDS);
+export const adsScore = (text: string): number => wordHits(text, ADS_WORDS);
 export function sportsScore(text: string): number { const t = ` ${text.toLowerCase()} `; let n = 0; for (const w of SPORTS_WORDS) if (new RegExp(`[^a-z0-9]${w.replace(/[-\s]/g, '[- ]')}[^a-z0-9]`).test(t)) n++; return Math.min(1, n / 3); }
 function customVocabularyScore(text: string, terms: string[]): number {
   if (!text || !terms.length) return 0;
@@ -124,6 +130,8 @@ export function selectDetailed(inp: SelectInput, p: SelectParams): { picked: Can
       else if (profile === 'podcast') profileSignal = 0.1 * speech + 0.04 * hk + 0.03 * complete;
       else if (profile === 'comedy' || profile === 'reaction') profileSignal = 0.1 * (ts.emotion ? 0.75 : 0) + 0.08 * ext + 0.04 * peak;
       else if (profile === 'educational') profileSignal = 0.08 * speech + 0.07 * hk + 0.05 * pay;
+      else if (profile === 'news') profileSignal = 0.12 * newsScore(txt) + 0.06 * hk + 0.06 * complete + 0.04 * ext;
+      else if (profile === 'ads') profileSignal = 0.12 * adsScore(txt) + 0.08 * hk + 0.06 * complete;
       else if (profile === 'sports') profileSignal = 0.12 * sportsScore(txt) + 0.08 * peak + 0.06 * ext + 0.04 * complete; // goal/wicket/six + crowd roar + a finished play
       else if (profile === 'custom') profileSignal = 0.12 * custom;
       score += profileSignal;

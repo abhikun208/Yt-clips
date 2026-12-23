@@ -102,3 +102,14 @@ export function sourceHasDestination(store: Store, sourceId: number): boolean {
 export function sourceHasRoutes(store: Store, sourceId: number): boolean {
   return !!store.get(`SELECT 1 FROM source_routes r WHERE r.source_id=? OR r.source_id=(SELECT json_extract(COALESCE(meta_json,'{}'),'$.channelSource') FROM sources WHERE id=?) LIMIT 1`, sourceId, sourceId);
 }
+
+/** Routes that can never publish: the account was deleted, or its destination is archived/removed, or the source is gone. Dry-run by default.
+ *  apply=true only DISABLES them (enabled=0) and cancels their unstarted uploads - nothing is deleted, history and mappings stay, the owner can re-enable or "hatao" later. */
+export function detachOrphanRoutes(store: Store, apply = false): { orphans: { routeId: number; sourceId: number; platform: string; accountId: string; why: string }[]; disabled: number } {
+  const rows = store.all<{ id: number; source_id: number; platform: string; account_id: string; dst: string | null; status: string | null; src: number | null }>(
+    `SELECT r.id, r.source_id, r.platform, r.account_id, d.id dst, d.status, s.id src FROM source_routes r LEFT JOIN destinations d ON d.id=r.account_id LEFT JOIN sources s ON s.id=r.source_id WHERE r.enabled=1`);
+  const orphans = rows.flatMap((r) => { const why = !r.src ? 'source deleted' : !r.dst ? 'account deleted' : /archiv|removed|deleted/i.test(r.status ?? '') ? `account ${r.status}` : ''; return why ? [{ routeId: r.id, sourceId: r.source_id, platform: r.platform, accountId: r.account_id, why }] : []; });
+  let disabled = 0;
+  if (apply) for (const o of orphans) { cancelRouteUploads(store, { sourceId: o.sourceId, platform: o.platform, accountId: o.accountId }); disabled += store.exec('UPDATE source_routes SET enabled=0 WHERE id=?', o.routeId).changes; }
+  return { orphans, disabled };
+}

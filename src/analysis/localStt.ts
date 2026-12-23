@@ -11,6 +11,8 @@ import type { Cue } from './transcript.ts';
  * its speech engines (Whisper family) are driven here directly, and a running VoiceStudio server can optionally be used as a backend.
  * Engines: faster-whisper (python), whisper.cpp CLI, openai-whisper CLI, custom command, VoiceStudio local server.
  */
+/** Hard cap on ONE local STT run so a stalled whisper never holds the analyze lane forever. STT_LOCAL_TIMEOUT_MIN (default 120, min 10). */
+export const sttTimeoutMs = (env: Record<string, string | undefined> = process.env): number => Math.max(10, Number(env.STT_LOCAL_TIMEOUT_MIN) || 120) * 60_000;
 export type LocalEngineId = 'faster-whisper' | 'whisper-cpp' | 'whisper-cli' | 'custom' | 'voicestudio';
 export interface EngineInfo { id: LocalEngineId; label: string; available: boolean; detail: string; install: string; verified: string }
 export const VOICESTUDIO_DEFAULT = 'http://127.0.0.1:3900';
@@ -88,16 +90,16 @@ export async function runLocalCli(cfg: Config, id: LocalEngineId, wav: string, l
     const base = ['-m', cppModelPath(cfg), '-f', wav, '-oj', '-of', prefix, '-l', l, '-np', ...(prompt ? ['--prompt', prompt.slice(0, 400)] : [])];
     // Phone/Termux: greedy decoding (-bs 1 -bo 1) instead of whisper.cpp's default beam search = clearly faster for a small accuracy cost. Off with YT_CLIPS_STT_BEAM=1.
     const fast = isTermux() && process.env.YT_CLIPS_STT_BEAM !== '1' ? ['-bs', '1', '-bo', '1'] : [];
-    let r = await run(bin, [...base, ...fast, '-ml', '1', '-sow'], { timeoutMs: 4 * 60 * 60_000 }); // word times; older builds without these flags: retry plain
-    if (r.code !== 0 && fast.length) r = await run(bin, [...base, '-ml', '1', '-sow'], { timeoutMs: 4 * 60 * 60_000 });
-    if (r.code !== 0) r = await run(bin, base, { timeoutMs: 4 * 60 * 60_000 });
+    let r = await run(bin, [...base, ...fast, '-ml', '1', '-sow'], { timeoutMs: sttTimeoutMs() }); // word times; older builds without these flags: retry plain
+    if (r.code !== 0 && fast.length) r = await run(bin, [...base, '-ml', '1', '-sow'], { timeoutMs: sttTimeoutMs() });
+    if (r.code !== 0) r = await run(bin, base, { timeoutMs: sttTimeoutMs() });
     const jf = prefix + '.json'; try { if (r.code !== 0 || !existsSync(jf)) throw new Error(`whisper.cpp exit ${r.code}: ${r.stderr.slice(0, 150)}`); return parseWhisperCppJson(readFileSync(jf, 'utf8')); } finally { rmSync(jf, { force: true }); }
   }
   if (id === 'whisper-cli') {
     const dir = wav.replace(/\.wav$/, '_out'); mkdirSync(dir, { recursive: true });
     try {
       const args = [wav, '--model', cfg.stt.model, '--output_format', 'json', '--output_dir', dir, '--word_timestamps', 'True', '--fp16', 'False', ...(prompt ? ['--initial_prompt', prompt.slice(0, 400)] : []), ...(l !== 'auto' ? ['--language', l] : [])];
-      const r = await run('whisper', args, { timeoutMs: 4 * 60 * 60_000 }); const f = readdirSync(dir).find((x) => x.endsWith('.json'));
+      const r = await run('whisper', args, { timeoutMs: sttTimeoutMs() }); const f = readdirSync(dir).find((x) => x.endsWith('.json'));
       if (r.code !== 0 || !f) throw new Error(`whisper exit ${r.code}: ${r.stderr.slice(-150)}`);
       return parseSttJson(readFileSync(join(dir, f), 'utf8'));
     } finally { rmSync(dir, { recursive: true, force: true }); }

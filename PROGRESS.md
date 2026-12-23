@@ -1001,3 +1001,13 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - Removed unused exports: DEFAULT_POLICY, forgetResult, listChanges, readFileBuf, stopTunnel, toSec, screenBlend (+ unused import in zip.ts).
 - SEO audit test (seo_audit_all): local fallback + all 5 platforms full pack, tags<=500, no ALL-CAPS titles.
 - Sandbox only; real APIs/phone NOT VERIFIED.
+
+## r140 (Dec 23 eve) — news/ads profiles, orphan routes, dead-clip prune, STT cap, Windows-safe bootstrap, avatar fallback
+- Genre profiles `news` + `ads`: detect (contentdetect), scoring (select.ts newsScore/adsScore), style recipes, UI dropdown. Test news_ads_profile.
+- `detachOrphanRoutes` (routes.ts): routes whose source/account is deleted or account archived -> DISABLED only (never deleted). CLI `routes-orphans [--apply]` (dry-run default); selfcare tick auto-disables. Test route_orphans.
+- `pruneDeadClips` (opt-in `automation.pruneDeadClipsDays`, default 0=OFF): rendered files of never-uploaded clips whose uploads all ended CANCELLED/FAILED/QC_FAILED. Manual-lane/outside-folder/live/remote_id clips kept. Test prune_dead_clips.
+- Local STT hard cap `STT_LOCAL_TIMEOUT_MIN` (default 120, was 4 h). Test stt_timeout.
+- Windows: bootstrap/yt-dlp refresh no longer spawn `sh` (clear message); spawn 'error' handlers so a missing `sh` cannot crash the server.
+- UI: broken account avatar -> neutral dot; no-referrer on avatar imgs.
+- Unlisted->Public: already exists as autopilot `autoPublic` (CLI `autopilot on --auto-public ...`, gate publicVisibilityAllowed); not a new feature.
+- NOT built / honest: Kalman face tracking (facecam overlay is static in gameplay; headroom crop exists), real-footage tuning, 2nd YouTube account error (needs owner's error text), reslot --apply (owner approval).
