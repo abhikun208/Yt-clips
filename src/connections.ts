@@ -33,7 +33,6 @@ export function lastResults(store: Store): Record<string, ConnResult> {
   for (const r of store.all<{ k: string; v: string }>(`SELECT k, v FROM kv WHERE k LIKE 'conn:%'`)) { try { out[r.k.slice(5)] = JSON.parse(r.v) as ConnResult; } catch { /* ignore corrupt row */ } }
   return out;
 }
-export function forgetResult(store: Store, target: string): void { store.exec('DELETE FROM kv WHERE k=?', keyOf(target)); }
 
 const t = (ms = 15_000) => AbortSignal.timeout(ms);
 const short = (e: unknown) => String((e as Error)?.message ?? e).replace(/(bot)?\d{6,}:[\w-]{20,}/g, '[token]').slice(0, 200);

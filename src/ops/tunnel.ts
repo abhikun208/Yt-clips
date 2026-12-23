@@ -35,7 +35,6 @@ function tryOne(port: number, bin: string, name?: string): Promise<string | null
 }
 /** the tunnel died (phone slept / network change): bring it back right before an Instagram upload needs the link (only if this server started one before) */
 export async function reviveTunnel(): Promise<string | null> { if (url) return url; return last ? startTunnel(last.port, last.name) : null; }
-export function stopTunnel(): void { try { child?.kill(); } catch { /* gone */ } child = null; url = null; }
 
 /** Stable random sub-domain kept in the DB so the https link is the same after every restart. */
 export function tunnelName(store: { get<T>(sql: string, ...a: unknown[]): T | undefined; exec(sql: string, ...a: unknown[]): unknown }): string {

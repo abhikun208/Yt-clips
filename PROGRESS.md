@@ -995,3 +995,9 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - Sources UI: "Downloads per check / Check interval" moved under "⚙ Download settings (advanced)".
 - Multi-account: every ticked account on a route is its own job (test: two IG accounts ticked → one job each, a third gets none); Bulk distribute has no default-ticked account.
 - NOT DONE: Unlisted-first→Public as a separate switch (the existing flow already uploads UNLISTED then schedules; far-future drift fixed in r135), non-YouTube source real-site tests, 2nd YouTube add error text.
+
+## r139 (Dec 23) — clip-worthiness gate, dead-code cleanup, SEO audit
+- qualitygate: new drop reasons `flat` (no peak/variance/hook/payoff), `too_silent` (>45% silence without strong hook), `unclear` (low ASR confidence + weak score). Test: worthiness_gate.
+- Removed unused exports: DEFAULT_POLICY, forgetResult, listChanges, readFileBuf, stopTunnel, toSec, screenBlend (+ unused import in zip.ts).
+- SEO audit test (seo_audit_all): local fallback + all 5 platforms full pack, tags<=500, no ALL-CAPS titles.
+- Sandbox only; real APIs/phone NOT VERIFIED.

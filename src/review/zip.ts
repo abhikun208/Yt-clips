@@ -1,5 +1,5 @@
 import { crc32 } from 'node:zlib';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 
 /** Minimal ZIP (store, no compression; mp4/jpg are already compressed). Zero dependencies. Files up to 4GB total. */
 export function writeZip(out: string, files: { name: string; data: Buffer }[]): void {
@@ -16,4 +16,3 @@ export function writeZip(out: string, files: { name: string; data: Buffer }[]): 
   const cd = Buffer.concat(central); const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10); end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(off, 16);
   writeFileSync(out, Buffer.concat([...locals, cd, end]));
 }
-export const readFileBuf = (p: string) => readFileSync(p);

@@ -20,9 +20,6 @@ export function gradeFor(mood: Mood): { eq: string; balance: string; detail: str
 }
 
 /** Screen-blend two video labels in RGB (gbrp). Blending in yuv420p also blends the chroma planes, which shifts every colour toward magenta (the pink tint bug). */
-export function screenBlend(parts: string[], a: string, b: string, out: string, opacity: number): void {
-  parts.push(`[${a}]format=gbrp[${a}_g];[${b}]format=gbrp[${b}_g];[${a}_g][${b}_g]blend=all_mode=screen:all_opacity=${opacity}:shortest=1[${out}]`);
-}
 /** Luma-only screen blend in yuv420p (no RGB round-trip: ~9x cheaper at 1080x1920). Chroma of the base picture is kept untouched, so no tint shift. Both inputs must be yuv420p, same size. Used for white-ish layers (bloom, dust). */
 export function screenBlendLuma(parts: string[], a: string, b: string, out: string, opacity: number): void {
   parts.push(`[${a}]format=yuv420p[${a}_y];[${b}]format=yuv420p[${b}_y];[${a}_y][${b}_y]blend=c0_mode=screen:c0_opacity=${opacity}:c1_expr=A:c2_expr=A:shortest=1[${out}]`); // `curves`/LUT can leave RGB planes: force yuv so plane 0 really is luma

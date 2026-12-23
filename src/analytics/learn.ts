@@ -61,7 +61,6 @@ export function analyze(obs: Obs[]): Analysis {
 }
 
 const changes = (s: Store): Change[] => s.all<{ k: string; v: string }>(`SELECT k, v FROM kv WHERE k LIKE 'learn:change:%'`).map((r) => JSON.parse(r.v) as Change).sort((a, b) => a.id - b.id);
-export const listChanges = changes;
 const save = (s: Store, c: Change): void => kvSet(s, `learn:change:${c.id}`, JSON.stringify(c));
 
 /** Propose (never apply) at most one bounded change per channel: switch the preferred clip-length bucket to a clearly stronger one. */

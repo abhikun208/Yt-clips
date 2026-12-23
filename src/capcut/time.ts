@@ -1,7 +1,6 @@
 /** All draft times are integer microseconds. Parsers accept what people type in a terminal. */
 export const US = 1_000_000;
 export const toUs = (sec: number): number => Math.round(sec * US);
-export const toSec = (us: number): number => us / US;
 
 /** "1.5" / "1.5s" / "1500ms" / "90" / "1:30" / "00:01:30.250" / "-2s" / raw micros with "us". */
 export function parseTime(input: string | number): number {

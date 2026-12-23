@@ -10,7 +10,6 @@ import { mainChannel, ALLOWED_PLATFORMS } from '../channels.ts';
  * Enforced where jobs are queued (auto-queue) AND where they would leave (advance), so no path can bypass it.
  */
 export interface SourcePolicy { mode: 'open' | 'own_only'; skipOwn: boolean }
-export const DEFAULT_POLICY: SourcePolicy = { mode: 'open', skipOwn: false };
 
 /** New watched-channel sources start with NO destination (skipOwn, nothing mapped) so nothing uploads anywhere until the owner ticks a channel. */
 export const NEW_SOURCE_POLICY: SourcePolicy = { mode: 'open', skipOwn: true };
