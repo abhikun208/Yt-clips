@@ -3,7 +3,7 @@ import { probe } from '../media/probe.ts';
 
 export interface QcResult { pass: boolean; checks: Record<string, { ok: boolean; value?: number | string; note?: string }>; failures: string[] }
 
-export interface QcExpect { width: number; height: number; duration: number; durTol?: number; targetLufs?: number; lufsTol?: number; requireAudio: boolean; maxBlackRatio?: number }
+export interface QcExpect { width: number; height: number; duration: number; durTol?: number; targetLufs?: number; lufsTol?: number; requireAudio: boolean; maxBlackRatio?: number; /** clips shorter than this are junk fragments (default 6 s) */ minDuration?: number }
 
 export function parseEbur128(stderr: string): { lufs: number | null; truePeak: number | null } {
   const sec = stderr.slice(stderr.lastIndexOf('Summary:'));
@@ -19,6 +19,7 @@ export async function qcClip(path: string, x: QcExpect): Promise<QcResult> {
   let m;
   try { m = await probe(path); } catch (e) { return { pass: false, checks: { probe: { ok: false, note: (e as Error).message } }, failures: ['probe'] }; }
   set('resolution', m.width === x.width && m.height === x.height, `${m.width}x${m.height}`, `expected ${x.width}x${x.height}`);
+  set('min_duration', m.duration >= (x.minDuration ?? 6), m.duration.toFixed(2), `junk: clip shorter than ${x.minDuration ?? 6}s is not published`);
   set('duration', Math.abs(m.duration - x.duration) <= (x.durTol ?? 0.6), m.duration.toFixed(2), `expected ~${x.duration.toFixed(2)}`);
   set('codec', m.videoCodec === 'h264', m.videoCodec);
   set('audio_present', x.requireAudio ? m.hasAudio : true, m.hasAudio ? 'yes' : 'no');

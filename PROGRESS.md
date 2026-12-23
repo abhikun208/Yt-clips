@@ -987,3 +987,11 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - Head-cut ROOT CAUSE: cam panel is cover-cropped from the CENTRE → tall cam boxes lose the top of the head. Fix: crop biased to top (6 % from top) in `facecam_top` and `gamer_stack` (src/edit/filters.ts). test/facecam_headroom.test.ts (failed before, synthetic footage only — NOT validated on original footage).
 - Blank preview tiles: tiles without poster now request `#t=0.1` so mobile browsers paint the first frame (NOT VERIFIED on phone).
 - Not done: 2nd YouTube add error (needs the exact error text), face-tracking with Kalman, per-genre selectors for ads/news, real-API tests (sandbox blocked).
+
+## r138 (Dec 23) — source delete cascade, strict route-bound upload, junk-short gate
+- LEAK ROOT CAUSE (reproduced, test/route_bound_upload.test.ts): a source OWNED by a channel (channel_id set) + a route to one account still went through the old per-channel platform loop → destination-less YouTube/Instagram/Facebook jobs for that channel. Now a source that has ANY routes goes ONLY through its routes (`sourceHasRoutes`); each ticked account = its own job bound to that account; unticked accounts/platforms get nothing. Older test "Main job still exists" updated to the owner's Dec-22 rule.
+- Source remove: new `?clips=1` (UI asks "clips bhi hata dein?") → `discardSourceClips`: never-uploaded clips (+ their unstarted uploads, rendered file, thumbnail, manifest) are deleted; clips already on a platform keep rows/receipts; other sources untouched. test/source_remove_clips.test.ts.
+- QC `min_duration` (default 6 s): 2–5 s fragments fail QC and are not published. test/qc_min_duration.test.ts.
+- Sources UI: "Downloads per check / Check interval" moved under "⚙ Download settings (advanced)".
+- Multi-account: every ticked account on a route is its own job (test: two IG accounts ticked → one job each, a third gets none); Bulk distribute has no default-ticked account.
+- NOT DONE: Unlisted-first→Public as a separate switch (the existing flow already uploads UNLISTED then schedules; far-future drift fixed in r135), non-YouTube source real-site tests, 2nd YouTube add error text.

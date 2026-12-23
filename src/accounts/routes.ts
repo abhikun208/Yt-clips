@@ -97,3 +97,8 @@ export function sourceHasDestination(store: Store, sourceId: number): boolean {
   if (store.get('SELECT 1 FROM source_destinations WHERE source_id=? AND enabled=1', sourceId)) return true;
   return !!store.get('SELECT 1 FROM sources WHERE id=? AND channel_id IS NOT NULL', sourceId);
 }
+
+/** True when the owner configured the Routing matrix for this source (or its parent channel-source). Routes are then the ONLY way its clips go out: each ticked account gets its own explicit job and nothing is queued through the old per-channel platform loop (that used to add destination-less YouTube/Instagram/Facebook jobs for the channel). */
+export function sourceHasRoutes(store: Store, sourceId: number): boolean {
+  return !!store.get(`SELECT 1 FROM source_routes r WHERE r.source_id=? OR r.source_id=(SELECT json_extract(COALESCE(meta_json,'{}'),'$.channelSource') FROM sources WHERE id=?) LIMIT 1`, sourceId, sourceId);
+}

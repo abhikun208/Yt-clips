@@ -434,13 +434,14 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
       { const rm = /^\/api\/sources\/(\d+)(?:\/remove)?$/.exec(p); if (rm && (m === 'DELETE' || (m === 'POST' && p.endsWith('/remove')))) { // owner removes a source: it stops being watched and disappears from the lists; videos/clips already made are kept
         const id = Number(rm[1]); if (!store.get('SELECT 1 FROM sources WHERE id=?', id)) return json(res, 400, { error: `Unknown source ${id}` });
         { const { stopSourceWork } = await import('../sources/removal.ts'); stopSourceWork(store, id); } chCache = null; // status removed + routes off + queued jobs cancelled + candidates parked (always, not only with files=1)
+        let clipsGone = 0, clipsKept = 0; if (url.searchParams.get('clips') === '1') { const { discardSourceClips } = await import('../sources/removal.ts'); const d = discardSourceClips(store, id, [cfg.dataDir]); clipsGone = d.clips; clipsKept = d.kept; }
         let freedMb = 0; if (url.searchParams.get('files') === '1') { // also free the disk: delete OUR copy of the source video(s) (never the owner's original) and stop any work that still needs them; finished clips stay
           const vids = store.all<{ id: number; path: string }>(`SELECT v.id, v.path FROM videos v JOIN sources s ON s.id=v.source_id WHERE s.id=? OR json_extract(COALESCE(s.meta_json,'{}'),'$.channelSource')=?`, id, id);
           for (const v of vids) { const inside = resolve(v.path).startsWith(resolve(cfg.dirs.sources) + sep); if (inside) { try { freedMb += statSync(v.path).size / 1048576; rmSync(v.path, { force: true }); } catch { /* already gone */ } }
             store.exec(`UPDATE jobs SET state='CANCELLED', lease_until=NULL WHERE state IN ('PENDING','RETRY') AND (key=? OR key IN (SELECT 'render:'||id FROM candidates WHERE video_id=? AND status='candidate'))`, `analyze:${v.id}`, v.id);
             store.exec(`UPDATE candidates SET status='parked' WHERE video_id=? AND status='candidate'`, v.id); store.exec(`UPDATE videos SET state='PARKED' WHERE id=? AND state IN ('NEW','ANALYZING','ANALYZED')`, v.id); }
         }
-        return json(res, 200, { ok: true, freedMb: Math.round(freedMb) }); } }
+        return json(res, 200, { ok: true, freedMb: Math.round(freedMb), clipsDeleted: clipsGone, clipsKept }); } }
       { const rm = /^\/api\/uploads\/(\d+)(?:\/cancel)?$/.exec(p); if (rm && (m === 'DELETE' || (m === 'POST' && p.endsWith('/cancel')))) { // take an upload out of the queue; only while nothing is on the platform yet
         const id = Number(rm[1]); const u = store.get<{ state: string }>('SELECT state FROM uploads WHERE id=?', id); if (!u) return json(res, 400, { error: `Unknown upload ${id}` });
         const force = new URL(req.url ?? '/', 'http://x').searchParams.get('force') === '1';

@@ -74,14 +74,14 @@ test('owner example: 4 supported routes resolve exactly, Pinterest refused (no a
   for (const d of ['yt:D', 'ig:D', 'fb:T']) assert.ok(all.filter((u) => u.destination_id === d).length >= 1, `${d} still has its own job`);
 });
 
-test('owner config: source assigned to Main (channel 1) + route to Yashh-like channel 2 => BOTH jobs exist, the routed one has channel_id=2 and its own destination; Main does not swallow it', async () => {
+test('owner rule (Dec 22): source assigned to Main (channel 1) + route to Yashh-like channel 2 => ONLY the routed job (channel_id=2, its own destination); nothing is queued for Main', async () => {
   const { cfg, s } = world(); s.exec(`UPDATE sources SET channel_id=1 WHERE id=1`);
   const decider = s.get<{ id: number }>("SELECT id FROM channels WHERE slug='decider'")!.id;
   addRoute(s, { sourceId: 1, platform: 'youtube_shorts', accountId: 'yt:D' });
   assert.equal(routeDiagnostics(s, cfg).find((d) => d.accountId === 'yt:D')!.channelId, decider);
   await automationTick(s, cfg);
   const j = s.all<{ channel_id: number; destination_id: string | null; platform: string }>(`SELECT channel_id, destination_id, platform FROM uploads WHERE platform='youtube_shorts' ORDER BY id`);
-  assert.ok(j.some((x) => x.channel_id === 1 && x.destination_id === null), 'own-channel (Main) job still exists: ' + JSON.stringify(j));
+  assert.ok(!j.some((x) => x.channel_id === 1), 'a routed source never leaks to its own channel: ' + JSON.stringify(j));
   assert.ok(j.some((x) => x.channel_id === decider && x.destination_id === 'yt:D'), 'routed job has channel_id=' + decider + ': ' + JSON.stringify(j));
 });
 
