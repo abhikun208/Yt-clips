@@ -40,7 +40,7 @@ test('title strip: full-length box + text, white/black, CTA moved under it; off 
   const k = buildStyledAss(cues, 0, 8, 'Mumbai local ki bheed', { width: 1080, height: 1920, titleBar: 'black', cta: 'SUBSCRIBE' }).ass;
   assert.match(k, /Dialogue: 0,0:00:00\.00,0:00:08\.00,Title,,0,0,0,,\{\\an7\\pos\(0,0\)\\p1.*\\1c&H000000&/); assert.match(k, /\\1c&H00FFFFFF&\}.*Mumbai local/); assert.doesNotMatch(k, /\\fscx80/);
   const w = buildStyledAss(cues, 0, 8, 'Mumbai local ki bheed', { width: 1080, height: 1920, titleBar: 'white' }).ass; assert.match(w, /\\1c&HFFFFFF&/); assert.match(w, /\\1c&H00000000&\}.*Mumbai/);
-  assert.equal(buildStyledAss(cues, 0, 8, 'Mumbai local', { width: 1080, height: 1920, titleBar: 'off' }).ass.includes('Mumbai local'), false);
+  assert.equal(buildStyledAss(cues, 0, 8, 'Mumbai local', { width: 1080, height: 1920, titleBar: 'off' }).ass.includes('Mumbai local'), true, 'short hook is shown (lower zone)');
 });
 
 test('speed: only 1.05..1.10 (or 1); applied after captions, audio atempo, ranges rejected', () => {

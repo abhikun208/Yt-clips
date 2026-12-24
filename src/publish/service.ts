@@ -107,6 +107,16 @@ export function listUploads(store: Store) {
   return store.all(`SELECT u.id, u.clip_id, u.platform, u.state, u.remote_id, u.visibility, u.scheduled_at, u.error, u.updated_at, c.output_id, c.metadata_json, ch.slug AS channel, ch.name AS channel_name FROM uploads u JOIN clips c ON c.id=u.clip_id LEFT JOIN channels ch ON ch.id=u.channel_id ORDER BY u.id DESC LIMIT 200`).map((r) => { const x = r as Record<string, unknown>; let title = ''; try { title = (JSON.parse(String(x.metadata_json ?? '{}')) as { title?: string }).title ?? ''; } catch { /* no metadata */ } delete x.metadata_json; return { ...x, id: Number(x.id), title, channel_name: accountLabel(store, { channelSlug: x.channel as string | null, channelName: x.channel_name as string | null, platform: x.platform as string }) }; });
 }
 
+/** Uploads that can never leave (their route/mapping/source was removed) are CANCELLED at once instead of sitting in the queue with a MAPPING_REMOVED warning. Never touches started/finished uploads. */
+export function cancelUnroutableUploads(store: Store): number {
+  let n = 0;
+  for (const u of store.all<{ id: number; clip_id: number; platform: string; state: string; origin: string | null; channel_id: number | null; destination_id: string | null }>(`SELECT id, clip_id, platform, state, origin, channel_id, destination_id FROM uploads WHERE state IN ('READY_FOR_QC','QC_PASSED','UPLOAD_PENDING','UNLISTED_VERIFIED','SCHEDULED_OR_APPROVED')`)) {
+    let why: string | null = null; try { why = mappingGone(store, sourceOfClip(store, u.clip_id), u.origin, u.platform, u.destination_id, u.channel_id); } catch { /* keep */ }
+    if (why) { store.exec(`UPDATE uploads SET state='CANCELLED', updated_at=datetime('now') WHERE id=?`, u.id); try { store.logState('upload', u.id, u.state, 'CANCELLED', 'mapping removed: nothing will leave'); } catch { /* log only */ } n++; }
+  }
+  return n;
+}
+
 export async function advance(store: Store, cfg: Config, uploadId: number, o: { approve?: boolean; scheduledAt?: Date | null } = {}): Promise<{ state: UploadState } | { state: string; blocked: string }> {
   const u = store.get<{ clip_id: number; platform: string; state: string; destination_id: string | null }>('SELECT clip_id, platform, state, destination_id FROM uploads WHERE id=?', uploadId);
   if (!u) throw new Error(`Unknown upload ${uploadId}`);

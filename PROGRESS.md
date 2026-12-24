@@ -1020,3 +1020,10 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - Avatars: broken image -> that platform's own logo. Accounts tab: Connected Accounts first, Setup (keys/logins) below in one section. Sources: each source is its own bordered card with spacing.
 - Tests: facecam_headroom, source_remove_clips, clip_cleanup_api, captions/package updated for no-title.
 - NOT done: clip 2 of owner (cam detected at bottom of a stream with ad overlay -> wrong layout) needs original footage; real avatar download/cache; blueprint multi-genre layouts beyond gaming/fit_blur.
+
+## r142 (Dec 24) — from owner's 10:16 screen recording (frame-by-frame)
+- ROOT CAUSE: routing matrix compared route platform `youtube_shorts` with account platform `youtube` -> EVERY healthy route showed as "purana route (orphan)" with "✕ hatao" (deleting good routes). Fixed (`PL[a.platform]`), test ui_route_known.
+- `cancelUnroutableUploads` (service.ts): queued uploads whose route/mapping/source is gone are CANCELLED immediately (selfcare + "Saaf karo"), no more MAPPING_REMOVED pile in Queue. Selfcare also sweeps clips of removed sources. Test in routing_matrix.
+- Hook: short (<=2.6 s) hook line in the LOWER zone (y~67%), never the top strip (owner: "hook nahi dalta" + "title upar facecam kat raha").
+- UI: Publishing audit + Distribution cards collapsed on Home/Queue; queue cards compact.
+- Pending/unclear: Channels tab extra channel (asks owner), per-platform separate add-account pages, description footer (own channel mention/timestamps), comment-reply per platform, manual-video lane as own tab, Settings text reduction, real-footage clip quality.

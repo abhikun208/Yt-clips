@@ -151,3 +151,17 @@ test('routing guarantees: repeated legacy copy never duplicates; a removed route
   assert.match(r2.blocked ?? '', /disconnected/i, 'the real account problem is named'); assert.equal(s.get<{ d: string }>('SELECT destination_id d FROM uploads WHERE id=?', u2)!.d, 'ig:T', 'never rerouted to another account');
   s.exec(`UPDATE uploads SET origin='manual' WHERE id=?`, u1); assert.ok(!/MAPPING_REMOVED/.test(((await advance(s, cfg, u1)) as { blocked?: string }).blocked ?? ''), 'manual jobs are independent of routes');
 });
+
+test('cancelUnroutableUploads: queued uploads whose route was removed are CANCELLED at once (not left as MAPPING_REMOVED); live-route uploads untouched; rows kept', async () => {
+  const { cfg, s } = world();
+  addRoute(s, { sourceId: 1, platform: 'instagram_reels', accountId: 'ig:T' });
+  await automationTick(s, cfg);
+  const { cancelUnroutableUploads } = await import('../src/publish/service.ts');
+  const n0 = s.get<{ n: number }>('SELECT COUNT(*) n FROM uploads')!.n; assert.ok(n0 > 0);
+  assert.equal(cancelUnroutableUploads(s), 0, 'healthy route: nothing cancelled');
+  s.exec('DELETE FROM source_routes WHERE source_id=1');
+  assert.ok(cancelUnroutableUploads(s) > 0);
+  assert.equal(s.get<{ n: number }>(`SELECT COUNT(*) n FROM uploads WHERE state='CANCELLED'`)!.n > 0, true);
+  assert.equal(s.get<{ n: number }>('SELECT COUNT(*) n FROM uploads')!.n, n0, 'rows kept');
+  assert.equal(cancelUnroutableUploads(s), 0, 'idempotent');
+});

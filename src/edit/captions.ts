@@ -126,7 +126,8 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
   }
   if (o.partBadge) lines.push(`Dialogue: 2,${hms(0.15)},${hms(Math.min(3.2, dur))},Title,,0,0,0,,{\\fad(200,350)\\an8\\pos(${Math.round(o.width / 2)},${barH + Math.round(H * 0.018)})\\bord6\\1c&H0000E6FF&}${o.partBadge}`);
   if (o.cta && dur >= 6) lines.push(`Dialogue: 1,${hms(Math.max(0.5, dur - 3))},${hms(dur)},Title,,0,0,0,,{\\fad(250,200)${bar ? `\\an8\\pos(${Math.round(o.width / 2)},${barH + Math.round(H * 0.015)})` : ''}}${fitTitle(o.cta, o.width, tSize, Math.round(H * 0.026))}`);
-  // owner Dec 23: no title text on the video unless the (opt-in) title bar is on - the burned-in title covered the facecam
+  // owner Dec 23: no title strip on TOP (it covered the facecam). Owner Dec 24 ("kisi bhi clip me hook nahi dalta"): a SHORT hook line for the first ~2.6 s, in the lower blur/caption zone (never over the cam), instead.
+  if (title && !bar && dur >= 4) { const hs = Math.round(H * 0.03); const ft = fitTitle(title, o.width, hs, Math.round(H * 0.022), 90); lines.push(`Dialogue: 1,${hms(0)},${hms(Math.min(2.6, dur - 1))},Title,,0,0,0,,{\\fad(150,300)\\an5\\pos(${Math.round(o.width / 2)},${Math.round(H * 0.672)})}${ft}`); }
 
   const emph = new Set([...HOOK_WORDS, ...(o.emphasis ?? [])].map((x) => x.toLowerCase()));
   const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');

@@ -385,6 +385,7 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
         updateOwnerConfig(cfg, { automation: patch } as never); Object.assign(cfg.automation, patch); return json(res, 200, { ok: true, ...patch }); }
       if (p === '/api/clips/cleanup' && m === 'POST') { // owner's one-tap "clips saaf karo": what = removed_sources | published | dead | all ; dry=1 only reports
         const b = JSON.parse((await readBody(req, 2048)).toString('utf8') || '{}') as { what?: string; dry?: boolean }; const what = b.what ?? 'all'; const dry = !!b.dry; const out: Record<string, unknown> = { dry };
+        { const { cancelUnroutableUploads } = await import('../publish/service.ts'); if (!dry) out.cancelledUploads = cancelUnroutableUploads(store); }
         const fast = { ...cfg, automation: { ...cfg.automation, deleteClipsGraceHours: 1 } } as typeof cfg;
         const { cleanupPublishedClips, pruneDeadClips } = await import('../storage/sourcecleanup.ts'); const R = await import('../sources/removal.ts');
         if (what === 'removed_sources' || what === 'all') out.removedSources = dry ? { sources: store.all(`SELECT id FROM sources WHERE status='removed'`).length } : R.sweepRemovedSourceClips(store, [cfg.dataDir]);

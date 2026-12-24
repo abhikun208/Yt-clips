@@ -50,7 +50,7 @@ test('modes behave: build is cumulative, one-word shows single word, karaoke use
 test('word timing is reported honestly: measured vs approximate vs none', () => {
   assert.equal(buildStyledAss(real, 0, 6, null, O).timing, 'measured');
   assert.equal(buildStyledAss(approx, 0, 6, null, O).timing, 'approximate');
-  const r = buildStyledAss([], 0, 6, 'Only Title', O); assert.equal(r.timing, 'none'); assert.equal(events(r.ass).length, 0); assert.doesNotMatch(r.ass, /Only Title/, 'no title text on the video by default (owner: it covered the facecam)'); assert.match(buildStyledAss([], 0, 6, 'Only Title', { ...O, titleBar: 'black' }).ass, /Only Title/);
+  const r = buildStyledAss([], 0, 6, 'Only Title', O); assert.equal(r.timing, 'none'); assert.equal(events(r.ass).length, 0); assert.match(r.ass, /\\an5\\pos\(270,6\d\d\)\}Only Title/, 'hook sits in the LOWER zone (y~67%), never the top over the facecam'); assert.match(buildStyledAss([], 0, 6, 'Only Title', { ...O, titleBar: 'black' }).ass, /Only Title/);
   const tw = timeWords(real, 2, 4); assert.ok(tw.words.every((w) => w.a >= 0 && w.b <= 2.0001), 'clipped & made relative to clip start');
 });
 
@@ -72,7 +72,7 @@ test('Indian scripts: detection, font choice, and a clear warning when no font i
 
 test('legacy buildAss wrapper still works', () => {
   const ass = buildAss([{ start: 10, end: 12, text: 'hello world' }], 10, 20, 'My Title', { width: 540, height: 960, font: 'x', highlight: 'x', wordsPerChunk: 3 });
-  assert.match(ass, /Dialogue: 0,0:00:00\.00/); assert.doesNotMatch(ass, /My Title/);
+  assert.match(ass, /Dialogue: 0,0:00:00\.00/); assert.match(ass, /My Title/);
 });
 
 test('SRT/VTT export is relative to clip start and clipped; round-trips through the parser', () => {
