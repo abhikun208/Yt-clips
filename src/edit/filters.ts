@@ -35,6 +35,9 @@ export interface VideoGraphOpts {
 /** Escape a path for use inside an ffmpeg filter argument. */
 export const escFilterPath = (p: string) => p.replace(/\\/g, '/').replace(/:/g, '\\:').replace(/'/g, "\\'").replace(/,/g, '\\,').replace(/\[/g, '\\[').replace(/\]/g, '\\]');
 
+/** Facecam rectangles are detected on the face/box and often start BELOW the top of the head (owner clips: head cut at the top). Grow the crop upward by 14% of its height (clamped to the frame) so the head-room is always inside. */
+export const CAM_HEADROOM = 0.14;
+export const withHeadroom = (f: { x: number; y: number; w: number; h: number }): { x: number; y: number; w: number; h: number } => { const up = Math.min(f.y, f.h * CAM_HEADROOM); return { x: f.x, y: f.y - up, w: f.w, h: f.h + up }; };
 /** Reframe to 9:16 producing label [base]. Exported so the change-measurement baseline uses the identical crop. */
 /** Look-ahead: the whole face track is known offline, so the virtual camera starts moving this many seconds BEFORE the speaker does (anticipation, like a human operator) instead of lagging behind. */
 export const CROP_LEAD_SEC = 0.15;
@@ -60,20 +63,20 @@ export function reframeParts(o: Pick<VideoGraphOpts, 'inW' | 'inH' | 'outW' | 'o
     t.push({ dimension: 'reframe_9x16', applied: false, detail: 'source already 9:16' });
   } else if (o.reframe === 'gamer_stack' && o.facecam) {
     // gameplay on top (centre-cropped to fill 60% of the height), streamer's facecam rectangle on the bottom 40%
-    const topH = Math.round(o.outH * 0.6 / 2) * 2, botH = o.outH - topH, f = o.facecam;
+    const topH = Math.round(o.outH * 0.6 / 2) * 2, botH = o.outH - topH, f = o.facecam, fh = withHeadroom(f);
     parts.push(`[${inLabel}]split=2[gp][fc];[gp]scale=${o.outW}:${topH}:force_original_aspect_ratio=increase:flags=lanczos,crop=${o.outW}:${topH}[gtop];`
-      + `[fc]crop=w='trunc(iw*${f.w.toFixed(4)}/2)*2':h='trunc(ih*${f.h.toFixed(4)}/2)*2':x='trunc(iw*${f.x.toFixed(4)}/2)*2':y='trunc(ih*${f.y.toFixed(4)}/2)*2',scale=${o.outW}:${botH}:force_original_aspect_ratio=increase:flags=lanczos,crop=${o.outW}:${botH}:(iw-ow)/2:(ih-oh)*0.06[fbot];`
+      + `[fc]crop=w='trunc(iw*${fh.w.toFixed(4)}/2)*2':h='trunc(ih*${fh.h.toFixed(4)}/2)*2':x='trunc(iw*${fh.x.toFixed(4)}/2)*2':y='trunc(ih*${fh.y.toFixed(4)}/2)*2',scale=${o.outW}:${botH}:force_original_aspect_ratio=increase:flags=lanczos,crop=${o.outW}:${botH}:(iw-ow)/2:(ih-oh)*0.06[fbot];`
       + `[gtop][fbot]vstack=inputs=2,setsar=1[base]`);
     t.push({ dimension: 'reframe_9x16', applied: true, detail: `gamer stack: gameplay top ${topH}px + facecam bottom ${botH}px` });
   } else if (o.reframe === 'facecam_top' && o.facecam) {
     // streamer layout (planned by layoutplan.ts): facecam on TOP (aspect kept), whole gameplay in the CENTRE with the cam painted out of it, captions directly below; block centred on a blurred copy of the same video
-    const W = o.outW, H = o.outH, f = o.facecam; const pl = layoutFor(o)!;
+    const W = o.outW, H = o.outH, f = o.facecam, fh = withHeadroom(f); const pl = layoutFor(o)!;
     const gameW = Math.min(W, Math.round((pl.gameH * o.inW) / o.inH / 2) * 2); const camW = pl.camW!, camH = pl.camH!;
     let cover = '';
     if (o.coverCam !== false) { const x = Math.max(1, Math.round(f.x * o.inW)), y = Math.max(1, Math.round(f.y * o.inH)); const w = Math.min(o.inW - 1 - x, Math.round(f.w * o.inW)), h = Math.min(o.inH - 1 - y, Math.round(f.h * o.inH)); if (w >= 8 && h >= 8) cover = `drawbox=x=${x}:y=${y}:w=${w}:h=${h}:color=0x0c0c14@1:t=fill,`; /* delogo interpolates from the cam's own pixels at a frame edge, so a flat dark panel is the only reliable way to hide it */ }
     parts.push(`[${inLabel}]split=3[bg][gm][fc];[bg]scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},boxblur=24:3,eq=brightness=-0.15[bgb];`
       + `[gm]${cover}scale=${gameW}:${pl.gameH}:flags=lanczos,setsar=1[gmv];`
-      + `[fc]crop=w='trunc(iw*${f.w.toFixed(4)}/2)*2':h='trunc(ih*${f.h.toFixed(4)}/2)*2':x='trunc(iw*${f.x.toFixed(4)}/2)*2':y='trunc(ih*${f.y.toFixed(4)}/2)*2',scale=${camW}:${camH}:force_original_aspect_ratio=increase:flags=lanczos,crop=${camW}:${camH}:(iw-ow)/2:(ih-oh)*0.06,pad=iw+${2 * pl.camBox!}:ih+${2 * pl.camBox!}:${pl.camBox}:${pl.camBox}:color=white@0.92,setsar=1[fcv];`
+      + `[fc]crop=w='trunc(iw*${fh.w.toFixed(4)}/2)*2':h='trunc(ih*${fh.h.toFixed(4)}/2)*2':x='trunc(iw*${fh.x.toFixed(4)}/2)*2':y='trunc(ih*${fh.y.toFixed(4)}/2)*2',scale=${camW}:${camH}:force_original_aspect_ratio=increase:flags=lanczos,crop=${camW}:${camH}:(iw-ow)/2:(ih-oh)*0.06,pad=iw+${2 * pl.camBox!}:ih+${2 * pl.camBox!}:${pl.camBox}:${pl.camBox}:color=white@0.92,setsar=1[fcv];`
       + `[bgb][gmv]overlay=(W-w)/2:${pl.gameY}[t1];[t1][fcv]overlay=(W-w)/2:${pl.camY},setsar=1[base]`);
     t.push({ dimension: 'reframe_9x16', applied: true, detail: `facecam top (${camW}x${camH}), gameplay centre at y=${pl.gameY} (${gameW}x${pl.gameH})${cover ? ', cam hidden in the gameplay panel' : ''}, captions from y=${pl.captionTop}` });
   } else if (o.reframe === 'multi_stack' && o.tiles && o.tiles.length >= 2 && o.tiles.length <= 3) {

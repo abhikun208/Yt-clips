@@ -40,7 +40,7 @@ test('title strip: full-length box + text, white/black, CTA moved under it; off 
   const k = buildStyledAss(cues, 0, 8, 'Mumbai local ki bheed', { width: 1080, height: 1920, titleBar: 'black', cta: 'SUBSCRIBE' }).ass;
   assert.match(k, /Dialogue: 0,0:00:00\.00,0:00:08\.00,Title,,0,0,0,,\{\\an7\\pos\(0,0\)\\p1.*\\1c&H000000&/); assert.match(k, /\\1c&H00FFFFFF&\}.*Mumbai local/); assert.doesNotMatch(k, /\\fscx80/);
   const w = buildStyledAss(cues, 0, 8, 'Mumbai local ki bheed', { width: 1080, height: 1920, titleBar: 'white' }).ass; assert.match(w, /\\1c&HFFFFFF&/); assert.match(w, /\\1c&H00000000&\}.*Mumbai/);
-  assert.match(buildStyledAss(cues, 0, 8, 'Mumbai local', { width: 1080, height: 1920, titleBar: 'off' }).ass, /\\fscx80/);
+  assert.equal(buildStyledAss(cues, 0, 8, 'Mumbai local', { width: 1080, height: 1920, titleBar: 'off' }).ass.includes('Mumbai local'), false);
 });
 
 test('speed: only 1.05..1.10 (or 1); applied after captions, audio atempo, ranges rejected', () => {
@@ -112,7 +112,7 @@ test('pipeline passes the speech hook as a FALLBACK (opts.hook), so the title is
   const cfg = testConfig({ clip: { minSec: 5, maxSec: 12, targetSec: 8, maxClipsPerVideo: 1, minScore: 0.2 }, edit: { width: 270, height: 480, preset: 'ultrafast' } } as never); const s = new Store(cfg.dbPath);
   const src = join(tmpDir(), 'hk.mp4'); await makeFixture(src, 24); const r = await ingestLocal(s, cfg, src); await analyzeVideo(s, cfg, r.videoId);
   const cand = s.get<{ id: number }>('SELECT id FROM candidates ORDER BY score DESC')!;
-  const out = await renderCandidate(s, cfg, cand.id, { zoom: false, glow: false, jumpCuts: false, speedRamp: false, hook: 'main hu Tanya Mittal' });
+  const out = await renderCandidate(s, cfg, cand.id, { zoom: false, glow: false, jumpCuts: false, speedRamp: false, hook: 'main hu Tanya Mittal', titleBar: 'black' });
   const row = s.get<{ manifest_path: string }>('SELECT manifest_path FROM clips WHERE output_id=?', out.outputId)!; const d = JSON.parse(readFileSync(row.manifest_path, 'utf8')).render;
   assert.equal(d.titleDeferred?.title, 'main hu Tanya Mittal'); assert.equal(d.titleBar, 'black'); assert.equal(d.speed, 1.05);
 });

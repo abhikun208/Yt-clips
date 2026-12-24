@@ -58,7 +58,7 @@ const DEFAULTS = (rootDir: string): Config => {
     dbPath: join(dataDir, 'yt-clips.sqlite'),
     timezone: 'Asia/Kolkata',
     clip: { minSec: 15, maxSec: 60, targetSec: 35, maxClipsPerVideo: 0, /* 0 = NO fixed per-video cap (owner rule): the quality gate, overlap check and minScore decide */ minScore: 0.35, maxOverlap: 0.2, introMaxSec: 30, outroMaxSec: 30, skipHeadSec: 90, skipTailSec: 90, series: { enabled: true, partSec: 45, maxParts: 4 } },
-    edit: { pace: 'medium', width: 1080, height: 1920, fps: 30, crf: 18, preset: 'veryfast', encoder: 'auto', reframe: 'crop', treatmentTarget: 0.4, targetLufs: -14, font: 'Poppins', captionPreset: 'classic-sun', captionEmphasis: [], exportSubtitles: true, beatEffects: true, speedRamp: true, vfx: { lut: true, grain: !PHONE_LITE, particles: !PHONE_LITE, lightLeak: !PHONE_LITE, flash: true, progress: true }, jumpCuts: true, emphasisZoom: true, hookTitle: true, speed: 1.05, titleBar: 'black', cta: 'SUBSCRIBE KARO 🔔' },
+    edit: { pace: 'medium', width: 1080, height: 1920, fps: 30, crf: 18, preset: 'veryfast', encoder: 'auto', reframe: 'crop', treatmentTarget: 0.4, targetLufs: -14, font: 'Poppins', captionPreset: 'classic-sun', captionEmphasis: [], exportSubtitles: true, beatEffects: true, speedRamp: true, vfx: { lut: true, grain: !PHONE_LITE, particles: !PHONE_LITE, lightLeak: !PHONE_LITE, flash: true, progress: true }, jumpCuts: true, emphasisZoom: true, hookTitle: true, speed: 1.05, titleBar: 'off', cta: 'SUBSCRIBE KARO 🔔' },
     schedule: { perDayCap: 3, minGapMinutes: 180, quietHours: [0, 6], baselineHours: [12, 18, 21], jitterMinutes: 25 },
     gates: { publishEnabled: false, commentsAutoPost: false, publicVisibilityAllowed: false },
     studio: { dailyLimit: 40, pollMs: 3000, baseUrl: 'https://api.muapi.ai' },
@@ -104,6 +104,7 @@ export function loadConfig(rootDir = resolve(process.cwd()), opts: { dataDir?: s
     catch (e) { throw new Error(`Invalid ${file}: ${(e as Error).message}`); }
   }
   cfg = deepMerge(cfg, ownerEnvPatch(process.env)); // the owner's own .env (PUBLISH_MODE / AUTO_APPROVE) is the latest explicit decision: it wins over data/config.json
+  if (cfg.edit.titleBar !== 'off' && process.env.TITLE_BAR !== '1') cfg = deepMerge(cfg, { edit: { titleBar: 'off' } }); // owner Dec 23: no burned-in title strip on top (it cut the facecam). Only TITLE_BAR=1 in .env brings it back
   if (cfg.edit.width < 1080 || cfg.edit.height < 1920) cfg = deepMerge(cfg, { edit: { width: Math.max(1080, cfg.edit.width), height: Math.max(1920, cfg.edit.height) } }); // every upload is Full HD (1080x1920) at minimum, whatever lite mode or config.json says
   if (opts.overrides) cfg = deepMerge(cfg, opts.overrides);
   if (cfg.edit.quality === '2k') { cfg.edit.width = 1440; cfg.edit.height = 2560; cfg.edit.crf = Math.min(cfg.edit.crf, 19); }

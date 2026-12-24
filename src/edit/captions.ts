@@ -126,7 +126,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
   }
   if (o.partBadge) lines.push(`Dialogue: 2,${hms(0.15)},${hms(Math.min(3.2, dur))},Title,,0,0,0,,{\\fad(200,350)\\an8\\pos(${Math.round(o.width / 2)},${barH + Math.round(H * 0.018)})\\bord6\\1c&H0000E6FF&}${o.partBadge}`);
   if (o.cta && dur >= 6) lines.push(`Dialogue: 1,${hms(Math.max(0.5, dur - 3))},${hms(dur)},Title,,0,0,0,,{\\fad(250,200)${bar ? `\\an8\\pos(${Math.round(o.width / 2)},${barH + Math.round(H * 0.015)})` : ''}}${fitTitle(o.cta, o.width, tSize, Math.round(H * 0.026))}`);
-  if (title && !bar) lines.push(`Dialogue: 1,${hms(0.2)},${hms(Math.min(3.5, dur))},Title,,0,0,0,,{\\fad(200,300)\\fscx80\\fscy80\\t(0,200,\\fscx100\\fscy100)}${fitTitle(title, o.width, tSize, Math.round(H * 0.026))}`);
+  // owner Dec 23: no title text on the video unless the (opt-in) title bar is on - the burned-in title covered the facecam
 
   const emph = new Set([...HOOK_WORDS, ...(o.emphasis ?? [])].map((x) => x.toLowerCase()));
   const norm = (s: string) => s.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');

@@ -24,7 +24,7 @@ test('hook title: wrapped to <=2 lines, shrunk to fit 1080px, never overflows', 
     assert.ok(lines.length <= 2, out); for (const l of lines) assert.ok(l.length * 0.62 * size <= 1080 - 140 + 1, `${l} @${size}`);
   }
   assert.ok(fitTitle('x '.repeat(80), 1080, 69, 50).replace(/\{[^}]*\}/g, '').split('\\N').length <= 2);
-  const ass = buildStyledAss([], 0, 10, 'gets away from the water, you will be in trouble', { width: 1080, height: 1920 }).ass; assert.match(ass, /Title,,0,0,0,,\{\\fad.*\\N/);
+  const ass = buildStyledAss([], 0, 10, 'gets away from the water, you will be in trouble', { width: 1080, height: 1920, titleBar: 'black' }).ass; assert.match(ass, /Title,,0,0,0,,.*\\N/);
 });
 test('stt language: auto -> hi (India-first), explicit/off respected', () => {
   const cfg = testConfig(); assert.equal(sttLang(cfg), 'hi'); assert.equal(sttLang(cfg, 'en'), 'en'); assert.equal(sttLang(cfg, 'auto'), 'hi');

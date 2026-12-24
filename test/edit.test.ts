@@ -34,9 +34,9 @@ test('treatment coverage counts only applied dimensions; unimplemented ones are 
   assert.ok(cov.coverage > 0 && cov.coverage < 1);
 });
 
-test('ASS captions: relative timing, clipped to range, strips override braces, title only when given', () => {
+test('ASS captions: relative timing, clipped to range, strips override braces, no title on the video by default', () => {
   const ass = buildAss([{ start: 10, end: 12, text: 'hello {\\evil} world' }, { start: 30, end: 31, text: 'outside' }], 10, 20, 'My Title', { width: 1080, height: 1920, font: 'Poppins', highlight: '&H0000F0FF&', wordsPerChunk: 3 });
-  assert.match(ass, /Dialogue: 0,0:00:00\.00/); assert.ok(!ass.includes('outside')); assert.ok(!ass.includes('evil}')); assert.match(ass, /My Title/);
+  assert.match(ass, /Dialogue: 0,0:00:00\.00/); assert.ok(!ass.includes('outside')); assert.ok(!ass.includes('evil}')); assert.doesNotMatch(ass, /My Title/, 'no burned-in title by default');
   assert.ok(!buildAss([], 0, 5, null, { width: 1080, height: 1920, font: 'P', highlight: 'x', wordsPerChunk: 3 }).includes('Dialogue'));
   assert.equal(escFilterPath("a'b"), "a\\'b");
 });

@@ -29,3 +29,11 @@ test('facecam panel keeps head-room: a head starting 8% below the top of a tall 
     assert.ok(first >= 12, `head must start with some head-room, got ${first}px`);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
+
+import { withHeadroom, CAM_HEADROOM } from '../src/edit/filters.ts';
+test('withHeadroom grows the cam crop upward (14% of its height), clamped at the frame top, bottom edge unchanged', () => {
+  const a = withHeadroom({ x: 0.1, y: 0.5, w: 0.2, h: 0.3 }); assert.ok(Math.abs(a.y - (0.5 - 0.3 * CAM_HEADROOM)) < 1e-9); assert.ok(Math.abs(a.y + a.h - 0.8) < 1e-9);
+  const b = withHeadroom({ x: 0, y: 0.01, w: 0.2, h: 0.3 }); assert.equal(b.y, 0); assert.ok(Math.abs(b.y + b.h - 0.31) < 1e-9);
+  const g = reframeParts({ inW: 1280, inH: 720, outW: OW, outH: OH, reframe: 'facecam_top', facecam: { x: 0.1, y: 0.5, w: 0.2, h: 0.3 } }).parts.join(';');
+  assert.match(g, new RegExp(`y='trunc\\(ih\\*${(0.5 - 0.3 * CAM_HEADROOM).toFixed(4)}`));
+});

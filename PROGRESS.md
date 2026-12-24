@@ -1011,3 +1011,12 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - UI: broken account avatar -> neutral dot; no-referrer on avatar imgs.
 - Unlisted->Public: already exists as autopilot `autoPublic` (CLI `autopilot on --auto-public ...`, gate publicVisibilityAllowed); not a new feature.
 - NOT built / honest: Kalman face tracking (facecam overlay is static in gameplay; headroom crop exists), real-footage tuning, 2nd YouTube account error (needs owner's error text), reslot --apply (owner approval).
+
+## r141 (Dec 24) — owner's Dec 23 18:56 list
+- Burned-in title strip/hook title REMOVED from clips (it covered the facecam): `edit.titleBar` default 'off', coerced off unless `TITLE_BAR=1` in .env; transient title overlay deleted from captions.ts.
+- Facecam crop grows upward 14% (`withHeadroom`, clamped) in facecam_top + gamer_stack so heads are not cut.
+- Uploads whose route/mapping was removed are now CANCELLED (were stuck as MAPPING_REMOVED in the queue).
+- `sweepRemovedSourceClips` + `POST /api/clips/cleanup {what: removed_sources|published|dead|all, dry}` + Queue card "🧹 Saaf karo" (dry-run button + apply) + two opt-in checkboxes (`/api/clips/auto`: deleteClipsAfterPublish, pruneDeadClipsDays) — both OFF until owner ticks.
+- Avatars: broken image -> that platform's own logo. Accounts tab: Connected Accounts first, Setup (keys/logins) below in one section. Sources: each source is its own bordered card with spacing.
+- Tests: facecam_headroom, source_remove_clips, clip_cleanup_api, captions/package updated for no-title.
+- NOT done: clip 2 of owner (cam detected at bottom of a stream with ad overlay -> wrong layout) needs original footage; real avatar download/cache; blueprint multi-genre layouts beyond gaming/fit_blur.

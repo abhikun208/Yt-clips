@@ -50,3 +50,10 @@ export function discardSourceClips(store: Store, id: number, roots: string[]): {
   }
   return { clips, kept, freedMb: Math.round(freed) };
 }
+
+/** Owner Dec 23: clips of sources that were removed earlier kept running. Sweep every removed source: unpublished clips + unstarted uploads + files go; published ones stay. */
+export function sweepRemovedSourceClips(store: Store, roots: string[]): { sources: number; clips: number; kept: number; freedMb: number } {
+  const ids = store.all<{ id: number }>(`SELECT id FROM sources WHERE status='removed'`).map((r) => r.id); let clips = 0, kept = 0, freedMb = 0;
+  for (const id of ids) { stopSourceWork(store, id); const d = discardSourceClips(store, id, roots); clips += d.clips; kept += d.kept; freedMb += d.freedMb; }
+  return { sources: ids.length, clips, kept, freedMb: Math.round(freedMb) };
+}

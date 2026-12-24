@@ -377,6 +377,21 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
       if (p === '/api/why' && m === 'GET') return json(res, 200, { items: whyReport(store, cfg, { running: running || !!timer, ytdlp: await ytdlpAvailable() }) });
       if (p === '/api/remeta' && m === 'POST') { const b = JSON.parse((await readBody(req, 2048)).toString('utf8') || '{}') as { clipId?: number; all?: boolean; push?: boolean; confirm?: boolean }; if (b.push && b.confirm !== true) return json(res, 400, { error: 'YouTube par push ke liye confirm:true bhejo' }); return json(res, 200, { ok: true, ...(await remetaClips(store, cfg, { clipIds: b.clipId ? [Number(b.clipId)] : undefined, all: b.all === true, push: b.push === true })) }); }
       if (p === '/api/clips') return json(res, 200, { clips: clipRows() });
+      if (p === '/api/clips/auto' && m === 'GET') return json(res, 200, { deleteClipsAfterPublish: cfg.automation.deleteClipsAfterPublish === true, pruneDeadClipsDays: cfg.automation.pruneDeadClipsDays ?? 0 });
+      if (p === '/api/clips/auto' && m === 'POST') { // owner's explicit opt-in switches (both default OFF in code); nothing else can be set here
+        const b = JSON.parse((await readBody(req, 1024)).toString('utf8') || '{}') as { deleteClipsAfterPublish?: unknown; pruneDeadClipsDays?: unknown }; const patch: Record<string, unknown> = {};
+        if ('deleteClipsAfterPublish' in b) { if (typeof b.deleteClipsAfterPublish !== 'boolean') return json(res, 400, { error: 'deleteClipsAfterPublish must be true or false' }); patch.deleteClipsAfterPublish = b.deleteClipsAfterPublish; }
+        if ('pruneDeadClipsDays' in b) { const n = Number(b.pruneDeadClipsDays); if (!Number.isInteger(n) || n < 0 || n > 90) return json(res, 400, { error: 'pruneDeadClipsDays must be a whole number 0..90 (0 = off)' }); patch.pruneDeadClipsDays = n; }
+        updateOwnerConfig(cfg, { automation: patch } as never); Object.assign(cfg.automation, patch); return json(res, 200, { ok: true, ...patch }); }
+      if (p === '/api/clips/cleanup' && m === 'POST') { // owner's one-tap "clips saaf karo": what = removed_sources | published | dead | all ; dry=1 only reports
+        const b = JSON.parse((await readBody(req, 2048)).toString('utf8') || '{}') as { what?: string; dry?: boolean }; const what = b.what ?? 'all'; const dry = !!b.dry; const out: Record<string, unknown> = { dry };
+        const fast = { ...cfg, automation: { ...cfg.automation, deleteClipsGraceHours: 1 } } as typeof cfg;
+        const { cleanupPublishedClips, pruneDeadClips } = await import('../storage/sourcecleanup.ts'); const R = await import('../sources/removal.ts');
+        if (what === 'removed_sources' || what === 'all') out.removedSources = dry ? { sources: store.all(`SELECT id FROM sources WHERE status='removed'`).length } : R.sweepRemovedSourceClips(store, [cfg.dataDir]);
+        if (what === 'published' || what === 'all') out.published = cleanupPublishedClips(store, fast, { dryRun: dry });
+        if (what === 'dead' || what === 'all') out.dead = pruneDeadClips(store, cfg, { dryRun: dry, days: 1 });
+        return json(res, 200, { ok: true, ...out }); }
+
       const rv = /^\/api\/clips\/(\d+)\/(review|meta|thumbnail|rerender|export|meta-generate|thumb-candidates)$/.exec(p);
       if (rv && m === 'POST') {
         const id = Number(rv[1]); const b = JSON.parse((await readBody(req, 64 * 1024)).toString('utf8') || '{}') as Record<string, unknown>;
