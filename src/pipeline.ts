@@ -28,7 +28,9 @@ export function seedJobs(store: Store, cfg: Config): number {
   // A FINISHED job with the same key used to block the work for ever (INSERT OR IGNORE): a re-uploaded video or a revived candidate then did nothing ("dobara upload kiya par clip nahi bani"). Work that is still needed wakes its DONE job again; DEAD stays parked on purpose.
   const wake = (kind: string, key: string): number => enqueue(store, kind, key) ? 1 : store.exec(`UPDATE jobs SET state='PENDING', attempts=0, run_after=0, lease_until=NULL, last_error=NULL, updated_at=datetime('now') WHERE key=? AND state='DONE'`, key).changes;
   for (const v of store.all<{ id: number }>(`SELECT id FROM videos WHERE state IN ('NEW','ANALYZING')`)) n += wake('analyze', `analyze:${v.id}`);
-  for (const c of store.all<{ id: number }>(`SELECT id FROM candidates WHERE status='candidate' ORDER BY score DESC`)) n += wake('render', `render:${c.id}`);
+  // Render backlog cap: only the best-scoring candidates get a render job while fewer than renderBacklogMax are waiting (hundreds of weak moments used to bury the good ones and every render waited behind them). Candidates stay 'candidate' and are queued later, best first.
+  const cap = cfg.resources.renderBacklogMax ?? 60; let room = cap > 0 ? Math.max(0, cap - (store.get<{ n: number }>(`SELECT COUNT(*) n FROM jobs WHERE kind='render' AND state IN ('PENDING','RETRY','RUNNING')`)?.n ?? 0)) : Infinity;
+  for (const c of store.all<{ id: number }>(`SELECT id FROM candidates WHERE status='candidate' ORDER BY score DESC`)) { if (room <= 0) break; const w = wake('render', `render:${c.id}`); n += w; room -= w; }
   for (const c of store.all<{ id: number }>(`SELECT id FROM clips WHERE metadata_json IS NULL AND edited_path IS NOT NULL`)) n += enqueue(store, 'meta', `meta:${c.id}`) ? 1 : 0;
   void cfg;
   return n;

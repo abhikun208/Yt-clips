@@ -1035,3 +1035,12 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - Moment-type taxonomy from owner's checklist (`src/analysis/momenttype.ts`), shown in reasons; tiers stricter (0.78/0.62/0.46).
 - Description footer: "Follow <channel>" / Hindi YouTube line (`withChannelMention`), timestamps kept.
 - Still open: per-platform add-account pages, manual-videos tab, comments audit per platform, Kalman tracking, real avatar cache; blocked: 2nd YT account error (needs error text), analyze PENDING on Termux (needs log), real API/footage tests.
+
+## r144 (owner video Dec 25: "Edit 378 pending, Clips ready 0")
+- ROOT CAUSE (reproduced in test/render_not_starved.test.ts): analyze jobs waiting >3 h always outranked every render, so with ~30 aged analyze jobs (each ~10 min on phone) no render ever started. Fix: aging boost alternates (never two aged analyzes in a row while renders wait) in `claim()` (src/db.ts).
+- Render backlog cap: `resources.renderBacklogMax` (default 60): seedJobs queues only the best-scoring candidates; rest stay 'candidate' and are queued as room frees.
+- Per-platform add-account pages (Instagram, Facebook, TikTok, Pinterest) via `platPage()`; test ui_platform_pages.
+- Sources tab: sub-tabs "Auto sources | Manual videos" (top tabs stay 6).
+- Comments: honest per-platform matrix (`COMMENT_SUPPORT`, in /api/comments/gate + UI line): only YouTube collects/replies; IG/FB/TikTok/Pinterest manual.
+- Settings text shortened (rclone, STT).
+- Not done: Kalman tracking (not needed for static cam), real avatar download (network), IG/FB comment API (needs real tokens to test).

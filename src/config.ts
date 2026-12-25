@@ -29,7 +29,7 @@ export interface Config {
   /** Optional pre-upload audio check (AcoustID/Chromaprint, free key). */
   copyright?: { acoustidKey?: string; minScore?: number; checkMusic?: boolean; checkFinal?: boolean };
   capcut: { enabled: boolean; draftsDir?: string; seedDraft?: string; template?: string; preview?: boolean };
-  resources: { ffmpegThreads: number; minFreeDiskMb: number; jobMaxAttempts: number; renderConcurrency: number };
+  resources: { ffmpegThreads: number; minFreeDiskMb: number; jobMaxAttempts: number; renderConcurrency: number; renderBacklogMax?: number };
   stt: { mode: 'auto' | 'off'; /** LLM fixes clearly misheard words in captions (needs an LLM key); default on */ fixWords?: boolean; /** use the YouTube caption track (instant, no key, no model) when a YouTube source has one in the right language; default on */ youtubeCaptions?: boolean; model: string; language: string; prompt?: string; /** OpenWhispr-style custom dictionary: words/names (channel, brand, characters) every transcription should spell right */ dictionary?: string[]; engine: 'auto' | 'local' | 'api'; indiaFirst?: boolean; localEngine?: string; cppModel?: string; voiceStudioUrl?: string };
   youtube: { pollMinutes: number; maxPerPoll: number; /** 0 = no duration limit */ maxDurationMin: number; /** videos longer than this are fetched window-by-window (yt-dlp sections), never as one huge file */ sectionMin: number; maxHeight: number };
   analytics: { pollMinutes: number };
@@ -63,7 +63,7 @@ const DEFAULTS = (rootDir: string): Config => {
     gates: { publishEnabled: false, commentsAutoPost: false, publicVisibilityAllowed: false },
     studio: { dailyLimit: 40, pollMs: 3000, baseUrl: 'https://api.muapi.ai' },
     capcut: { enabled: true, preview: false },
-    resources: { ffmpegThreads: 2, minFreeDiskMb: 500, jobMaxAttempts: 4, renderConcurrency: 1 },
+    resources: { ffmpegThreads: 2, minFreeDiskMb: 500, jobMaxAttempts: 4, renderConcurrency: 1, renderBacklogMax: 60 },
     stt: { mode: 'auto', model: 'small', language: 'auto', engine: 'auto' },
     youtube: { pollMinutes: 15, maxPerPoll: 3, maxDurationMin: 0, sectionMin: 60, maxHeight: 720 },
     analytics: { pollMinutes: 360 },

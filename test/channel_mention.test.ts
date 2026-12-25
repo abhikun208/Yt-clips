@@ -15,3 +15,8 @@ test('youtube description keeps timestamp line and gets the channel line after i
   const d = withChannelMention('youtube_shorts', n.description, 'Yashh Comedy');
   assert.match(d, /⏱ 0:00/); assert.ok(d.indexOf('⏱') < d.indexOf('Yashh Comedy'));
 });
+
+test('comment support matrix is honest: only YouTube collects/replies', async () => {
+  const { COMMENT_SUPPORT } = await import('../src/comments/comments.ts');
+  assert.deepEqual(COMMENT_SUPPORT.filter((p) => p.collect || p.reply).map((p) => p.platform), ['youtube_shorts']);
+});
