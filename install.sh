@@ -23,14 +23,22 @@ fi
 echo "device: $PM"
 say "base tools (git, node, curl)"
 case "$PM" in
-  termux) pkg update -y >/dev/null 2>&1; pkg install -y git nodejs curl ;;
+  termux) export DEBIAN_FRONTEND=noninteractive; PKGO='-o Dpkg::Options::=--force-confold'
+          # FULL upgrade first: node needs the matching libc++/openssl. A half-updated Termux gives
+          # 'CANNOT LINK EXECUTABLE node: cannot locate symbol ..._ZNSt6__ndk1...' (owner video Dec 25).
+          pkg update -y >/dev/null 2>&1; pkg upgrade -y $PKGO >/dev/null 2>&1; pkg install -y $PKGO git nodejs curl libc++
+          if have node && ! node -v >/dev/null 2>&1; then
+            echo "node chal nahi raha (library mismatch) - repair: pkg upgrade + reinstall nodejs"
+            pkg upgrade -y $PKGO; pkg install -y --reinstall $PKGO libc++ openssl nodejs
+            node -v >/dev/null 2>&1 || { echo "node abhi bhi nahi chala - nodejs-lts try kar raha hu"; pkg install -y --reinstall $PKGO nodejs-lts; }
+          fi ;;
   apt)    $SUDO apt-get update -y >/dev/null 2>&1; $SUDO apt-get install -y git curl ca-certificates ;
           if ! node_ok; then curl -fsSL https://deb.nodesource.com/setup_24.x | $SUDO -E bash - >/dev/null 2>&1; $SUDO apt-get install -y nodejs; fi ;;
   brew)   brew install git node ;;
   *)      echo "Unsupported system: install git and Node >= 22.18 yourself, then run: sh setup.sh" ;;
 esac
 have git  || { echo "FAIL git install nahi hua. Termux: pkg install git"; exit 1; }
-node_ok   || { echo "FAIL Node >= 22.18 chahiye (abhi: $(node -v 2>/dev/null || echo none)). Termux: pkg upgrade && pkg install nodejs"; exit 1; }
+node_ok   || { echo "FAIL Node >= 22.18 chahiye (abhi: $(node -v 2>/dev/null || echo none)). Termux: pkg upgrade -y && pkg install -y libc++ nodejs  (agar 'CANNOT LINK EXECUTABLE node' aaye: pkg install -y --reinstall libc++ nodejs)"; exit 1; }
 
 say "project files"
 if [ -f ./setup.sh ] && [ -f ./package.json ] && grep -q '"yt-clips"' package.json 2>/dev/null; then DIR="$(pwd)"; echo "using this folder: $DIR"
