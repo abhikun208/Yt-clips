@@ -6,12 +6,17 @@ import type { Store } from '../db.ts';
 import { enqueue } from '../db.ts';
 
 export interface SelectedRow { candidateId: number; videoId: number; start: number; end: number; score: number; vps: number | null; category: string | null; reason: string | null; hook: string | null; status: string; tag: string | null; clipId: number | null; fallback: boolean }
-export interface RejectedRow { rejectId: number; videoId: number; start: number; end: number; score: number; vps: number | null; category: string | null; hook: string | null; reason: string; decision: string | null }
+export interface RejectedRow { rejectId: number; videoId: number; start: number; end: number; score: number; vps: number | null; category: string | null; hook: string | null; reason: string; decision: string | null; canRender?: boolean }
 
 const kvGet = (s: Store, k: string): string | undefined => s.get<{ v: string }>('SELECT v FROM kv WHERE k=?', k)?.v;
 const kvSet = (s: Store, k: string, v: string): void => { s.exec(`INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v, updated_at=datetime('now')`, k, v); };
 const tagOf = (reason: string | null): string | null => (reason && /^User Approved/.test(reason) ? 'User Approved' : reason && /^User Rejected/.test(reason) ? 'User Rejected' : reason && /^Fallback Generated/.test(reason) ? 'Fallback Generated' : null);
 
+/** false when the video file is a live chunk the rolling buffer already deleted: such a moment can never be rendered, so the UI must not offer "Promote". */
+function sourceStillThere(store: Store, videoId: number): boolean {
+  const vp = store.get<{ path: string }>('SELECT path FROM videos WHERE id=?', videoId)?.path; if (!vp) return true;
+  return !(store.get('SELECT 1 FROM kv WHERE k=?', `live:video:${videoId}`) && !existsSync(vp));
+}
 export function decisions(store: Store, o: { videoId?: number; limit?: number } = {}): { selected: SelectedRow[]; rejected: RejectedRow[] } {
   const lim = Math.max(1, Math.min(o.limit ?? 60, 200)); const vid = o.videoId ?? null;
   const selected = store.all<{ id: number; video_id: number; start_sec: number; end_sec: number; score: number; vps: number | null; category: string | null; reason: string | null; hook: string | null; status: string; clip_id: number | null }>(
@@ -19,7 +24,7 @@ export function decisions(store: Store, o: { videoId?: number; limit?: number } 
     .map((r) => ({ candidateId: r.id, videoId: r.video_id, start: r.start_sec, end: r.end_sec, score: r.score, vps: r.vps !== null ? Math.round(r.vps) : Math.round(r.score * 100), category: r.category, reason: r.reason, hook: r.hook, status: r.status, tag: tagOf(r.reason), clipId: r.clip_id, fallback: /^fallback_/.test(r.category ?? '') }));
   const rejected = store.all<{ id: number; video_id: number; start_sec: number; end_sec: number; score: number; vps: number | null; category: string | null; hook: string | null; reason: string; decision: string | null }>(
     `SELECT id, video_id, start_sec, end_sec, score, vps, category, hook, reason, decision FROM candidate_rejects WHERE (? IS NULL OR video_id=?) ORDER BY id DESC LIMIT ?`, vid, vid, lim)
-    .map((r) => ({ rejectId: r.id, videoId: r.video_id, start: r.start_sec, end: r.end_sec, score: r.score, vps: r.vps !== null ? Math.round(r.vps) : null, category: r.category, hook: r.hook, reason: r.reason, decision: r.decision }));
+    .map((r) => ({ rejectId: r.id, videoId: r.video_id, start: r.start_sec, end: r.end_sec, score: r.score, vps: r.vps !== null ? Math.round(r.vps) : null, category: r.category, hook: r.hook, reason: r.reason, decision: r.decision, canRender: sourceStillThere(store, r.video_id) }));
   return { selected, rejected };
 }
 

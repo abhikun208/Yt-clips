@@ -1027,3 +1027,11 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - Hook: short (<=2.6 s) hook line in the LOWER zone (y~67%), never the top strip (owner: "hook nahi dalta" + "title upar facecam kat raha").
 - UI: Publishing audit + Distribution cards collapsed on Home/Queue; queue cards compact.
 - Pending/unclear: Channels tab extra channel (asks owner), per-platform separate add-account pages, description footer (own channel mention/timestamps), comment-reply per platform, manual-video lane as own tab, Settings text reduction, real-footage clip quality.
+
+## r143
+- Termux logs: pretty console format (`HH:MM:SS LEVEL msg k=v`) on TTY, JSON when piped/LOG_FORMAT=json; identical info/warn lines deduped for 10 min (errors never).
+- UI declutter: Live-log search, manual "Clip queue mein daalo", Publish readiness hidden; Home extra cards under "Aur details"; Settings shows only groq/gemini/openrouter + configured providers (rest collapsed); source cards bigger names + per-source border colours.
+- Moments whose live chunk is gone show "source file nahi" instead of a failing Promote (`canRender`).
+- Moment-type taxonomy from owner's checklist (`src/analysis/momenttype.ts`), shown in reasons; tiers stricter (0.78/0.62/0.46).
+- Description footer: "Follow <channel>" / Hindi YouTube line (`withChannelMention`), timestamps kept.
+- Still open: per-platform add-account pages, manual-videos tab, comments audit per platform, Kalman tracking, real avatar cache; blocked: 2nd YT account error (needs error text), analyze PENDING on Termux (needs log), real API/footage tests.

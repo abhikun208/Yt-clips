@@ -1,5 +1,5 @@
 import { sourceHasRoutes } from '../accounts/routes.ts';
-import { nativeMeta, withCrossPromo } from '../seo/platformmeta.ts';
+import { nativeMeta, withCrossPromo, withChannelMention } from '../seo/platformmeta.ts';
 import { rotationPick } from './rotation.ts';
 import { targetFull, horizonDays, slotWindowDays } from './horizon.ts';
 import { publishMode } from '../config.ts';
@@ -50,14 +50,14 @@ export const secretsFor = (cfg: Config) => SecretStore.forData(cfg.dataDir);
 export function platformAllowed(cfg: Config, ch: { config: { platforms?: string[] } } | undefined, platform: string): boolean {
   return cfg.automation.platforms.includes(platform) || !!ch?.config.platforms?.includes(platform);
 }
-export async function factsForClip(store: Store, clipId: number, o: { platform?: string; native?: boolean; promo?: Record<string, string> } = {}): Promise<ClipFacts> {
+export async function factsForClip(store: Store, clipId: number, o: { platform?: string; native?: boolean; promo?: Record<string, string>; channelName?: string } = {}): Promise<ClipFacts> {
   const c = store.get<{ metadata_json: string | null; qc_pass: number | null; thumbnail_path: string | null; candidate_id: number; edited_path: string | null }>('SELECT metadata_json, qc_pass, thumbnail_path, candidate_id, edited_path FROM clips WHERE id=?', clipId);
   const tx = store.get<{ transcript: string | null }>('SELECT transcript FROM candidates WHERE id=?', c?.candidate_id ?? -1)?.transcript ?? '';
   if (!c) throw new Error(`Unknown clip ${clipId}`);
   if (!c.metadata_json) throw new Error('NOT_READY: metadata not generated yet for this clip');
   if (!c.edited_path) throw new Error('NOT_READY: clip not rendered yet');
   const md = JSON.parse(c.metadata_json) as { title: string; description: string; tags?: string[]; language?: string; hashtags?: string[]; keywords?: string[]; thumbnailText?: string };
-  if (o.native && o.platform) { const n = nativeMeta(o.platform, { title: md.title, description: md.description, hashtags: md.hashtags, keywords: md.keywords, language: md.language, transcript: tx, thumbnailText: md.thumbnailText }); md.title = n.title; md.description = withCrossPromo(o.platform, n.description, o.promo); } // platform-native package (YT/IG/FB/TikTok/Pinterest differ)
+  if (o.native && o.platform) { const n = nativeMeta(o.platform, { title: md.title, description: md.description, hashtags: md.hashtags, keywords: md.keywords, language: md.language, transcript: tx, thumbnailText: md.thumbnailText }); md.title = n.title; md.description = withChannelMention(o.platform, withCrossPromo(o.platform, n.description, o.promo), o.channelName); } // platform-native package (YT/IG/FB/TikTok/Pinterest differ)
   if (!existsSync(c.edited_path)) throw missingClipFile(store, clipId, c.edited_path);
   const m = await probe(c.edited_path); const ed = editorialQc(store, clipId);
   const src = store.get<{ authorized: number | null }>('SELECT s.authorized FROM candidates c JOIN videos v ON v.id=c.video_id LEFT JOIN sources s ON s.id=v.source_id WHERE c.id=?', c.candidate_id);
@@ -134,7 +134,7 @@ export async function advance(store: Store, cfg: Config, uploadId: number, o: { 
     const busy = store.get<{ n: number }>(`SELECT COUNT(*) n FROM uploads WHERE COALESCE(channel_id,0)=COALESCE((SELECT channel_id FROM uploads WHERE id=?),0) AND platform=? AND id<>? AND (state IN ('UPLOADING','UPLOAD_VERIFYING','UNLISTED_VERIFIED') OR (state='SCHEDULED_OR_APPROVED' AND COALESCE(scheduled_at,'') <= strftime('%Y-%m-%dT%H:%M:%fZ','now','+1 day')) OR (state='PUBLISHED' AND updated_at >= datetime('now','-1 day')))`, uploadId, u.platform, uploadId)!.n;
     if (busy >= cap) { store.exec(`UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, `DAILY_CAP: is channel par ${busy} clip pehle se upload/schedule hai (limit ${cap}/din) - agli clip tab jaayegi jab ek public ho jaaye`, uploadId); return { state: u.state, blocked: 'DAILY_CAP' }; }
   }
-  let facts: ClipFacts; try { facts = await factsForClip(store, u.clip_id, { platform: u.platform, native: cfg.automation.platformNativeMeta !== false, promo: cfg.automation.crossPromo }); } catch (e) { if (/^NOT_READY/.test((e as Error).message)) store.exec(`UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, (e as Error).message.slice(0, 400), uploadId); throw e; } // visible in the Queue tab instead of silently looping
+  let facts: ClipFacts; try { facts = await factsForClip(store, u.clip_id, { platform: u.platform, native: cfg.automation.platformNativeMeta !== false, promo: cfg.automation.crossPromo, channelName: (dch as { name?: string } | undefined)?.name }); } catch (e) { if (/^NOT_READY/.test((e as Error).message)) store.exec(`UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, (e as Error).message.slice(0, 400), uploadId); throw e; } // visible in the Queue tab instead of silently looping
   try { return { state: await advanceUpload(store, cfg, adapterFor(store, cfg, u.platform, channelByUpload(store, uploadId), u.destination_id), uploadId, { facts, ...o }) }; }
   catch (e) { const m = (e as Error).message;
     if (/^QUOTA_EXCEEDED: UPLOAD_LIMIT/.test(m)) { // per-account pause: keep state + media, re-plan this account's pending uploads after the resume time, alert once with the real account name

@@ -17,6 +17,11 @@ export function withCrossPromo(platform: string, description: string, promo?: Re
   const lines = Object.entries(promo).filter(([k, u]) => PROMO_LABEL[k] && PROMO_LABEL[k] !== own && /^https:\/\/\S+$/.test(u) && !description.includes(u)).map(([k, u]) => `${PROMO_LABEL[k]}: ${u}`);
   return lines.length ? `${description.trimEnd()}\n\n${platform.startsWith('youtube') ? 'Hume yahan bhi dekho' : 'Also on'}\n${lines.join('\n')}` : description;
 }
+/** Own-channel mention: one short "Follow <name>" line (name = the account the clip is uploaded to). Not added twice, skipped for an empty name. */
+export function withChannelMention(platform: string, description: string, name?: string): string {
+  const n = (name ?? '').trim().replace(/[\r\n]+/g, ' ').slice(0, 60); if (!n || !PROMO_LABEL[platform] || description.toLowerCase().includes(n.toLowerCase())) return description;
+  return `${description.trimEnd()}\n\n${hindi() && platform.startsWith('youtube') ? `Aisi aur clips ke liye ${n} ko follow/subscribe karo` : `Follow ${n} for more`}`;
+}
 export function nativeMeta(platform: string, i: NativeIn): NativeOut {
   const base = strip(i.title) || 'Clip'; const tags = uniq([...(i.hashtags ?? []), ...(i.keywords ?? []).map(tag)].map(tag)); const body = strip(i.description); const ss = sentences(i.transcript ?? '');
   const hook = (ss[0] && ss[0].length <= 90 ? ss[0] : '') || cut(base, 90);

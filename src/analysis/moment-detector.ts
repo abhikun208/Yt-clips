@@ -1,3 +1,4 @@
+import { momentTypeLabel } from './momenttype.ts';
 import type { Cue, Word } from './transcript.ts';
 import type { Interval, Series as Plain } from './signals.ts';
 import { sentencesFromCues, hookScore, payoffScore, type Sentence } from './textsignals.ts';
@@ -33,7 +34,7 @@ export interface MomentCfg {
 export const DEFAULT_MOMENT_CFG: MomentCfg = {
   minSec: 15, maxSec: 60, targetSec: 35,
   weights: { interest: 0.16, hook: 0.1, significance: 0.16, payoff: 0.14, context: 0.1, uniqueness: 0.06, reaction: 0.08, audio: 0.06, visual: 0.08, editing: 0.06 },
-  tiers: { exceptional: 0.72, strong: 0.56, conditional: 0.4 },
+  tiers: { exceptional: 0.78, strong: 0.62, conditional: 0.46 },
   maxEvents: 600, clusterSec: 8, coverageGapSec: 240, preRollSec: 6, postRollSec: 8, setupLookbackSec: 18, dupIoU: 0.6, distinctMinGapSec: 8, requireArc: true, requireCompleteEnd: true,
 };
 export interface Moment {
@@ -183,6 +184,7 @@ function evaluate(seed: Seed, x: NonNullable<ReturnType<typeof expand>>, inp: Mo
   if (x.setupLost && tier !== 'REJECTED') { tier = tier === 'EXCEPTIONAL' ? 'STRONG' : 'CONDITIONAL'; reasons.push('setup does not fit the maximum length'); }
   if (c.requireArc && hasText && pat.pattern === 'none' && g < 0.5 && !(ext !== null && ext >= 0.6) && kindMax('laughter', 'reaction') < 0.5 && !evidenceKinds.has('visual') && tier !== 'REJECTED') { tier = 'REJECTED'; reasons.push('rejected: no completed arc (no setup→payoff, no reaction/laughter)'); }
   if ((x as { incomplete?: boolean }).incomplete && tier !== 'REJECTED') { tier = 'REJECTED'; reasons.push('rejected: incomplete_payoff (clip ends on an unanswered question / trailing sentence and the answer does not fit the max length)'); }
+  { const lbl = hasText ? momentTypeLabel(text) : ''; if (lbl && tier !== 'REJECTED') reasons.unshift(`type: ${lbl}`); }
   if (pat.pattern !== 'none') reasons.unshift(`pattern: ${pat.pattern.replace('_', ' → ')}`); for (const k of seed.kinds) reasons.push(k.replace('_', ' '));
   const category = g >= 0.5 ? 'gaming_moment' : (ext ?? 0) >= 0.7 ? 'crowd_reaction' : sc?.emotion ?? (pat.pattern !== 'none' ? 'story' : seed.kinds.includes('audio_surge') || seed.kinds.includes('audio_peak') ? 'high_energy' : seed.kinds.includes('motion_spike') || seed.kinds.includes('scene_burst') ? 'dynamic_visuals' : 'general');
   const top = Object.entries(bd).filter(([, v]) => v !== null).sort((p, q) => (q[1] as number) - (p[1] as number)).slice(0, 3).map(([k, v]) => `${k} ${(v as number).toFixed(2)}`).join(', ');
