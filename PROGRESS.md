@@ -1047,3 +1047,9 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 
 ## r145
 - Owner's fresh Termux (video Dec 25 18:02): `npm start` -> "CANNOT LINK EXECUTABLE node: cannot locate symbol _ZNSt6__ndk1..." = Termux packages half-updated (nodejs 26 vs old libc++), not a project bug. install.sh now does a full non-interactive `pkg upgrade` (force-confold, no openssl.cnf prompt), installs libc++, and auto-repairs (reinstall libc++/openssl/nodejs, then nodejs-lts) if `node -v` fails.
+
+## r146 (owner: Windows + cloud platforms + low load)
+- install.ps1 (Windows one-liner, winget) + `npm run setup:windows` (README mentioned it but it did not exist) + `npm run get-ffmpeg` (static ffmpeg for panel hosts without apt, `bin-static/` auto in PATH).
+- src/ops/paas.ts: hosting defaults at start-up (PORT/SERVER_PORT -> HOST 0.0.0.0; known PaaS -> LITE mode; /data volume; bin-static PATH). Smoke-tested locally with PORT+RAILWAY_ENVIRONMENT.
+- railway.json, render.yaml, Procfile; DEPLOY.md platform table (Vercel/Netlify = impossible, said honestly).
+- NOT TESTED on real Windows / Railway / Render / Katabump / Docker build (sandbox has none).

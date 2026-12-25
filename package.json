@@ -17,6 +17,8 @@
     "start": "node --disable-warning=ExperimentalWarning src/server/main.ts",
     "test:real": "node --disable-warning=ExperimentalWarning --test \"test/real/*.test.ts\"",
     "setup": "sh setup.sh",
+    "setup:windows": "powershell -NoProfile -ExecutionPolicy Bypass -File install.ps1",
+    "get-ffmpeg": "node tools/get-ffmpeg.mjs",
     "update": "sh update.sh"
   },
   "devDependencies": {

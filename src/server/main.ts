@@ -2,6 +2,7 @@ import { dotEnvInfo } from '../env-boot.ts';
 import { createApp, type App } from './app.ts';
 import { error, info, warn } from '../util/log.ts';
 
+{ const { applyPaasDefaults } = await import('../ops/paas.ts'); const r = applyPaasDefaults(process.env, process.cwd()); if (r.changed.length) info('hosting defaults applied', { host: r.paas ?? 'generic', set: r.changed }); }
 let app: App;
 try {
   // fresh clone (no DB yet) + an off-repo vault snapshot -> bring the owner's routes, logins and settings back BEFORE the DB is opened

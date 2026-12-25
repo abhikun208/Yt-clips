@@ -1,0 +1,12 @@
+services:
+  - type: web
+    name: yt-clips
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /healthz
+    autoDeploy: false
+    envVars:
+      - { key: YT_CLIPS_TOKEN, generateValue: true }
+      - { key: YT_CLIPS_LITE, value: "1" }
+    disk: { name: yt-clips-data, mountPath: /data, sizeGB: 10 }

@@ -25,6 +25,8 @@ Lambi video ya live stream do → ye khud best moments dhoondta hai, unhe 9:16 S
 ```bash
 # Termux (Android)
 pkg install -y curl && curl -fsSL https://raw.githubusercontent.com/abhikun208/Yt-clips/main/install.sh | sh
+# Windows (PowerShell)
+irm https://raw.githubusercontent.com/abhikun208/Yt-clips/main/install.ps1 | iex
 # Linux VPS / Mac
 curl -fsSL https://raw.githubusercontent.com/abhikun208/Yt-clips/main/install.sh | sh
 ```

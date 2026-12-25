@@ -61,3 +61,18 @@ Backup: sirf `YT_CLIPS_DATA_DIR` copy karo (SQLite WAL ke saath server band kark
 - Phone restart ke baad bhi chalane ke liye: Termux:Boot (F-Droid) install karo, phir `mkdir -p ~/.termux/boot && cp deploy/termux-boot.sh ~/.termux/boot/yt-clips.sh`.
 - Android settings: Termux ke liye Battery → "Unrestricted"/"Don't optimise", warna OS background me maar sakta hai. Ye sirf tum kar sakte ho.
 - VPS/Docker par `deploy/yt-clips.service` (systemd, Restart=always) ya `docker compose` (restart policy) use hota hai.
+
+
+## Platform guide (kya chalega, kya nahi)
+| Platform | Kaise | Note |
+|---|---|---|
+| Termux / Android | `install.sh` one-liner (README) | Full `pkg upgrade` khud karta hai; LITE mode auto |
+| Windows | PowerShell: `irm https://raw.githubusercontent.com/abhikun208/Yt-clips/main/install.ps1 \| iex` (ya repo me `npm run setup:windows`) | winget se Git/Node LTS/FFmpeg/Python/yt-dlp. **NOT TESTED on real Windows** |
+| Mac / Linux / VPS | `install.sh` one-liner, ya `docker compose up -d --build` | |
+| Railway | repo connect -> `railway.json` Dockerfile use karta hai; Volume `/data` mount, env `YT_CLIPS_TOKEN` | PORT/HOST khud set hota hai; LITE mode auto; whisper image me off (WITH_WHISPER=0) taaki build halka rahe |
+| Render | `render.yaml` (Blueprint); disk `/data` | Free plan me disk nahi hota -> paid disk lo, warna restart par data jayega |
+| Fly / Koyeb / Heroku-style | `Dockerfile` ya `Procfile` | Persistent volume zaroori |
+| Katabump jaise Node panel hosting (apt/root nahi) | Start command `npm start`; ek baar console me `npm run get-ffmpeg` (static ffmpeg `bin-static/` me, PATH me khud aata hai); panel ka port `SERVER_PORT` khud padha jata hai | ffmpeg/yt-dlp ke bina clips nahi banenge. Disk persistent hai ya nahi panel se check karo. **NOT TESTED on real Katabump** |
+| **Vercel / Netlify / Cloudflare Pages** | **Nahi chalega** | Serverless hain: lamba chalne wala worker, ffmpeg, SQLite file aur GBs ka disk nahi milta. UI yahan host karne ka koi faida nahi (backend alag chahiye) |
+
+Load kam rakhna: hosting platforms par `YT_CLIPS_LITE=1` apne aap lag jata hai (1 lane, ultrafast encode, 1 ffmpeg thread). Aur kam: `resources.renderBacklogMax` (default 60) aur `AUTO_RUN=0` jab sirf UI chahiye.
