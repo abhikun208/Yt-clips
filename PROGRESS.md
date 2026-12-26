@@ -1074,3 +1074,9 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - Home: Live log card spans full width.
 - Tests: test/camrect.test.ts (real ffmpeg videos: 6 positions found, no-cam none, centre uncertain, frozen box rejected), test/manual_short_whole.test.ts (source-text check only). createApp tests ai/publishwire now pin quality 'standard' (2K default made them take >200 s).
 - VERIFIED in sandbox on real pixels from owner's clip_003 (cam bottom-left found, no-cam crop = none) and 6 pasted positions. NOT VERIFIED on phone / with owner's raw footage. Facecam "dynamic tracking" = per-window re-detect only (static cam assumed within a clip). Hooks/zoom/caption-placement review not changed this round.
+
+## r150 — per-window cam tracking, raw-footage tests
+- render.ts scene-wise tracking now uses the same camrect finder on the CLIP'S OWN seconds (`detectCamWindow`): camera appeared / moved (IoU<0.5 -> switched) / vanished (no skin inside old box -> no-cam layout, no empty panel). Legacy skin-blob re-detect removed from this step. camrect boxes get their frame shaved 3.5 % so no border strip shows in the top panel.
+- test/raw_footage_cam.test.ts: RAW 16:9 videos through ingest -> analyze -> render: cam moves tl->br (tracked per window), cam vanishes (no cam box), no cam (plain layout, nothing held). Also rendered real-pixel positions (tl/br/right-middle/centre/no-cam) end to end: centre -> MANUAL_REVIEW + CAM_HOLD, no-cam -> fit_blur.
+- Source mapping/removal: 35 existing tests (removal stops jobs, unmapped = idle, routes-clear/unlock dry-run, orphan routes) re-run, all pass.
+- Known: cam stays visible inside the gameplay panel (facecamCover default off, by earlier design). Owner's raw footage + Anime Akkio route + caption reference format still need owner input.

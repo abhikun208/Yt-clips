@@ -74,3 +74,19 @@ export async function sampleCam(path: string, startSec: number, durSec: number, 
 export async function detectCamRect(path: string, duration: number, minConfidence = 0.7): Promise<CamFind> {
   try { const fr = await sampleCam(path, Math.max(0, duration * 0.05), Math.max(4, duration * 0.9), 10); return findCamRect(fr, { minConfidence }); } catch (e) { return { status: 'none', confidence: 0, rect: null, why: (e as Error).message, sides: null, skin: 0, motion: 0, frames: 0 }; }
 }
+
+/** Same finder on ONE clip's own seconds (dynamic tracking: the camera may have moved / appeared / vanished since the whole-video guess). */
+export async function detectCamWindow(path: string, startSec: number, durSec: number, minConfidence = 0.7): Promise<CamFind> {
+  try { return findCamRect(await sampleCam(path, startSec, durSec, 12), { minConfidence }); } catch (e) { return { status: 'none', confidence: 0, rect: null, why: (e as Error).message, sides: null, skin: 0, motion: 0, frames: 0 }; }
+}
+/** Two boxes are "the same camera" when they overlap this much (intersection over union). */
+export function rectIou(a: CamRect, b: CamRect): number {
+  const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)), iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)), i = ix * iy;
+  return i / (a.w * a.h + b.w * b.h - i || 1);
+}
+/** Is there still a person (skin) inside this box on these frames? Used to drop a camera panel in a scene where the streamer's cam is gone (no fake / empty cam box). */
+export function rectSkin(rgb: Uint8Array[], r: CamRect): number {
+  if (!rgb.length) return 0; const x0 = Math.floor(r.x * CW), x1 = Math.min(CW, Math.ceil((r.x + r.w) * CW)), y0 = Math.floor(r.y * CH), y1 = Math.min(CH, Math.ceil((r.y + r.h) * CH)); let n = 0, tot = 0;
+  for (const f of rgb) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * CW + x) * 3; tot++; if (isSkin(f[i]!, f[i + 1]!, f[i + 2]!)) n++; }
+  return tot ? n / tot : 0;
+}
