@@ -25,16 +25,15 @@ export async function resolveEncoder(cfg: Config): Promise<string> {
   const want = cfg.edit.encoder ?? 'auto';
   if (want === 'libx264') return 'libx264';
   if (want !== 'auto') return (await probeEncoder(want)) ? want : 'libx264';
-  if (autoPick) return autoPick;
-  for (const n of HW) if (await probeEncoder(n)) return (autoPick = n);
-  return (autoPick = 'libx264');
+  // 'auto' = libx264: best quality per bit and exact output size. Hardware encoders (esp. phone MediaCodec at a fixed bitrate) gave visibly softer, smaller files (owner Dec 25: quality bad). Pick a HW encoder explicitly (edit.encoder) only if speed matters more.
+  return 'libx264';
 }
 /** ffmpeg output-video args for an encoder. crf maps to the nearest quality knob of each encoder (approximate, not equal quality). */
 export function encodeArgs(enc: string, o: { crf: number; preset: string }): string[] {
   switch (enc) {
     case 'h264_nvenc': return ['-c:v', enc, '-preset', 'p4', '-rc', 'vbr', '-cq', String(Math.min(51, o.crf + 3)), '-b:v', '0', '-pix_fmt', 'yuv420p'];
     case 'h264_videotoolbox': return ['-c:v', enc, '-q:v', String(Math.max(30, Math.min(80, 80 - (o.crf - 16) * 3))), '-pix_fmt', 'yuv420p'];
-    case 'h264_mediacodec': return ['-c:v', enc, '-b:v', '8M', '-pix_fmt', 'yuv420p'];
+    case 'h264_mediacodec': return ['-c:v', enc, '-b:v', '20M', '-pix_fmt', 'yuv420p'];
     default: return ['-c:v', 'libx264', '-preset', o.preset, '-crf', String(o.crf), '-pix_fmt', 'yuv420p'];
   }
 }

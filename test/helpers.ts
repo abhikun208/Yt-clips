@@ -11,7 +11,7 @@ process.env.YT_CLIPS_OWNER_ENV ??= '0'; // tests state their own gates; the env-
 
 export function tmpDir(): string { return mkdtempSync(join(tmpdir(), 'ytc-test-')); }
 export function testConfig(over: Record<string, unknown> = {}) {
-  return loadConfig(process.cwd(), { dataDir: tmpDir(), overrides: over });
+  return loadConfig(process.cwd(), { dataDir: tmpDir(), overrides: { ...over, edit: { quality: 'standard', ...((over.edit as object | undefined) ?? {}) } } }); // production default is 2K (owner Dec 25); tests keep the small sizes they assert unless they ask for quality 2k
 }
 /** Short synthetic clip: 4s black+silence, 20s tone/pattern, 4s black+silence. No real content. */
 export async function makeFixture(out: string, mid = 20): Promise<void> {

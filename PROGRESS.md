@@ -1053,3 +1053,11 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - src/ops/paas.ts: hosting defaults at start-up (PORT/SERVER_PORT -> HOST 0.0.0.0; known PaaS -> LITE mode; /data volume; bin-static PATH). Smoke-tested locally with PORT+RAILWAY_ENVIRONMENT.
 - railway.json, render.yaml, Procfile; DEPLOY.md platform table (Vercel/Netlify = impossible, said honestly).
 - NOT TESTED on real Windows / Railway / Render / Katabump / Docker build (sandbox has none).
+
+## r147 (owner videos Dec 25 19:08 + clip_001)
+- ROOT CAUSE English captions on Hindi speech: YouTube serves an auto-TRANSLATED English track as plain `en`; `PRIORITY` used it. Now only `hi-orig`, `hi`, `en-orig` (else STT).
+- Output quality: default `edit.quality='2k'` (1440x2560); `encoder:auto` now = libx264 (phone MediaCodec gave soft/720p output); mediacodec bitrate 8M->20M when chosen explicitly. testConfig keeps 'standard' for fast tests.
+- Queue: "UNLISTED_BUFFER: wait 10 min" (and other wait states) no longer shown red under Blocked/Failed (WAITRE). Hidden: Job engine, Distribution, Timeline; Manual post tasks only when tasks exist. Home "Aur details" hidden.
+- Manual videos: add by single video LINK (`POST /api/manual/link`, src/sources/linkvideo.ts; yt-dlp download, rights tick required; NOT tested against real sites here).
+- Unused duplicate "Main" channel can now be removed (only when another channel exists and no active sources use it).
+- Not done/blocked: exact caption reference format + podcast/gaming layout parity need owner's answer; multiple accounts per platform = one per channel (model); Meta comments need review-approved permissions.

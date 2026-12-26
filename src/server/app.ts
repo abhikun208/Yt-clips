@@ -780,6 +780,14 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
           void runOnce(); return json(res, 200, { ok: true, videoId: r.videoId, duplicate: r.duplicate });
         } finally { rmSync(tmp, { force: true }); }
       }
+      if (p === '/api/manual/link' && m === 'POST') { // one video link -> downloaded in the background -> Manual-videos lane
+        const b = JSON.parse((await readBody(req, 8 * 1024)).toString('utf8') || '{}') as { url?: string; authorized?: boolean; channel?: string };
+        const { checkVideoLink, ingestFromLink } = await import('../sources/linkvideo.ts'); const c = checkVideoLink(b.url ?? ''); if (!c.ok) return json(res, 400, { error: c.error });
+        if (b.authorized !== true) return json(res, 400, { error: 'rights/authorization must be confirmed (authorized=true)' });
+        checkDisk(cfg.dataDir, cfg.resources.minFreeDiskMb); const channelId = b.channel ? getChannel(store, b.channel).id : undefined;
+        void ingestFromLink(store, cfg, c.url, { authorized: true, channelId }).then((r) => { info('manual link added', { videoId: r.videoId, duplicate: r.duplicate }); void runOnce(); }, (e) => warn('manual link failed', { err: String((e as Error).message).slice(0, 200), url: c.url.slice(0, 80) }));
+        return json(res, 202, { ok: true, note: 'download shuru - thodi der me Manual videos list me dikhega (error ho to Live log me)' });
+      }
       if (p === '/api/transcript' && m === 'GET') {
         const v = store.get<{ path: string }>('SELECT path FROM videos WHERE id=?', Number(url.searchParams.get('video'))); if (!v) return json(res, 404, { error: 'unknown video' });
         return json(res, 200, { cues: loadTranscript(v.path.replace(/\.[^.]+$/, '')) });

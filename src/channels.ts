@@ -94,7 +94,12 @@ export function updateChannel(store: Store, id: number, v: { name?: string; prof
   const profile = v.profile !== undefined ? (v.profile === 'gaming' ? 'gaming' : 'general') : cur.profile;
   const cfg = v.config !== undefined ? { ...cur.config, ...cleanConfig(v.config, presetOk) } : cur.config;
   if (cfg.schedule && v.config && (v.config as { schedule?: unknown }).schedule) cfg.schedule = { ...cur.config.schedule, ...cfg.schedule };
-  if (v.archived && cur.slug === MAIN_SLUG) throw new Error('invalid: the main channel cannot be archived');
+  if (v.archived && cur.slug === MAIN_SLUG) { // owner Dec 25: the duplicate "Main" card (same name as the connected channel) could not be removed. Allowed only when it is truly unused and another channel exists.
+    const others = store.get<{ n: number }>('SELECT COUNT(*) n FROM channels WHERE archived=0 AND id<>?', cur.id)?.n ?? 0;
+    const used = store.get<{ n: number }>(`SELECT COUNT(*) n FROM sources WHERE channel_id=? AND COALESCE(status,'')<>'removed'`, cur.id)?.n ?? 0;
+    if (!others) throw new Error('invalid: pehle dusra channel banao - akela channel hata nahi sakte');
+    if (used) throw new Error(`invalid: is channel par ${used} source chal rahe hain - pehle unhe dusre channel par karo ya hata do`);
+  }
   store.exec('UPDATE channels SET name=?, profile=?, config_json=?, archived=? WHERE id=?', name, profile, JSON.stringify(cfg), v.archived === undefined ? (cur.archived ? 1 : 0) : v.archived ? 1 : 0, id);
   store.logState('channel', id, null, 'updated', name); return getChannel(store, id);
 }

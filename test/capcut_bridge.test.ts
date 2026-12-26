@@ -16,7 +16,7 @@ test('intro/outro skip: first and last 90 s never used on long videos, capped to
   const d = applySkips(1800, 200, 1000, { skipHeadSec: 90, skipTailSec: 90 }); assert.equal(d.introEnd, 200); assert.equal(d.outroStart, 1000, 'detected boundaries that are already further in are kept');
 });
 test('makeClipDraft builds a valid 9:16 draft with subtitles from a clip', () => {
-  const r = tmp(); const v = makeVideo(r); const cfg = loadConfig(undefined, { dataDir: join(r, 'data') });
+  const r = tmp(); const v = makeVideo(r); const cfg = loadConfig(undefined, { dataDir: join(r, 'data'), overrides: { edit: { quality: 'standard' } } });
   const out = makeClipDraft(cfg, { videoPath: v, name: 'clip_x', cues: [{ start: 0.5, end: 2, text: 'namaste' }, { start: 2.5, end: 4, text: 'dosto' }, { start: 4.5, end: 99, text: 'long end' }] });
   assert.ok(out.dir.startsWith(draftsRoot(cfg))); assert.equal(out.subtitles, 3); assert.deepEqual(out.remaining, []);
   const d = openDraft(out.dir); assert.equal(d.json.canvas_config.height, 1920); assert.equal(diagnose(d.json).filter((f) => f.level === 'error').length, 0);

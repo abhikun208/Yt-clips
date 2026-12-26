@@ -19,7 +19,7 @@ test('6 tabs: every tab opens, shows its own cards, loads without JS errors; leg
     page.on('pageerror', (e: Error) => errors.push('pageerror: ' + e.message)); page.on('console', (m: { type(): string; text(): string }) => { if (m.type() === 'error' && !/favicon|401|Failed to load resource/.test(m.text())) errors.push('console: ' + m.text()); });
     await page.goto(base + '/'); await page.waitForSelector('nav button[data-tab="home"]', { timeout: 15000 });
     const tabs = await page.$$eval('nav button[data-tab]', (b: Element[]) => b.map((x) => (x as HTMLElement).dataset.tab)); assert.deepEqual(tabs, ['home', 'sources', 'clips', 'queue', 'accounts', 'settings']);
-    const want: Record<string, string[]> = { sources: ['Channels / sources'], queue: ['Upload queue', 'Distribution', 'Manual post tasks', 'Comments'], accounts: ['Source → channel'], analytics: ['YouTube live status', 'Account / platform / video performance'], settings: ['Autopilot', 'AI keys'], studio: ['Caption style'], clips: ['Review inbox', 'Moments'], home: ['Aapka kaam abhi'] };
+    const want: Record<string, string[]> = { sources: ['Channels / sources'], queue: ['Upload queue', 'Comments'], accounts: ['Source → channel'], analytics: ['YouTube live status', 'Account / platform / video performance'], settings: ['Autopilot', 'AI keys'], studio: ['Caption style'], clips: ['Review inbox', 'Moments'], home: ['Aapka kaam abhi'] };
     for (const t of tabs as string[]) {
       await page.click(`nav button[data-tab="${t}"]`); await page.waitForTimeout(700);
       const active = await page.$$eval('.tab.on', (s: Element[]) => s.map((x) => x.id)); assert.equal(active.length, 1, `exactly one visible section for ${t}: ${active}`);

@@ -30,3 +30,10 @@ test('static ffmpeg url only for linux x64/arm64; deploy files exist and are val
   JSON.parse(readFileSync('railway.json', 'utf8')); assert.match(readFileSync('install.ps1', 'utf8'), /winget install/);
   assert.match(readFileSync('package.json', 'utf8'), /"setup:windows"/);
 });
+
+test('production default output is 2K (1440x2560) and "auto" encoder is libx264', async () => {
+  const { loadConfig } = await import('../src/config.ts'); const { resolveEncoder } = await import('../src/media/encoder.ts');
+  const cfg = loadConfig(process.cwd(), { dataDir: (await import('./helpers.ts')).tmpDir() });
+  assert.equal(cfg.edit.width, 1440); assert.equal(cfg.edit.height, 2560);
+  assert.equal(await resolveEncoder(cfg), 'libx264');
+});

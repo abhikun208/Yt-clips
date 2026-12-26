@@ -39,3 +39,9 @@ test('fetchCaptions writes the sidecar (preferring hi-orig, never a translation)
     assert.equal(await fetchCaptions('https://youtu.be/y', none), null); assert.equal(existsSync(none + '.json'), false);
   } finally { process.env.PATH = oldPath; delete process.env.FAKE_NONE; }
 });
+
+test('REGRESSION (owner clip_001 Dec 25): auto-translated plain "en" track is never trusted', async () => {
+  const { PRIORITY } = await import('../src/sources/ytcaptions.ts');
+  assert.ok(!PRIORITY.includes('en'), 'plain en may be a machine translation of Hindi speech');
+  assert.ok(PRIORITY.includes('hi-orig') && PRIORITY.includes('en-orig'));
+});

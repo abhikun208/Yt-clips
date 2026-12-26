@@ -26,7 +26,10 @@ test('channels: main exists, create/update validated, main cannot be archived, u
   assert.throws(() => createChannel(store, { name: 'x' }, ok), /invalid/);
   assert.throws(() => createChannel(store, { name: 'Bad one', config: { gates: {} } }, ok), /unknown/);
   assert.throws(() => createChannel(store, { name: 'Bad two', config: { platforms: ['myspace'] } }, ok), /invalid/);
-  assert.throws(() => updateChannel(store, mainChannel(store).id, { archived: true }, ok), /main/);
+  store.exec(`INSERT INTO sources(kind, uri, title, authorized, status, channel_id) VALUES ('youtube','u','s',1,'active',?)`, mainChannel(store).id);
+  assert.throws(() => updateChannel(store, mainChannel(store).id, { archived: true }, ok), /source chal rahe/);
+  store.exec(`UPDATE sources SET status='removed'`); assert.equal(updateChannel(store, mainChannel(store).id, { archived: true }, ok).archived, true, 'unused main (duplicate card) can be removed once another channel exists');
+  updateChannel(store, mainChannel(store).id, { archived: false }, ok);
   const b = updateChannel(store, a.id, { config: { schedule: { minGapMinutes: 90 } } }, ok);
   assert.equal(b.config.schedule?.perDayCap, 2, 'schedule patch merges'); assert.equal(b.config.schedule?.minGapMinutes, 90);
   const updatedProfile = updateChannel(store, profiled.id, { config: { contentProfile: 'only_gaming' } }, ok);

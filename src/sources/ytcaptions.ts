@@ -31,7 +31,8 @@ export function parseJson3(txt: string): Cue[] {
   return cues;
 }
 
-const PRIORITY = ['hi-orig', 'hi', 'en-orig', 'en'];
+/** Plain 'en' is NOT used: for a Hindi video YouTube offers an auto-TRANSLATED English track under 'en' (owner clip_001: Hindi speech, English captions "They don't know, they don't have a difference"). Only the ORIGINAL-language tracks are trusted; otherwise speech-to-text runs. */
+export const PRIORITY = ['hi-orig', 'hi', 'en-orig'];
 /** Download the caption track next to the video (`<base>.json` = our sidecar format). Returns the language used, or null (no track / yt-dlp problem: never fatal). */
 export async function fetchCaptions(url: string, base: string, extra: string[] = []): Promise<string | null> {
   const dir = dirname(base), stem = basename(base);
