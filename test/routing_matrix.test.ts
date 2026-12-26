@@ -141,7 +141,7 @@ test('routing guarantees: repeated legacy copy never duplicates; a removed route
   s.exec(`INSERT INTO candidates(id, video_id, start_sec, end_sec, score, fingerprint) VALUES (50,2,0,10,.9,'c50')`);
   s.exec(`INSERT INTO clips(id, candidate_id, output_id, qc_pass, review, edited_path, metadata_json) SELECT 50, 50, 'o50', qc_pass, review, edited_path, metadata_json FROM clips WHERE id=1`);
   addRoute(s, { sourceId: 2, platform: 'instagram_reels', accountId: 'ig:T' });
-  await automationTick(s, cfg);
+  await automationTick(s, cfg); s.exec(`UPDATE destinations SET status='connected'`); await automationTick(s, cfg); // (fake credentials get the account marked disconnected after tick 1) routes are served one pick per account per tick, round-robin over the sources
   const up = (src: number) => s.get<{ id: number }>(`SELECT u.id FROM uploads u JOIN clips c ON c.id=u.clip_id JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id WHERE v.source_id=? ORDER BY u.id LIMIT 1`, src)!.id;
   const mp4 = join(tmpDir(), 'e.mp4'); execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=black:s=360x640:d=2:r=30', '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=mono', '-t', '2', '-shortest', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', mp4]); s.exec('UPDATE clips SET edited_path=?', mp4);
   const u1 = up(1), u2 = up(2); (await import('../src/accounts/routes.ts')).clearRoutes(s, [1], true);
@@ -164,4 +164,27 @@ test('cancelUnroutableUploads: queued uploads whose route was removed are CANCEL
   assert.equal(s.get<{ n: number }>(`SELECT COUNT(*) n FROM uploads WHERE state='CANCELLED'`)!.n > 0, true);
   assert.equal(s.get<{ n: number }>('SELECT COUNT(*) n FROM uploads')!.n, n0, 'rows kept');
   assert.equal(cancelUnroutableUploads(s), 0, 'idempotent');
+});
+
+test('REGRESSION (owner Dec 26): accounts the owner did NOT select never get uploads - legacy mappings / channel lock are ignored once a source has routes', async () => {
+  const { cfg, s } = world();
+  const team = s.get<{ id: number }>(`SELECT id FROM channels WHERE slug='team'`)!.id; const dec = s.get<{ id: number }>(`SELECT id FROM channels WHERE slug='decider'`)!.id;
+  s.exec(`UPDATE sources SET channel_id=? WHERE id=1`, dec); // hard channel lock to Decider
+  s.exec(`INSERT INTO source_destinations(source_id, channel_id, platform, enabled, priority, delay_min) VALUES (1,?,?,1,0,0)`, team, 'instagram_reels'); // old mapping nobody removed
+  s.exec(`INSERT INTO source_destinations(source_id, channel_id, platform, enabled, priority, delay_min) VALUES (1,?,?,1,0,0)`, team, 'facebook_reels');
+  addRoute(s, { sourceId: 1, platform: 'youtube_shorts', accountId: 'yt:D' }); // the ONLY selection
+  await automationTick(s, cfg);
+  assert.deepEqual(jobs(s).map((x) => `${x.platform}>${x.destination_id}`), ['youtube_shorts>yt:D'], JSON.stringify(jobs(s)));
+  assert.equal(routeVerdict(s, 1, team, 'instagram_reels').ok, false); assert.equal(routeVerdict(s, 1, dec, 'instagram_reels').ok, false, 'locked channel is not a selection either');
+});
+
+test('REGRESSION (owner Dec 26): an already-queued automatic upload to an account that is not selected is cancelled by the sweep', async () => {
+  const { s } = world(); const { cancelUnroutableUploads } = await import('../src/publish/service.ts');
+  const team = s.get<{ id: number }>(`SELECT id FROM channels WHERE slug='team'`)!.id;
+  addRoute(s, { sourceId: 1, platform: 'youtube_shorts', accountId: 'yt:D' });
+  s.exec(`INSERT INTO uploads(clip_id, platform, state, idempotency_key, channel_id, origin) VALUES (1,'instagram_reels','UPLOAD_PENDING','k-legacy',?, 'mapping')`, team);
+  s.exec(`INSERT INTO uploads(clip_id, platform, state, idempotency_key, channel_id, origin) VALUES (2,'instagram_reels','UPLOAD_PENDING','k-null',?, NULL)`, team);
+  s.exec(`INSERT INTO uploads(clip_id, platform, state, idempotency_key, channel_id, destination_id, origin) VALUES (3,'youtube_shorts','UPLOAD_PENDING','k-ok',2,'yt:D','route')`);
+  assert.equal(cancelUnroutableUploads(s), 2);
+  assert.deepEqual(s.all<{ s: string }>('SELECT state s FROM uploads ORDER BY id').map((x) => x.s), ['CANCELLED', 'CANCELLED', 'UPLOAD_PENDING']);
 });

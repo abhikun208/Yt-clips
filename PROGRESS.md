@@ -1061,3 +1061,8 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - Manual videos: add by single video LINK (`POST /api/manual/link`, src/sources/linkvideo.ts; yt-dlp download, rights tick required; NOT tested against real sites here).
 - Unused duplicate "Main" channel can now be removed (only when another channel exists and no active sources use it).
 - Not done/blocked: exact caption reference format + podcast/gaming layout parity need owner's answer; multiple accounts per platform = one per channel (model); Meta comments need review-approved permissions.
+
+## r148 (owner Dec 26: uploads to unselected accounts)
+- Reproduced (routing_matrix test): a source with a channel lock + old source->channel mappings still queued IG/FB uploads to accounts the owner had NOT ticked (legacy mapping loop ignored routes).
+- Rule now: once a source has routes, ONLY its ticked routes count. `routeVerdict` ignores channel lock + legacy mappings; the legacy mapping loop skips such sources; `routeDiagnostics` no longer treats a route as "served by own-channel/legacy loop" (that could leave a locked source's route never queued); `mappingGone`/`cancelUnroutableUploads` cancel queued automatic uploads (mapping/legacy) for unselected accounts. Manual uploads untouched.
+- Unchanged by design: a source with NO routes at all keeps the legacy behaviour (locked channel's platforms) - tick routes to make the selection explicit.

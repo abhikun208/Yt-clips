@@ -61,13 +61,15 @@ export function migrateLegacyRoutes(store: Store): number {
 export function routeVerdict(store: Store, sourceId: number, channelId: number | null, platform: string): { ok: boolean; reason?: string } {
   const own = store.get<{ channel_id: number | null }>('SELECT channel_id FROM sources WHERE id=?', sourceId); if (!own) return { ok: true }; // not a registered source (manual import): nothing to route
   const noRoute = { ok: false, reason: `no_route: is source ka ${platform} par koi route nahi hai (Sources tab > Routing matrix me account chuno; Main par fallback band hai)` };
+  // The owner's selection in the Routing matrix is the ONLY truth once a source has routes: a hard channel lock or an old source->channel mapping must never add accounts the owner did not tick (owner Dec 26).
+  const selectedOnly = sourceHasRoutes(store, sourceId);
   if (channelId == null) {
-    if (own.channel_id != null) return { ok: true };
+    if (own.channel_id != null && !selectedOnly) return { ok: true };
     return store.get('SELECT 1 FROM source_routes WHERE source_id=? AND platform=? AND enabled=1', sourceId, platform) || store.get('SELECT 1 FROM source_destinations WHERE source_id=? AND platform=? AND enabled=1', sourceId, platform) ? { ok: true } : noRoute;
   }
-  if (own.channel_id === channelId) return { ok: true }; // explicitly assigned channel
+  if (own.channel_id === channelId && !selectedOnly) return { ok: true }; // explicitly assigned channel (only while the source has no routes)
   if (store.get(`SELECT 1 FROM source_routes r JOIN destinations d ON d.id=r.account_id JOIN channels c ON c.slug=d.channel_slug WHERE r.source_id=? AND r.platform=? AND r.enabled=1 AND c.id=? AND d.enabled=1 AND d.status!='disconnected'`, sourceId, platform, channelId)) return { ok: true };
-  if (store.get('SELECT 1 FROM source_destinations WHERE source_id=? AND channel_id=? AND platform=? AND enabled=1', sourceId, channelId, platform)) return { ok: true };
+  if (!selectedOnly && store.get('SELECT 1 FROM source_destinations WHERE source_id=? AND channel_id=? AND platform=? AND enabled=1', sourceId, channelId, platform)) return { ok: true };
   return noRoute;
 }
 

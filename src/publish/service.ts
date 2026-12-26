@@ -1,4 +1,4 @@
-import { sourceHasRoutes } from '../accounts/routes.ts';
+import { sourceHasRoutes, routeVerdict } from '../accounts/routes.ts';
 import { nativeMeta, withCrossPromo, withChannelMention } from '../seo/platformmeta.ts';
 import { rotationPick } from './rotation.ts';
 import { targetFull, horizonDays, slotWindowDays } from './horizon.ts';
@@ -96,8 +96,11 @@ export function adapterFor(store: Store, cfg: Config, platform: string, ch?: Cha
 
 /** route/mapping-born jobs may only leave while that exact mapping still exists (owner: "mapping se hata diya to uspe nahi jaana chahiye"). Returns the reason when the mapping is gone, else null. */
 function mappingGone(store: Store, sourceId: number | null, origin: string | null, platform: string, destinationId: string | null, channelId: number | null): string | null {
-  if (!sourceId || !origin) return null;
+  if (!sourceId) return null;
   const sid = policyOwner(store, sourceId);
+  // the owner's Routing-matrix selection is the only truth: an automatic (non-manual, non-route) upload for an account/channel the owner did not tick is cancelled
+  if (origin !== 'route' && origin !== 'manual' && sourceHasRoutes(store, sid) && !routeVerdict(store, sid, channelId, platform).ok) return 'account route me select nahi hai - is account par nahi jaayega';
+  if (!origin) return null;
   if (origin === 'route') return destinationId && !store.get('SELECT 1 FROM source_routes WHERE source_id=? AND platform=? AND account_id=? AND enabled=1', sid, platform, destinationId) ? `route hata diya gaya (${destinationId}) - is account par ab nahi jaayega` : null;
   if (origin === 'mapping') return !store.get('SELECT 1 FROM source_destinations WHERE source_id=? AND channel_id=? AND platform=? AND enabled=1', sid, channelId, platform) && !store.get('SELECT 1 FROM source_destinations WHERE source_id=? AND channel_id=? AND platform=? AND enabled=1', sourceId, channelId, platform) ? 'mapping hata di gayi - is channel par ab nahi jaayega' : null;
   return null;
@@ -228,8 +231,7 @@ export function routeDiagnostics(store: Store, cfg: Config): RouteDiag[] {
     if (!rch) { no(rt.channel_slug ? `account has channel_slug "${rt.channel_slug}" but no channel with that slug exists` : `account has channel_slug "" (no channel yet) - ${rt.name ?? rt.account_id}: Accounts tab > Facebook "Reconnect" (Page list refresh), then: node src/cli.ts validate-routes --fix`); continue; }
     if (!platformAllowed(cfg, rch, rt.platform)) { no(`platform ${rt.platform} is not enabled for channel ${rch.slug}`); continue; }
     const src = store.get<{ channel_id: number | null }>('SELECT channel_id FROM sources WHERE id=?', rt.source_id); if (!src) { no('source missing'); continue; }
-    if (src.channel_id === rch.id && destinationFor(store, cfg, rch.slug, rt.platform)?.id === rt.account_id) { no('served by the source own-channel job', true); continue; }
-    if (store.get('SELECT 1 FROM source_destinations WHERE source_id=? AND channel_id=? AND platform=? AND enabled=1', rt.source_id, rch.id, rt.platform)) { no('served by legacy mapping loop', true); continue; }
+    // (no 'served by own-channel job / legacy mapping' shortcut any more: a source with routes is served ONLY by its routes)
     const sa = sourceAllows(store, rt.source_id, rch.id, rt.platform); if (!sa.ok) { no(`source policy: ${sa.reason ?? 'blocked'}`); continue; }
     if (channelQuota(store, cfg, rch, rt.platform).remaining <= 0) { no('channel daily quota full', true); continue; }
     const n = store.get<{ n: number }>(`SELECT COUNT(*) n FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id WHERE v.source_id=? AND c.qc_pass=1 AND c.metadata_json IS NOT NULL AND c.edited_path IS NOT NULL AND c.review<>'rejected' AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND u.destination_id=? AND u.platform=?)`, rt.source_id, rt.account_id, rt.platform)?.n ?? 0;
@@ -294,6 +296,7 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
   const chById = new Map(listChannels(store).map((c) => [c.id, c])); for (const m of listSourceMappings(store).filter((x) => queueOn && x.enabled && platformAllowed(cfg, chById.get(x.channelId), x.platform)).sort((x, y) => lastQueued(x.sourceId) - lastQueued(y.sourceId))) {
     const rows = store.all<{ id: number }>(`SELECT c.id FROM clips c JOIN candidates k ON k.id=c.candidate_id JOIN videos v ON v.id=k.video_id WHERE v.source_id=? AND c.qc_pass=1 AND c.metadata_json IS NOT NULL AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND COALESCE(u.channel_id,0)=? AND u.platform=?) ORDER BY c.id LIMIT 1`, m.sourceId, m.channelId, m.platform);
     for (const c of rows) {
+      if (sourceHasRoutes(store, m.sourceId)) continue; // routing matrix selection wins: old mappings never add accounts
       if (!sourceAllows(store, m.sourceId, m.channelId, m.platform).ok) continue; // e.g. own_only source: mappings are ignored
       { const mc = chById.get(m.channelId); if (mc && targetFull(store, cfg, mc.id, m.platform, channelQuota(store, cfg, mc, m.platform).cap).full) continue; } // queue horizon
       const before = store.get<{ n: number }>('SELECT COUNT(*) n FROM uploads')!.n; queueUpload(store, c.id, m.platform, m.channelId, undefined, 'mapping');
