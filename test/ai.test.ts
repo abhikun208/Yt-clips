@@ -106,7 +106,7 @@ test('END TO END with AI: upload -> API transcript -> clips with MEASURED captio
   });
   await new Promise<void>((ok) => ai.listen(0, '127.0.0.1', ok)); const aib = `http://127.0.0.1:${(ai.address() as { port: number }).port}`;
   const TOKEN = 'test-token-0123456789'; const h = { authorization: `Bearer ${TOKEN}` };
-  const app = createApp({ host: '127.0.0.1', port: 0, token: TOKEN, dataDir: tmpDir(), autoRun: true, loopSeconds: 1, overrides: { clip: { minSec: 5, maxSec: 12, targetSec: 8, maxClipsPerVideo: 1, minScore: 0.1 }, edit: { width: 270, height: 480, preset: 'ultrafast' } } });
+  const app = createApp({ host: '127.0.0.1', port: 0, token: TOKEN, dataDir: tmpDir(), autoRun: true, loopSeconds: 1, overrides: { clip: { minSec: 5, maxSec: 12, targetSec: 8, maxClipsPerVideo: 1, minScore: 0.1 }, edit: { quality: 'standard', width: 270, height: 480, preset: 'ultrafast' } } });
   saveAi(app.cfg, 'stt', { apiKey: 'gsk_e2ekey1234', baseUrl: aib }); saveAi(app.cfg, 'llm', { apiKey: 'gsk_e2ekey1234', baseUrl: aib });
   const base = `http://127.0.0.1:${await app.start()}`; const d = tmpDir(); const v = join(d, 'v.mp4'); await makeFixture(v, 20);
   try {

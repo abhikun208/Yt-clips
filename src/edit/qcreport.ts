@@ -4,7 +4,7 @@ import type { QcResult } from './qc.ts';
 export type QcStatus = 'PASS' | 'WARNING' | 'FAIL' | 'MANUAL_REVIEW';
 export interface Detection {
   source: 'manual' | 'cache' | 'detected' | 'none'; method: string; zone: string | null; confidence: number; rect: { x: number; y: number; w: number; h: number } | null;
-  layoutClass?: string; note?: string; scores?: Record<string, number>; centralIgnored?: boolean; ai?: boolean; window?: { action: string; note: string };
+  layoutClass?: string; note?: string; scores?: Record<string, number>; centralIgnored?: boolean; uncertain?: string; ai?: boolean; window?: { action: string; note: string };
 }
 export interface QcReport { status: QcStatus; reasons: string[]; facecam: { detected: boolean; confidence: number; box: Detection['rect']; method: string; source: string; window?: Detection['window'] }; gameplay: { detected: boolean; note: string }; layout: string; checks: { name: string; status: 'ok' | 'warn' | 'fail' | 'n/a'; detail: string }[] }
 export const MANUAL_REVIEW_BELOW = 0.8; // a camera box below this confidence (or found only by AI vision) is shown to the owner instead of being silently "Done"
@@ -23,6 +23,7 @@ export function buildQcReport(qc: QcResult, det: Detection | null, layout: strin
   if (det?.window) ck('scene check', det.window.action === 'unverified' ? 'warn' : 'ok', `${det.window.action}: ${det.window.note}`);
   let status: QcStatus = 'PASS';
   const failed = checks.filter((x) => x.status === 'fail'); if (failed.length) { status = 'FAIL'; reasons.push(...failed.map((x) => `${x.name}: ${x.detail}`)); }
+  else if (det?.uncertain) { status = 'MANUAL_REVIEW'; reasons.push(`facecam uncertain (could be a game character): ${det.uncertain.slice(0, 120)}`); }
   else if (fc && (det!.confidence < low || det!.ai)) { status = 'MANUAL_REVIEW'; reasons.push(det!.ai ? 'facecam box came from AI vision only - look at the preview before publishing' : `facecam confidence ${Math.round(det!.confidence * 100)}% is below ${Math.round(low * 100)}% - please review`); }
   else { const warns = checks.filter((x) => x.status === 'warn'); if (warns.length) { status = 'WARNING'; reasons.push(...warns.map((x) => `${x.name}: ${x.detail}`)); } }
   return { status, reasons, facecam: { detected: fc, confidence: det?.confidence ?? 0, box: det?.rect ?? null, method: det?.method ?? 'none', source: det?.source ?? 'none', window: det?.window }, gameplay: { detected: opts.gameplayRect, note: opts.gameplayRect ? 'game panel planned' : 'full-frame' }, layout, checks };

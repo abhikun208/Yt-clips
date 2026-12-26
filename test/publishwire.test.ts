@@ -36,7 +36,7 @@ test('server API: uploads queue/advance with gates OFF never touch network; yout
   const f = await startFake(); const old = { ...process.env };
   Object.assign(process.env, { YT_API_BASE: f.base, YT_OAUTH_BASE: f.base, YT_OAUTH_CLIENT_ID: 'cid', YT_OAUTH_CLIENT_SECRET: 'csec' });
   const dataDir = tmpDir(); const src = join(tmpDir(), 'v.mp4'); await makeFixture(src);
-  const app = createApp({ host: '127.0.0.1', port: 0, token: TOKEN, dataDir, autoRun: false, overrides: { clip: { minSec: 5, maxSec: 12, targetSec: 8, maxClipsPerVideo: 1, minScore: 0.2 }, edit: { width: 270, height: 480, preset: 'ultrafast' } } });
+  const app = createApp({ host: '127.0.0.1', port: 0, token: TOKEN, dataDir, autoRun: false, overrides: { clip: { minSec: 5, maxSec: 12, targetSec: 8, maxClipsPerVideo: 1, minScore: 0.2 }, edit: { quality: 'standard', width: 270, height: 480, preset: 'ultrafast' } } });
   const base = `http://127.0.0.1:${await app.start()}`; const J = (r: Response) => r.json() as Promise<any>;
   try {
     let st = await J(await fetch(`${base}/api/youtube`, { headers: auth })); assert.equal(st.connected, false); assert.equal(st.clientConfigured, true); assert.equal(st.gates.publishEnabled, false);
