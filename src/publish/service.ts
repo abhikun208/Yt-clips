@@ -22,7 +22,7 @@ import { SecretStore } from './secrets.ts';
 import { TokenProvider, clientCreds, startDeviceFlow, pollDeviceFlow, type DeviceStart } from './oauth.ts';
 import { YouTubeAdapter, quotaDay } from './youtube.ts';
 import { instagramProvider, facebookProvider, tiktokProvider, youtubeProvider, type Provider } from '../analytics/providers.ts';
-import { screenText } from './safety.ts';
+import { screenText, GAMING_RE } from './safety.ts';
 import { probe } from '../media/probe.ts';
 import { ingestComment, postApprovedReply } from '../comments/comments.ts';
 import { connectedScope, YT_FORCE_SSL_SCOPE, YT_ANALYTICS_SCOPE } from './oauth.ts';
@@ -61,7 +61,7 @@ export async function factsForClip(store: Store, clipId: number, o: { platform?:
   if (!existsSync(c.edited_path)) throw missingClipFile(store, clipId, c.edited_path);
   const m = await probe(c.edited_path); const ed = editorialQc(store, clipId);
   const src = store.get<{ authorized: number | null }>('SELECT s.authorized FROM candidates c JOIN videos v ON v.id=c.video_id LEFT JOIN sources s ON s.id=v.source_id WHERE c.id=?', c.candidate_id);
-  return { width: m.width, height: m.height, duration: m.duration, title: md.title, description: md.description, tags: md.tags ?? [], language: md.language, risks: screenText(`${md.title} ${md.description} ${tx}`), qcPass: !!c.qc_pass, ...(ed.applies ? { editorialQc: { ok: ed.ok, reasons: ed.reasons } } : {}), authorized: src?.authorized == null ? true : src.authorized === 1, thumbnailPath: c.thumbnail_path };
+  return { width: m.width, height: m.height, duration: m.duration, title: md.title, description: md.description, tags: md.tags ?? [], language: md.language, risks: screenText(`${md.title} ${md.description} ${tx}`, { gaming: GAMING_RE.test(`${md.title} ${md.description} ${(md.tags ?? []).join(' ')} ${(md.hashtags ?? []).join(' ')}`) || /game|gaming/i.test(store.get<{ c: string | null }>('SELECT ca.category c FROM clips cl JOIN candidates ca ON ca.id=cl.candidate_id WHERE cl.id=?', clipId)?.c ?? '') }), qcPass: !!c.qc_pass, ...(ed.applies ? { editorialQc: { ok: ed.ok, reasons: ed.reasons } } : {}), authorized: src?.authorized == null ? true : src.authorized === 1, thumbnailPath: c.thumbnail_path };
 }
 
 /** Token provider for one channel's YouTube account (main keeps the legacy secret name `youtube`). */
@@ -306,6 +306,10 @@ export async function automationTick(store: Store, cfg: Config, now = new Date()
   // source -> (platform, account) routes (routing matrix). One job per route per tick, own idempotency key per account; the account's channel quota still applies.
   if (queueOn) queueRoutedClips(store, cfg, r);
   { const used = store.get<{ units: number }>(`SELECT units FROM quota_usage WHERE day=? AND pool='units'`, quotaDay(now))?.units ?? 0; if (used >= 10_000 * ((cfg.automation.quotaPausePct ?? 80) / 100)) { r.blocked.QUOTA_GUARD = 1; void notify(store, cfg, `quota:${quotaDay(now)}`, `YouTube quota ${used}/10000 units: uploads paused until the Pacific-time reset.`); return r; } } // quota guardian
+  // self-heal: an upload that failed ONLY the safety screen (e.g. game banter "I will kill you" before the game-aware rule) is re-checked each tick; if nothing blocks any more it goes back to QC instead of sitting in Failed forever
+  for (const f of store.all<{ id: number; clip_id: number; platform: string }>(`SELECT id, clip_id, platform FROM uploads WHERE state='QC_FAILED' AND error LIKE 'safety:%' AND COALESCE(origin,'')<>'manual' ORDER BY id LIMIT 20`)) {
+    try { const facts = await factsForClip(store, f.clip_id, { platform: f.platform }); if (!(facts.risks ?? []).some((x) => x.severity === 'block')) { store.exec(`UPDATE uploads SET state='READY_FOR_QC', error=NULL, retry_count=0, retry_at=NULL, updated_at=datetime('now') WHERE id=? AND state='QC_FAILED'`, f.id); store.logState('upload', f.id, 'QC_FAILED', 'READY_FOR_QC', 'safety re-check passed (game-aware rule)'); } } catch { /* clip not ready: leave it */ }
+  }
   // round-robin across channels/platforms: the oldest job of EACH destination goes first, so one stuck/blocked account can never starve another
   const advPlatforms = [...new Set([...cfg.automation.platforms, ...listChannels(store).flatMap((c) => c.config.platforms ?? [])])]; // platforms the owner ticked ON a channel must be ADVANCED too, not only queued (IG/FB jobs sat untouched at QC_PASSED for 24h+ because only the global list was advanced)
   const pending = store.all<{ id: number; platform: string; state: string }>(`SELECT id, platform, state FROM (SELECT id, platform, state, ROW_NUMBER() OVER (PARTITION BY COALESCE(channel_id, 0), platform ORDER BY id) AS rn FROM uploads WHERE state NOT IN ('PUBLISHED','QC_FAILED','FAILED','ANALYTICS_WAIT','ANALYZING','LEARNING','NEXT_CYCLE') AND (retry_at IS NULL OR retry_at <= datetime('now')) AND ((${queueOn ? '1' : '0'} AND platform IN (${advPlatforms.map(() => '?').join(',') || "''"})) OR destination_id IS NOT NULL OR state='SCHEDULED_OR_APPROVED')) ORDER BY rn, id LIMIT 500`, ...advPlatforms)

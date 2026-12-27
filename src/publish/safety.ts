@@ -15,6 +15,13 @@ const RULES: { severity: Risk['severity']; category: string; re: RegExp }[] = [
   { severity: 'warn', category: 'violence_graphic', re: /\b(beheading|gore|dead body|lynching)\b/i },
   { severity: 'warn', category: 'music_copyright', re: /\b(official (music )?video|lyrics?|full song|karaoke)\b/i },
 ];
-export function screenText(text: string): Risk[] {
-  const out: Risk[] = []; for (const r of RULES) { const m = r.re.exec(text); if (m) out.push({ severity: r.severity, category: r.category, match: m[0].slice(0, 40) }); } return out;
+/** words that mean the clip is a GAME clip ("I will kill you" in a PUBG/Free Fire reaction is banter at a game character, not a threat) */
+export const GAMING_RE = /\b(gaming|gameplay|gamer|pubg|bgmi|free ?fire|battle ?royale|minecraft|valorant|cod|call of duty|gta|roblox|fortnite|esports?|clutch|headshot|squad|lobby)\b/i;
+export function screenText(text: string, o: { gaming?: boolean } = {}): Risk[] {
+  const out: Risk[] = [];
+  for (const r of RULES) { const m = r.re.exec(text); if (!m) continue; let sev = r.severity;
+    // game banter ("I will kill you 10 times") only warns; a threat on a school/temple, or any non-game text, still blocks
+    if (o.gaming && r.category === 'violent_threat' && !/\bbomb\b/i.test(m[0])) sev = 'warn';
+    out.push({ severity: sev, category: r.category, match: m[0].slice(0, 40) }); }
+  return out;
 }

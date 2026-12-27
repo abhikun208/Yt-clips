@@ -1080,3 +1080,9 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - test/raw_footage_cam.test.ts: RAW 16:9 videos through ingest -> analyze -> render: cam moves tl->br (tracked per window), cam vanishes (no cam box), no cam (plain layout, nothing held). Also rendered real-pixel positions (tl/br/right-middle/centre/no-cam) end to end: centre -> MANUAL_REVIEW + CAM_HOLD, no-cam -> fit_blur.
 - Source mapping/removal: 35 existing tests (removal stops jobs, unmapped = idle, routes-clear/unlock dry-run, orphan routes) re-run, all pass.
 - Known: cam stays visible inside the gameplay panel (facecamCover default off, by earlier design). Owner's raw footage + Anime Akkio route + caption reference format still need owner input.
+
+## r151 — failed clip #55 (safety false positive), from owner's Dec 27 recording
+- Root cause (log+Queue screen): upload #55 QC_FAILED "safety: violent_threat ('I will kill you')" = PUBG banter in a game reaction clip. `screenText(text,{gaming})` now only WARNS for that phrase on game clips (GAMING_RE on title/desc/tags or candidate category); "bomb the school", self-harm, hate, sexual still block for everyone.
+- Tick self-heal: uploads in QC_FAILED with a `safety:` error are re-checked each tick and go back to READY_FOR_QC when nothing blocks any more (so #55 recovers by itself after update; manual jobs untouched).
+- Not code: Anime Akkio shows "YouTube login nahi hua" (log: no YouTube token connected for anime-akkio) -> owner must press Connect on that row (Google account must be a Test user of the OAuth client). Instagram/Facebook blocked by PUBLIC_URL: needs `pkg install cloudflared` + tunnel (log: tunnel: na ssh na cloudflared).
+- Tests: test/safety_gaming.test.ts. Suite 926 tests, 925 pass, 0 fail, 1 skip.
