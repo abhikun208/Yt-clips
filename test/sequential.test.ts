@@ -51,7 +51,7 @@ test('poll: busy channel A downloads nothing (logged), idle channel B still down
 test('free source after last clip: off by default, deletes only our own file once nothing is left', async () => {
   const cfg = testConfig(); const s = new Store(cfg.dbPath); mkdirSync(cfg.dirs.sources, { recursive: true }); const f = join(cfg.dirs.sources, 'v.mp4'); await makeFixture(f, 20);
   const { vid, cand } = mkVideo(s, 1, f); s.exec(`INSERT INTO clips(candidate_id, output_id, edited_path, qc_pass) VALUES (?, 'o1', '/e', 1)`, cand);
-  assert.equal(maybeFreeSource(s, cfg, vid).why, 'off'); assert.ok(existsSync(f));
+  cfg.storage.freeAfterRender = false; assert.equal(maybeFreeSource(s, cfg, vid).why, 'off'); assert.ok(existsSync(f));
   cfg.storage.freeAfterRender = true; enqueue(s, 'meta', 'meta:1'); assert.equal(maybeFreeSource(s, cfg, vid).why, 'jobs baaki'); assert.ok(existsSync(f));
   s.exec(`UPDATE jobs SET state='DONE'`); const r = maybeFreeSource(s, cfg, vid); assert.equal(r.freed, true); assert.ok(!existsSync(f));
   const outside = join(tmpDir(), 'owner.mp4'); await makeFixture(outside, 20); const o = mkVideo(s, 1, outside); s.exec(`INSERT INTO clips(candidate_id, output_id, edited_path, qc_pass) VALUES (?, 'o2', '/e', 1)`, o.cand);

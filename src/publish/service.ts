@@ -229,7 +229,7 @@ export function routeDiagnostics(store: Store, cfg: Config): RouteDiag[] {
     if (rt.status === null) { no('account row missing (destinations)'); continue; }
     if (rt.status === 'disconnected' || rt.denabled === 0) { no(`account ${rt.status === 'disconnected' ? 'disconnected' : 'disabled'} - reconnect it`); continue; }
     if (!rch) { no(rt.channel_slug ? `account has channel_slug "${rt.channel_slug}" but no channel with that slug exists` : `account has channel_slug "" (no channel yet) - ${rt.name ?? rt.account_id}: Accounts tab > Facebook "Reconnect" (Page list refresh), then: node src/cli.ts validate-routes --fix`); continue; }
-    if (!platformAllowed(cfg, rch, rt.platform)) { no(`platform ${rt.platform} is not enabled for channel ${rch.slug}`); continue; }
+    // a route is the owner's explicit choice of THIS connected account: it enables its platform by itself (it used to need a second, hidden 'platform enabled for channel' switch, so a mapped Instagram account never got a job)
     const src = store.get<{ channel_id: number | null }>('SELECT channel_id FROM sources WHERE id=?', rt.source_id); if (!src) { no('source missing'); continue; }
     // (no 'served by own-channel job / legacy mapping' shortcut any more: a source with routes is served ONLY by its routes)
     const sa = sourceAllows(store, rt.source_id, rch.id, rt.platform); if (!sa.ok) { no(`source policy: ${sa.reason ?? 'blocked'}`); continue; }

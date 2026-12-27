@@ -1,6 +1,6 @@
 import { pruneFinishedLocal } from '../storage/cloud.ts';
 import { existsSync, readdirSync, readFileSync, rmSync, statSync, statfsSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve, sep } from 'node:path';
 import { enqueue, type Store } from '../db.ts';
 import type { Config } from '../config.ts';
 import { freeMb } from '../util/disk.ts';
@@ -83,7 +83,7 @@ export async function adoptTick(store: Store, cfg: Config): Promise<void> {
   for (const a of adoptUnassignedAccounts(store, cfg, true)) { if (a.channel) info('accounts: adopted Page into a channel', { page: a.pageName, channel: a.channel, created: a.created }); else if (a.error) warn('accounts: could not adopt Page', { page: a.pageName, why: a.error }); }
 }
 export async function selfcareTick(store: Store, cfg: Config): Promise<{ tmp: number; usedPct: number; orphans: number; keysDead: boolean }> {
-  const tmp = sweepTmp(store, cfg); const pr = pruneFinishedLocal(store, cfg); const d = await diskWatch(store, cfg); const orphans = sweepOrphans(cfg).length; await verifyOutputs(store, cfg).catch(() => null); await keepAliveTick(store, cfg).catch(() => null); await autoUpdateTick(store, cfg).catch(() => null); await adoptTick(store, cfg).catch(() => null); await (await import('./tokenhealth.ts')).tokenHealthTick(store, cfg).catch(() => null); try { (await import('./vault.ts')).vaultTick(store, cfg); } catch (e) { warn('vault backup failed', { err: (e as Error).message.slice(0, 80) }); } await llmSentinel(store, cfg).catch(() => null); const keysDead = await keySentinel(store, cfg).catch(() => false);
+  const tmp = sweepTmp(store, cfg); const pr = pruneFinishedLocal(store, cfg); const d = await diskWatch(store, cfg); const orphans = sweepOrphans(cfg).length; await verifyOutputs(store, cfg).catch(() => null); pruneUploadedClips(store, cfg); await keepAliveTick(store, cfg).catch(() => null); await autoUpdateTick(store, cfg).catch(() => null); await adoptTick(store, cfg).catch(() => null); await (await import('./tokenhealth.ts')).tokenHealthTick(store, cfg).catch(() => null); try { (await import('./vault.ts')).vaultTick(store, cfg); } catch (e) { warn('vault backup failed', { err: (e as Error).message.slice(0, 80) }); } await llmSentinel(store, cfg).catch(() => null); const keysDead = await keySentinel(store, cfg).catch(() => false);
   try { const { cancelUnroutableUploads } = await import('../publish/service.ts'); const n = cancelUnroutableUploads(store); if (n) info('queue: uploads with a removed route cancelled', { n }); const R = await import('../sources/removal.ts'); const sw = R.sweepRemovedSourceClips(store, [cfg.dataDir]); if (sw.clips) info('removed-source clips swept', sw); } catch { /* best effort */ }
   try { const o = (await import('../accounts/routes.ts')).detachOrphanRoutes(store, true); if (o.disabled) info('orphan routes disabled (account/source gone; nothing deleted)', { n: o.disabled, routes: o.orphans.map((x) => x.routeId) }); } catch { /* best effort */ }
   if (tmp || orphans || d.freedMb || keysDead || pr.videos) info('selfcare', { tmp, usedPct: d.usedPct, orphans, keysDead, prunedVideos: pr.videos });
@@ -104,4 +104,18 @@ export async function verifyOutputs(store: Store, cfg: Config, now = Date.now())
   }
   if (parts || broken.length) warn('half-written outputs cleaned', { parts, broken });
   return { parts, broken };
+}
+
+/**
+ * Published clips are deleted from the server (storage.deletePublishedClips, default on): a clip's video file goes once it has >= 1 PUBLISHED upload, NO upload is still
+ * open (queued / scheduled / retrying), and the last publish is > 1 h old (analytics / quick re-share window). Rows, manifest, thumbnail and metadata stay, so history is intact.
+ * Only files inside our own edited-shorts folder are touched.
+ */
+export function pruneUploadedClips(store: Store, cfg: Config): { files: number; mb: number } {
+  let files = 0, mb = 0; if (cfg.storage.deletePublishedClips === false) return { files, mb };
+  const dir = resolve(cfg.dirs.editedShorts) + sep;
+  for (const c of store.all<{ id: number; edited_path: string }>(`SELECT k.id, k.edited_path FROM clips k WHERE k.edited_path IS NOT NULL AND EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=k.id AND u.state='PUBLISHED' AND u.updated_at < datetime('now','-1 hour')) AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=k.id AND u.state NOT IN ('PUBLISHED','CANCELLED','FAILED','QC_FAILED','DEAD')) ORDER BY k.id LIMIT 30`)) {
+    try { const f = resolve(c.edited_path); if (!f.startsWith(dir) || !existsSync(f)) continue; mb += statSync(f).size / 1048576; rmSync(f, { force: true }); files++; store.exec(`INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, `clip:pruned:${c.id}`, new Date().toISOString()); } catch { /* raced */ }
+  }
+  if (files) info('published clips deleted from server (rows kept)', { files, mb: Math.round(mb) }); return { files, mb: Math.round(mb) };
 }

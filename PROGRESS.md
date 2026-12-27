@@ -1086,3 +1086,10 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - Tick self-heal: uploads in QC_FAILED with a `safety:` error are re-checked each tick and go back to READY_FOR_QC when nothing blocks any more (so #55 recovers by itself after update; manual jobs untouched).
 - Not code: Anime Akkio shows "YouTube login nahi hua" (log: no YouTube token connected for anime-akkio) -> owner must press Connect on that row (Google account must be a Test user of the OAuth client). Instagram/Facebook blocked by PUBLIC_URL: needs `pkg install cloudflared` + tunnel (log: tunnel: na ssh na cloudflared).
 - Tests: test/safety_gaming.test.ts. Suite 926 tests, 925 pass, 0 fail, 1 skip.
+
+## r152 — Dec 27 recording (clip_006, IG routes, cleanup)
+- ROOT CAUSE of "Instagram account mapped but never queued": routeDiagnostics refused routes with `platform instagram_reels is not enabled for channel main` (a hidden 2nd switch). A route on a connected account now enables its platform by itself.
+- Storage cleanup now ON by default (owner asked): `storage.freeAfterRender` (our source copy deleted right after the last clip renders; only inside OUR sources folder, never owner originals) and NEW `storage.deletePublishedClips` (`pruneUploadedClips`: clip video deleted once every upload is closed, >=1 PUBLISHED, last publish >1 h ago; rows/manifest/thumbnail stay). Tests: prune_published, sequential (explicit off).
+- Queue cards show a platform+account badge ("◎ Instagram · Anime Akkio") and wrap on phones. Duplicate protection already = idempotency key per clip+platform+exact account (unchanged).
+- camrect: aspect judged in real source pixels; portrait (already vertical, finished layout) sources are passed through untouched — boxes found inside such edits cut the face (owner clip_006). VERIFIED only on pasted/synthetic cams, NOT on the owner's raw footage.
+- Not done / needs data: multi-platform schedule following (not reproduced; need Queue schedule screenshots + node src/cli.ts routes-audit output), Anime Akkio YouTube login (owner must press Connect).

@@ -13,7 +13,7 @@ export interface CamFind { status: 'found' | 'uncertain' | 'none'; confidence: n
 
 const isSkin = (r: number, g: number, b: number): boolean => { const Y = 0.299 * r + 0.587 * g + 0.114 * b, cb = 128 - 0.1687 * r - 0.3313 * g + 0.5 * b, cr = 128 + 0.5 * r - 0.4187 * g - 0.0813 * b; return Y > 45 && cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173 && r > g && r > b; };
 
-export function findCamRect(rgb: Uint8Array[], o: { minConfidence?: number; uncertainFrom?: number; probe?: { x0: number; y0: number; x1: number; y1: number } } = {}): CamFind {
+export function findCamRect(rgb: Uint8Array[], o: { srcAspect?: number; minConfidence?: number; uncertainFrom?: number; probe?: { x0: number; y0: number; x1: number; y1: number } } = {}): CamFind {
   const minC = o.minConfidence ?? 0.7, unc = o.uncertainFrom ?? 0.5; const W = CW, H = CH;
   const none = (why: string, confidence = 0): CamFind => ({ status: 'none', confidence, rect: null, why, sides: null, skin: 0, motion: 0, frames: rgb.length });
   if (rgb.length < 4) return none('too few frames');
@@ -39,17 +39,19 @@ export function findCamRect(rgb: Uint8Array[], o: { minConfidence?: number; unce
   for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = (y + 1) * S1 + x + 1; sk[i] = skp[y * W + x]! + sk[i - S1]! + sk[i - 1]! - sk[i - S1 - 1]!; mo[i] = mop[y * W + x]! + mo[i - S1]! + mo[i - 1]! - mo[i - S1 - 1]!; }
   const area = (a: Float64Array, x0: number, y0: number, x1: number, y1: number): number => (a[y1 * S1 + x1]! - a[y0 * S1 + x1]! - a[y1 * S1 + x0]! + a[y0 * S1 + x0]!) / Math.max(1, (x1 - x0) * (y1 - y0));
   if (o.probe) { const { x0, y0, x1, y1 } = o.probe; return { ...none(`probe l=${col(x0, y0 + 3, y1 - 3).toFixed(2)} r=${col(x1, y0 + 3, y1 - 3).toFixed(2)} t=${row(y0, x0 + 3, x1 - 3).toFixed(2)} b=${row(y1, x0 + 3, x1 - 3).toFixed(2)}`) }; }
-  const MIN = 0.6, EDGE = 3; let best: { s: number; x0: number; y0: number; x1: number; y1: number; l: number; r: number; t: number; b: number } | null = null;
-  for (let bw = 40; bw <= 150; bw += 3) for (let bh = 30; bh <= 110; bh += 3) { if (bw / bh < 0.7 || bw / bh > 2.4) continue;
+  const MIN = 0.6, EDGE = 3; type Cand = { s: number; x0: number; y0: number; x1: number; y1: number; l: number; r: number; t: number; b: number }; let best: Cand | null = null; const pool: Cand[] = [];
+  const K = (o.srcAspect && o.srcAspect > 0 ? o.srcAspect : CW / CH) / (CW / CH), BWMAX = K < 0.8 ? 215 : 150; /* portrait source (an already-edited vertical video): the cam can be 2/3 of the width; aspect is judged in REAL source pixels, not in the 320x180 sample */
+  for (let bw = 40; bw <= BWMAX; bw += 3) for (let bh = 30; bh <= 110; bh += 3) { const ra = (bw / bh) * K; if (ra < 0.7 || ra > 2.6) continue;
     for (let y0 = 0; y0 + bh <= H; y0 += 2) for (let x0 = 0; x0 + bw <= W; x0 += 2) {
       const x1 = x0 + bw, y1 = y0 + bh; const bl = x0 <= EDGE, br = x1 >= W - EDGE, bt = y0 <= EDGE, bb = y1 >= H - EDGE;
       if ((bl ? 1 : 0) + (br ? 1 : 0) + (bt ? 1 : 0) + (bb ? 1 : 0) > 2) continue; // a box glued to 3+ borders is the whole picture, not a cam
-      const l = bl ? 1 : col(x0, y0 + 3, y1 - 3); if (l < MIN) continue; const r = br ? 1 : col(x1, y0 + 3, y1 - 3); if (r < MIN) continue;
-      const t = bt ? 1 : row(y0, x0 + 3, x1 - 3); if (t < MIN) continue; const b = bb ? 1 : row(y1, x0 + 3, x1 - 3); if (b < MIN) continue;
+      const l = bl ? 1 : col(x0, y0 + 3, y1 - 3), r = br ? 1 : col(x1, y0 + 3, y1 - 3), t = bt ? 1 : row(y0, x0 + 3, x1 - 3), b = bb ? 1 : row(y1, x0 + 3, x1 - 3);
+      { const v = [l, r, t, b].sort((p, q) => p - q); if (v[0]! < MIN) continue; } /* all four sides >= 0.6, or ONE soft side (>= 0.4: a cam glued to a game panel has a fuzzy edge) with the other three strong */
       const run = Math.max(bl || bt ? 0 : col(x0, Math.max(0, y0 - 14), y0 - 2), bl || bb ? 0 : col(x0, y1 + 2, Math.min(H, y1 + 14)), br || bt ? 0 : col(x1, Math.max(0, y0 - 14), y0 - 2), br || bb ? 0 : col(x1, y1 + 2, Math.min(H, y1 + 14)), bt || bl ? 0 : row(y0, Math.max(0, x0 - 14), x0 - 2), bt || br ? 0 : row(y0, x1 + 2, Math.min(W, x1 + 14)), bb || bl ? 0 : row(y1, Math.max(0, x0 - 14), x0 - 2), bb || br ? 0 : row(y1, x1 + 2, Math.min(W, x1 + 14)));
       if (run > 0.55) continue; // lines run on past the corners: structure, not a box
       const real = [l, r, t, b].filter((_, i) => ![bl, br, bt, bb][i]); const sc = Math.min(...real) * 0.6 + (real.reduce((a, c) => a + c, 0) / real.length) * 0.4;
       if (!best || sc > best.s + 1e-9 || (sc > best.s - 0.03 && bw * bh > (best.x1 - best.x0) * (best.y1 - best.y0))) best = { s: sc, x0, y0, x1, y1, l, r, t, b };
+      pool.push({ s: sc, x0, y0, x1, y1, l, r, t, b }); if (pool.length > 3000) { pool.sort((p, q) => q.s - p.s); pool.length = 300; }
     } }
   if (!best) return none('no stable rectangle');
   const skin = area(sk, best.x0, best.y0, best.x1, best.y1), motion = (() => { const mx = Math.max(2, Math.round((best.x1 - best.x0) * 0.14)), my = Math.max(2, Math.round((best.y1 - best.y0) * 0.14)); return area(mo, best.x0 + mx, best.y0 + my, best.x1 - mx, best.y1 - my); })(); /* inner part only: the rectangle's rim touches moving gameplay and would make a frozen overlay look alive */
@@ -59,7 +61,8 @@ export function findCamRect(rgb: Uint8Array[], o: { minConfidence?: number; unce
   if (motion < 0.8) return { ...none('rectangle inside is frozen (static overlay, not a live camera)', best.s), skin, motion, sides };
   const cx = rect.x + rect.w / 2, cy = rect.y + rect.h / 2;
   const confidence = Math.round(Math.min(1, best.s * 0.75 + Math.min(1, skin / 0.06) * 0.25) * 100) / 100;
-  if (cx > 0.3 && cx < 0.7 && cy > 0.25 && cy < 0.6) return { status: 'uncertain', confidence: Math.min(confidence, unc), rect, why: 'box is in the middle of the picture (could be the player character) - manual review', sides, skin, motion, frames: rgb.length };
+  const glued = rect.x <= 0.02 || rect.y <= 0.02 || rect.x + rect.w >= 0.98 || rect.y + rect.h >= 0.98; /* touching a picture edge = a placed overlay, not a character standing mid-screen */
+  if (!glued && cx > 0.3 && cx < 0.7 && cy > 0.25 && cy < 0.6) return { status: 'uncertain', confidence: Math.min(confidence, unc), rect, why: 'box is in the middle of the picture (could be the player character) - manual review', sides, skin, motion, frames: rgb.length };
   if (confidence >= minC) return { status: 'found', confidence, rect, why: 'stable box with a live person inside', sides, skin, motion, frames: rgb.length };
   if (confidence >= unc) return { status: 'uncertain', confidence, rect, why: 'plausible camera box but not sure - manual review', sides, skin, motion, frames: rgb.length };
   return { ...none('weak box', confidence), skin, motion, sides };
@@ -72,12 +75,12 @@ export async function sampleCam(path: string, startSec: number, durSec: number, 
   const sz = CW * CH * 3, out: Uint8Array[] = []; if (r.status !== 0 || !r.stdout?.length) return out; for (let o = 0; o + sz <= r.stdout.length; o += sz) out.push(new Uint8Array(r.stdout.subarray(o, o + sz))); return out;
 }
 export async function detectCamRect(path: string, duration: number, minConfidence = 0.7): Promise<CamFind> {
-  try { const fr = await sampleCam(path, Math.max(0, duration * 0.05), Math.max(4, duration * 0.9), 10); return findCamRect(fr, { minConfidence }); } catch (e) { return { status: 'none', confidence: 0, rect: null, why: (e as Error).message, sides: null, skin: 0, motion: 0, frames: 0 }; }
+  try { const fr = await sampleCam(path, Math.max(0, duration * 0.05), Math.max(4, duration * 0.9), 10); { const ar = await aspectOf(path); if (ar < 0.8) return PORTRAIT; return findCamRect(fr, { minConfidence, srcAspect: ar }); } } catch (e) { return { status: 'none', confidence: 0, rect: null, why: (e as Error).message, sides: null, skin: 0, motion: 0, frames: 0 }; }
 }
 
 /** Same finder on ONE clip's own seconds (dynamic tracking: the camera may have moved / appeared / vanished since the whole-video guess). */
 export async function detectCamWindow(path: string, startSec: number, durSec: number, minConfidence = 0.7): Promise<CamFind> {
-  try { return findCamRect(await sampleCam(path, startSec, durSec, 12), { minConfidence }); } catch (e) { return { status: 'none', confidence: 0, rect: null, why: (e as Error).message, sides: null, skin: 0, motion: 0, frames: 0 }; }
+  try { { const ar = await aspectOf(path); if (ar < 0.8) return PORTRAIT; return findCamRect(await sampleCam(path, startSec, durSec, 12), { minConfidence, srcAspect: ar }); } } catch (e) { return { status: 'none', confidence: 0, rect: null, why: (e as Error).message, sides: null, skin: 0, motion: 0, frames: 0 }; }
 }
 /** Two boxes are "the same camera" when they overlap this much (intersection over union). */
 export function rectIou(a: CamRect, b: CamRect): number {
@@ -90,3 +93,8 @@ export function rectSkin(rgb: Uint8Array[], r: CamRect): number {
   for (const f of rgb) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * CW + x) * 3; tot++; if (isSkin(f[i]!, f[i + 1]!, f[i + 2]!)) n++; }
   return tot ? n / tot : 0;
 }
+
+async function aspectOf(path: string): Promise<number> { try { const { probe } = await import('../media/probe.ts'); const m = await probe(path); return m.width / m.height; } catch { return CW / CH; } }
+
+/** An already-vertical source is a FINISHED layout (cam, game and captions composed by someone else): we pass it through instead of guessing a box inside it (measured: boxes found inside such edits cut the face). */
+const PORTRAIT: CamFind = { status: 'none', confidence: 0, rect: null, why: 'portrait source: already a finished vertical layout, kept as is', sides: null, skin: 0, motion: 0, frames: 0 };
