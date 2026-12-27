@@ -40,7 +40,7 @@ test('PUBLIC_URL validation: only an https origin (http only for localhost); jun
     assert.equal(t('http://127.0.0.1:8080'), 'http://127.0.0.1:8080');
     assert.equal(t('http://clips.example.com'), null, 'plain http on a real host is refused');
     assert.equal(t('https://user:pw@clips.example.com'), null, 'credentials refused');
-    assert.equal(t('https://clips.example.com/path?x=1'), null);
+    assert.equal(t('https://clips.example.com/path?x=1'), 'https://clips.example.com', 'r154: a pasted link with /path or ?query is reduced to its https origin (was: ignored, which silently broke Instagram/Facebook video URLs)');
     assert.equal(t('javascript:alert(1)'), null); assert.equal(t('not a url'), null);
     process.env.PUBLIC_URL = 'http://evil.example.com'; assert.equal(resolveBase({ host: 'localhost:8080' }), 'http://localhost:8080', 'invalid env falls back to the request host');
   } finally { process.env = old; }

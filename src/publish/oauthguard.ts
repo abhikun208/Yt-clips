@@ -32,7 +32,7 @@ export const mediaBase = (): string | undefined => { const e = envBase(); return
 let warnedBase = '';
 export function envBase(): string | null {
   const raw = (process.env.OAUTH_PUBLIC_BASE_URL || process.env.PUBLIC_URL || '').trim(); if (!raw) return null;
-  try { const u = new URL(raw); const okProto = u.protocol === 'https:' || (u.protocol === 'http:' && isLocal(u.hostname)); if (okProto && !u.username && !u.password && !u.search && !u.hash && /^\/*$/.test(u.pathname)) return u.origin; } catch { /* fall through */ }
+  try { let u = new URL(raw); if (u.protocol === 'https:' && !isLocal(u.hostname) && (u.pathname !== '/' || u.search || u.hash)) u = new URL(u.origin); /* a pasted link with /path or ?query: the address part is what matters */ const okProto = u.protocol === 'https:' || (u.protocol === 'http:' && isLocal(u.hostname)); if (okProto && !u.username && !u.password && !u.search && !u.hash && /^\/*$/.test(u.pathname)) return u.origin; } catch { /* fall through */ }
   if (warnedBase !== raw) { warnedBase = raw; warn('PUBLIC_URL ignored: it must be ONLY the https address where this server is reachable from the internet (like https://clips.example.com, no /path). It is for Instagram video fetch - NOT the login relay page (the relay is built in; remove PUBLIC_URL from .env unless you run a tunnel/domain)', { value: raw.slice(0, 60).replace(/[\w.-]+@/, '***@') }); }
   return null;
 }

@@ -1097,3 +1097,9 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 ## r153 — owner's "raw footage" check (Dec 27 16:14)
 - The uploaded 1080x1920 file is a PUBLISHED Short (old render): top panel zoomed on a wrong spot (shoulder/neon), real cam bottom-left of the game panel. Rebuilt a 16:9 source from its game panel and rendered it with CURRENT code: cam found (corner finder bl 100%), top panel shows the whole face centred, no wrong crop -> that bug is not reproducible on r152 code (VERIFIED in sandbox only; phone must be updated).
 - test/multiplatform_schedule.test.ts: 1 source, 6 routes (YT, IG on a channel whose platform list lacks IG, FB, TikTok, X + Pinterest manual accounts): every route gets a job on its own account, no duplicates. X/Pinterest are manual-post tasks (no API), TikTok needs an approved app.
+
+## r154 (Dec 27) - schedule review
+- facecam kv cache now carries detector version (CAM_DETECT_VER=3): boxes cached by older/buggy detectors are re-detected (clip_008 wrong zoom suspect).
+- PUBLIC_URL with /path or ?query -> reduced to https origin instead of ignored (ignored value = Instagram/Facebook got no video URL -> PUBLIC_URL_REQUIRED after due time). Old test line updated on purpose.
+- Queue: one group card per clip across accounts/platforms; "due ...Z" UTC times in errors shown in local time.
+- Not changed: DAILY_CAP (3/day/channel) and MAPPING_REMOVED are intended blocks. Needs owner's `routes-audit` output from phone for real-account diagnosis.
