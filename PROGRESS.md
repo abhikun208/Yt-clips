@@ -1093,3 +1093,7 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - Queue cards show a platform+account badge ("◎ Instagram · Anime Akkio") and wrap on phones. Duplicate protection already = idempotency key per clip+platform+exact account (unchanged).
 - camrect: aspect judged in real source pixels; portrait (already vertical, finished layout) sources are passed through untouched — boxes found inside such edits cut the face (owner clip_006). VERIFIED only on pasted/synthetic cams, NOT on the owner's raw footage.
 - Not done / needs data: multi-platform schedule following (not reproduced; need Queue schedule screenshots + node src/cli.ts routes-audit output), Anime Akkio YouTube login (owner must press Connect).
+
+## r153 — owner's "raw footage" check (Dec 27 16:14)
+- The uploaded 1080x1920 file is a PUBLISHED Short (old render): top panel zoomed on a wrong spot (shoulder/neon), real cam bottom-left of the game panel. Rebuilt a 16:9 source from its game panel and rendered it with CURRENT code: cam found (corner finder bl 100%), top panel shows the whole face centred, no wrong crop -> that bug is not reproducible on r152 code (VERIFIED in sandbox only; phone must be updated).
+- test/multiplatform_schedule.test.ts: 1 source, 6 routes (YT, IG on a channel whose platform list lacks IG, FB, TikTok, X + Pinterest manual accounts): every route gets a job on its own account, no duplicates. X/Pinterest are manual-post tasks (no API), TikTok needs an approved app.
