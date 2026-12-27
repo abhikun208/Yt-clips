@@ -27,7 +27,7 @@ test('fallback: energy mode uses the strongest windows, time mode splits by time
 });
 test('LEGACY MODE end to end: a dull video yields tagged backup clips instead of an empty queue; clip.fallback:false keeps the old behaviour', { timeout: 200_000 }, async () => {
   for (const [fallback, expectFb] of [[true, true], [false, false]] as const) {
-    const cfg = testConfig({ clip: { minSec: 8, maxSec: 25, targetSec: 15, maxClipsPerVideo: 0, minScore: 0.9, skipHeadSec: 0, skipTailSec: 0, fallback, fallbackClips: 2 } }); const s = new Store(cfg.dbPath); const dir = tmpDir(); const src = join(dir, 'dull.mp4');
+    const cfg = testConfig({ clip: { minSec: 8, maxSec: 25, targetSec: 15, maxClipsPerVideo: 0, minScore: 0.9, skipHeadSec: 0, skipTailSec: 0, fallback, momentsOnly: false, fallbackClips: 2 } }); const s = new Store(cfg.dbPath); const dir = tmpDir(); const src = join(dir, 'dull.mp4');
     const r = await run('ffmpeg', ['-y', '-hide_banner', '-loglevel', 'error', '-f', 'lavfi', '-i', 'color=c=gray:s=320x180:r=10:d=120', '-f', 'lavfi', '-i', 'anullsrc=r=44100:cl=mono', '-t', '120', '-c:v', 'libx264', '-preset', 'ultrafast', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-shortest', src]); assert.equal(r.code, 0, r.stderr);
     const ing = await ingestLocal(s, cfg, src); await analyzeVideo(s, cfg, ing.videoId);
     const rows = s.all<{ category: string; reason: string; status: string }>('SELECT category, reason, status FROM candidates WHERE video_id=?', ing.videoId);

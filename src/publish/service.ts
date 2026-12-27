@@ -132,11 +132,7 @@ export async function advance(store: Store, cfg: Config, uploadId: number, o: { 
     const ch0 = channelByUpload(store, uploadId); const pz = getPause(store, ch0.id, u.platform);
     if (pz) { store.exec(`UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, `Upload quota reached. ${pz.channelName} paused until ${fmtIST(pz.until, cfg.timezone)} IST. Pending clips rescheduled.`.slice(0, 400), uploadId); return { state: u.state, blocked: `QUOTA_PAUSED: ${pz.channelName} ${fmtIST(pz.until, cfg.timezone)} IST tak` }; }
   }
-  if (['QC_PASSED', 'UPLOAD_PENDING'].includes(u.state) && !o.approve) { // pacing: a channel never holds more than its daily cap of clips at once (waiting unlisted + published in the last 24h) - no burst of uploads
-    const cap = Math.max(1, scheduleFor(cfg, dch, u.platform).perDayCap ?? 3);
-    const busy = store.get<{ n: number }>(`SELECT COUNT(*) n FROM uploads WHERE COALESCE(channel_id,0)=COALESCE((SELECT channel_id FROM uploads WHERE id=?),0) AND platform=? AND id<>? AND (state IN ('UPLOADING','UPLOAD_VERIFYING','UNLISTED_VERIFIED') OR (state='SCHEDULED_OR_APPROVED' AND COALESCE(scheduled_at,'') <= strftime('%Y-%m-%dT%H:%M:%fZ','now','+1 day')) OR (state='PUBLISHED' AND updated_at >= datetime('now','-1 day')))`, uploadId, u.platform, uploadId)!.n;
-    if (busy >= cap) { store.exec(`UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, `DAILY_CAP: is channel par ${busy} clip pehle se upload/schedule hai (limit ${cap}/din) - agli clip tab jaayegi jab ek public ho jaaye`, uploadId); return { state: u.state, blocked: 'DAILY_CAP' }; }
-  }
+  // r155: no DAILY_CAP gate here any more (owner): how many clips go out is decided ONLY by the schedule the owner set (slots per day); an upload waits for its own slot, nothing else holds it back
   let facts: ClipFacts; try { facts = await factsForClip(store, u.clip_id, { platform: u.platform, native: cfg.automation.platformNativeMeta !== false, promo: cfg.automation.crossPromo, channelName: (dch as { name?: string } | undefined)?.name }); } catch (e) { if (/^NOT_READY/.test((e as Error).message)) store.exec(`UPDATE uploads SET error=?, updated_at=datetime('now') WHERE id=?`, (e as Error).message.slice(0, 400), uploadId); throw e; } // visible in the Queue tab instead of silently looping
   try { return { state: await advanceUpload(store, cfg, adapterFor(store, cfg, u.platform, channelByUpload(store, uploadId), u.destination_id), uploadId, { facts, ...o }) }; }
   catch (e) { const m = (e as Error).message;

@@ -11,7 +11,7 @@ export interface Config {
   dbPath: string;
   timezone: string;
   clip: {
-    minSec: number; maxSec: number; targetSec: number; shortSourceSec?: number; maxClipsPerVideo: number;
+    momentsOnly?: boolean; minSec: number; maxSec: number; targetSec: number; shortSourceSec?: number; maxClipsPerVideo: number;
     /** Legacy Mode: when no clip reaches this VPS (0-100 opportunity score; default 70) the video is topped up to `fallbackClips` (default 2) tagged backup clips - the queue never runs dry. fallback:false = off */ fallback?: boolean; /** hook-first: a clip never opens on dead air (start moves to the first audio onset within 4 s); false = off */ hookStart?: boolean; fallbackClips?: number; vpsFallbackBelow?: number; minScore: number; maxOverlap: number; introMaxSec: number; outroMaxSec: number; skipHeadSec?: number; skipTailSec?: number; faceMood?: boolean; /** drop duplicate/weak/bad-boundary clips after selection (0 clips is a valid result); default on */ qualityGate?: boolean; /** reject candidates whose opportunity score (0-100, src/analysis/opportunity.ts) is below this; undefined/0 = off (score is still stored) */ opportunityMin?: number; /** build >=5 verbatim hook candidates per clip and keep the best as the clip's hook; default on */ smartHooks?: boolean; /** multi-signal moment engine (events, context, tiers, editorial QC); default on.CONDITIONAL moment-origin clips always wait for owner approval */ moments?: { enabled?: boolean; addCandidates?: boolean };
     series?: { enabled: boolean; partSec: number; maxParts: number }; dupBlock?: number; dupFlag?: number;
   };
@@ -57,7 +57,7 @@ const DEFAULTS = (rootDir: string): Config => {
     },
     dbPath: join(dataDir, 'yt-clips.sqlite'),
     timezone: 'Asia/Kolkata',
-    clip: { minSec: 15, maxSec: 60, targetSec: 35, maxClipsPerVideo: 0, /* 0 = NO fixed per-video cap (owner rule): the quality gate, overlap check and minScore decide */ minScore: 0.35, maxOverlap: 0.2, introMaxSec: 30, outroMaxSec: 30, skipHeadSec: 90, skipTailSec: 90, series: { enabled: true, partSec: 45, maxParts: 4 } },
+    clip: { momentsOnly: true, /* owner Dec 27: only REAL moments - no filler 'energy/time-split' backup clips */ minSec: 15, maxSec: 60, targetSec: 35, maxClipsPerVideo: 0, /* 0 = NO fixed per-video cap (owner rule): the quality gate, overlap check and minScore decide */ minScore: 0.35, maxOverlap: 0.2, introMaxSec: 30, outroMaxSec: 30, skipHeadSec: 90, skipTailSec: 90, series: { enabled: true, partSec: 45, maxParts: 4 } },
     edit: { pace: 'medium', quality: '2k', width: 1080, height: 1920, fps: 30, crf: 18, preset: 'veryfast', encoder: 'auto', reframe: 'crop', treatmentTarget: 0.4, targetLufs: -14, font: 'Poppins', captionPreset: 'classic-sun', captionEmphasis: [], exportSubtitles: true, beatEffects: true, speedRamp: true, vfx: { lut: true, grain: !PHONE_LITE, particles: !PHONE_LITE, lightLeak: !PHONE_LITE, flash: true, progress: true }, jumpCuts: true, emphasisZoom: true, hookTitle: true, speed: 1.05, titleBar: 'off', cta: 'SUBSCRIBE KARO 🔔' },
     schedule: { perDayCap: 3, minGapMinutes: 180, quietHours: [0, 6], baselineHours: [12, 18, 21], jitterMinutes: 25 },
     gates: { publishEnabled: false, commentsAutoPost: false, publicVisibilityAllowed: false },

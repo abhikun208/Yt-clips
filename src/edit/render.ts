@@ -3,7 +3,7 @@ import { writeFileSync, existsSync, readdirSync, mkdirSync, statSync, renameSync
 import { guessLanguage } from '../analysis/transcript.ts';
 import { realHook } from '../seo/hook.ts';
 import { transcribeVideo, sttPrompt } from '../analysis/stt.ts';
-import { detectFacecam, type FacecamGuess } from './facecamdetect.ts';
+import { type FacecamGuess } from './facecamdetect.ts';
 import { centralBox } from './facefind.ts';
 import { adviseFraming, type FramingAdvice } from '../framing/advisor.ts';
 import { isInterlaced, hasBurnedSubs, bottomBandBusy } from './sourcecheck.ts';
@@ -51,7 +51,7 @@ import { freeUpSpace } from '../util/cleanup.ts';
 import { skinFaceCenter } from './skinface.ts';
 
 /** bump when the camera finder changes: older cached boxes (made by buggy detectors) are re-detected instead of reused */
-const CAM_DETECT_VER = 3;
+const CAM_DETECT_VER = 4;
 export interface RenderOptions { /** play the payoff moment first (needs a stored moment peak) */ hookTeaser?: boolean; /** skip the content-type style recipe for this render */ noRecipe?: boolean; /** the clip's speech hook: used as the title only when no AI title replaces it later (see titleDeferred); an explicit `title` always wins */ hook?: string | null; /** 1 / 1.05..1.10 */ speed?: number; /** top title strip */ titleBar?: 'black' | 'white' | 'off'; /** 0..1: how quickly the face-follow crop pans (default 0.5) */ trackSensitivity?: number; cutRanges?: [number, number][]; /** source-video seconds the owner deleted (transcript editor) */ aspect?: '9:16' | '1:1' | '16:9'; closeups?: boolean; pace?: string; translateTo?: CaptionTarget; captionPreset?: string; title?: string | null; captionPosition?: 'top' | 'center' | 'bottom'; /** effect at the start of the clip/captions */ transition?: 'none' | 'fade' | 'flash' | 'zoom'; reframe?: 'crop' | 'fit_blur' | 'gamer_stack' | 'split_gameplay' | 'auto'; bgColor?: string; cta?: string | null; memeHook?: boolean; facecam?: { x: number; y: number; w: number; h: number }; zoom?: boolean; glow?: boolean; fade?: boolean; faceTrack?: boolean; captions?: boolean; beats?: boolean; speedRamp?: boolean; variant?: number; jumpCuts?: boolean; emphasisZoom?: boolean; vfx?: Partial<{ lut: boolean; grain: boolean; particles: boolean; lightLeak: boolean; flash: boolean; progress: boolean }> }
 
 async function faceCenter(path: string, root: string, fallback = false, dur = 60): Promise<number | undefined> {
@@ -217,7 +217,7 @@ export async function renderCandidate(store: Store, cfgIn: Config, candidateId: 
       let g = cached ? JSON.parse(cached) as FacecamGuess & { srcFp?: string; dv?: number } : null; // a cached guess is only trusted for the SAME source content (fingerprint) and only if it was confident - old/unkeyed or weak caches are re-detected
       if (g && (g.dv !== CAM_DETECT_VER || g.srcFp !== srcFp || (g.zone && g.confidence < minC))) { info('facecam cache ignored', { video: c.video_id, why: g.dv !== CAM_DETECT_VER ? 'detected by an older detector version' : g.srcFp !== srcFp ? 'no/different source fingerprint' : `confidence ${g.confidence} < ${minC}` }); g = null; }
       const fromCache = !!g;
-      if (!g) { g = await detectFacecam(editSrc, m.duration, cfg.edit.facecamMinConfidence ?? 0.7); if (!g.zone || /weak/.test((g as { note?: string }).note ?? '')) { // corner finder found nothing solid: look for a camera rectangle ANYWHERE (edges, floating, any corner). A skin-blob guess on plain gameplay is never trusted any more.
+      if (!g) { g = { zone: null, confidence: 0, rect: null, scores: {}, frames: 0 } as FacecamGuess; /* r155 (owner): the OLD corner-edge finder is no longer used for rendering - it cut the wrong spot (shoulder/neon). Only the new camera-rectangle finder decides. */ {  // corner finder found nothing solid: look for a camera rectangle ANYWHERE (edges, floating, any corner). A skin-blob guess on plain gameplay is never trusted any more.
         const { detectCamRect } = await import('./camrect.ts'); const cr = await detectCamRect(editSrc, m.duration, minC);
         info('camrect', { video: c.video_id, status: cr.status, confidence: cr.confidence, rect: cr.rect, why: cr.why });
         if (cr.status === 'found' && cr.rect) g = { zone: zoneOf(cr.rect), confidence: cr.confidence, rect: cr.rect, scores: { camrect: cr.confidence }, frames: cr.frames, note: 'camera rectangle (stable box + live person)' } as FacecamGuess;

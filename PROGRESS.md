@@ -1103,3 +1103,9 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - PUBLIC_URL with /path or ?query -> reduced to https origin instead of ignored (ignored value = Instagram/Facebook got no video URL -> PUBLIC_URL_REQUIRED after due time). Old test line updated on purpose.
 - Queue: one group card per clip across accounts/platforms; "due ...Z" UTC times in errors shown in local time.
 - Not changed: DAILY_CAP (3/day/channel) and MAPPING_REMOVED are intended blocks. Needs owner's `routes-audit` output from phone for real-account diagnosis.
+
+## r155 (Dec 27-28) - owner rules
+- Facecam: old corner-edge finder removed from render path; only camrect (new) decides; cache version 4.
+- DAILY_CAP gate removed from publish path: schedule (slots) alone decides how many go out. Test rewritten to assert no cap.
+- clip.momentsOnly=true default: no filler fallback_energy/time clips (legacy mode still opt-in with momentsOnly:false).
+- faster-whisper: BLOCKED in sandbox (huggingface.co refused), and no Termux wheel anyway; whisper.cpp stays.

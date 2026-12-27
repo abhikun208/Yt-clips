@@ -19,8 +19,8 @@ test('daily cap counts only clips publishing within the next 24h (+ published la
   assert.doesNotMatch(await gate(s, cfg), /DAILY_CAP/);
 });
 
-test('daily cap still blocks when the cap is really used today (2 clips scheduled within 24h)', async () => {
+test('r155 (owner): there is NO daily-cap gate any more - only the schedule decides, even when 2 clips are already scheduled', async () => {
   const { cfg, s } = setup(3);
-  assert.match(await gate(s, cfg), /DAILY_CAP/);
-  assert.match(s.get<{ error: string }>('SELECT error FROM uploads WHERE id=3')!.error, /limit 2\/din/);
+  assert.doesNotMatch(await gate(s, cfg), /DAILY_CAP/);
+  assert.doesNotMatch(s.get<{ error: string | null }>('SELECT error FROM uploads WHERE id=3')!.error ?? '', /DAILY_CAP/);
 });
