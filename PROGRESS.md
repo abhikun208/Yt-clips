@@ -1109,3 +1109,8 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - DAILY_CAP gate removed from publish path: schedule (slots) alone decides how many go out. Test rewritten to assert no cap.
 - clip.momentsOnly=true default: no filler fallback_energy/time clips (legacy mode still opt-in with momentsOnly:false).
 - faster-whisper: BLOCKED in sandbox (huggingface.co refused), and no Termux wheel anyway; whisper.cpp stays.
+
+## r156 (Dec 28)
+- Owner phone log proved detection was right (camrect bl) but top panel showed only chin/shoulder => box was an INNER part of the cam. Fixes: camrect prefers the outermost valid candidate containing the best box; per-window re-detect never shrinks to an inner part (rectInside). Could NOT reproduce on sandbox reconstruction (renders full face) -> needs phone re-render to confirm.
+- layoutcheck (CLI audit) uses the same finder (old corner/floating finder gone from audits).
+- Schedule save: posts/day = number of posting hours (UI). Older saved perDayCap stays until Save is pressed once.

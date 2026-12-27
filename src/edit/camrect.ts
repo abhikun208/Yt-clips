@@ -54,6 +54,10 @@ export function findCamRect(rgb: Uint8Array[], o: { srcAspect?: number; minConfi
       pool.push({ s: sc, x0, y0, x1, y1, l, r, t, b }); if (pool.length > 3000) { pool.sort((p, q) => q.s - p.s); pool.length = 300; }
     } }
   if (!best) return none('no stable rectangle');
+  { /* r156: the best-scoring box can be an INNER part of the camera (chin+shoulder only in the top panel). Prefer the OUTERMOST valid candidate that contains it: bigger, still a clean rectangle (score within 0.12), at most 1.7x per side. */
+    const b0 = best; const inner = (c: Cand): boolean => c.x0 <= b0.x0 + 2 && c.y0 <= b0.y0 + 2 && c.x1 >= b0.x1 - 2 && c.y1 >= b0.y1 - 2;
+    let big: Cand | null = null; for (const c of pool) { if (!inner(c) || c.s < b0.s - 0.12) continue; if ((c.x1 - c.x0) > (b0.x1 - b0.x0) * 1.7 || (c.y1 - c.y0) > (b0.y1 - b0.y0) * 1.7) continue; if (!big || (c.x1 - c.x0) * (c.y1 - c.y0) > (big.x1 - big.x0) * (big.y1 - big.y0)) big = c; }
+    if (big) best = big; }
   const skin = area(sk, best.x0, best.y0, best.x1, best.y1), motion = (() => { const mx = Math.max(2, Math.round((best.x1 - best.x0) * 0.14)), my = Math.max(2, Math.round((best.y1 - best.y0) * 0.14)); return area(mo, best.x0 + mx, best.y0 + my, best.x1 - mx, best.y1 - my); })(); /* inner part only: the rectangle's rim touches moving gameplay and would make a frozen overlay look alive */
   const rect: CamRect = { x: best.x0 / W, y: best.y0 / H, w: (best.x1 - best.x0) / W, h: (best.y1 - best.y0) / H };
   const sides = { l: best.l, r: best.r, t: best.t, b: best.b };
@@ -83,6 +87,11 @@ export async function detectCamWindow(path: string, startSec: number, durSec: nu
   try { { const ar = await aspectOf(path); if (ar < 0.8) return PORTRAIT; return findCamRect(await sampleCam(path, startSec, durSec, 12), { minConfidence, srcAspect: ar }); } } catch (e) { return { status: 'none', confidence: 0, rect: null, why: (e as Error).message, sides: null, skin: 0, motion: 0, frames: 0 }; }
 }
 /** Two boxes are "the same camera" when they overlap this much (intersection over union). */
+/** share of rectangle `a` that lies inside rectangle `b` (1 = a is completely inside b) */
+export function rectInside(a: CamRect, b: CamRect): number {
+  const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)), iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y));
+  return (ix * iy) / (a.w * a.h || 1);
+}
 export function rectIou(a: CamRect, b: CamRect): number {
   const ix = Math.max(0, Math.min(a.x + a.w, b.x + b.w) - Math.max(a.x, b.x)), iy = Math.max(0, Math.min(a.y + a.h, b.y + b.h) - Math.max(a.y, b.y)), i = ix * iy;
   return i / (a.w * a.h + b.w * b.h - i || 1);
