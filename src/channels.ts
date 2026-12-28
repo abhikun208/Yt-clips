@@ -114,6 +114,6 @@ export function channelOfClip(store: Store, clipId: number): Channel {
   return r ? channelOfVideo(store, r.video_id) : mainChannel(store);
 }
 /** The channel's effective schedule policy = global config overlaid with the channel's own settings. */
-export const scheduleFor = (cfg: Config, ch: Channel, platform?: string): SchedConfig => { const { platforms, ...own } = ch.config.schedule ?? {}; return { ...cfg.schedule, ...own, ...(platform ? (platforms?.[platform] ?? {}) : {}) }; };
+export const scheduleFor = (cfg: Config, ch: Channel, platform?: string): SchedConfig => { const { platforms, ...own } = ch.config.schedule ?? {}; const m = { ...cfg.schedule, ...own, ...(platform ? (platforms?.[platform] ?? {}) : {}) }; const ownerHours = (platform ? (platforms?.[platform] as { baselineHours?: number[] } | undefined)?.baselineHours : undefined) ?? (own as { baselineHours?: number[] }).baselineHours; /* r158 (owner): the posting hours the owner set ARE the posts per day - an old saved 'max 3' can only raise, never cut them */ return Array.isArray(ownerHours) ? { ...m, perDayCap: Math.max(m.perDayCap, ownerHours.length) } : m; };
 /** Secret-store name for a channel's YouTube token. `main` keeps the legacy name `youtube` (existing connections keep working). */
 export const ytSecretName = (ch: Pick<Channel, 'slug'>) => (ch.slug === MAIN_SLUG ? 'youtube' : `youtube-${ch.slug}`);

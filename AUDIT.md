@@ -9,7 +9,7 @@ Labels: VERIFIED = automated test + real ffmpeg render in the sandbox. PHONE = m
 | Camera uncertain | CHANGED | No more CAM_HOLD / pending hold: safe layout and the clip goes on. |
 | Clip selection | VERIFIED | `clip.momentsOnly` default ON: no filler time/energy clips. Manual short video -> whole clip. |
 | Schedule (slots) | VERIFIED | N posting hours = N posts (UI save sets perDayCap = hours). The DAILY_CAP gate in the publish path is gone. Old saved accounts keep their stored number until Schedule is saved once. |
-| Route/mapping -> jobs (YT, IG, FB, TikTok, X, Pinterest) | VERIFIED (sandbox, fake creds) | multiplatform_schedule test: each route gets jobs on its own account, no duplicates, spacing >= 30 min. Real publish needs phone. |
+| Route/mapping -> jobs (all platforms) | VERIFIED (sandbox, real browser UI + fake creds) | r158: matrix now offers TikTok/X/Pinterest too; each route gets jobs on its own account. Real publish needs phone. |
 | MAPPING_REMOVED / route removed | VERIFIED | Cancels only when the owner really removed/unticked the route. |
 | PUBLIC_URL | VERIFIED | `https://x/path?q` reduced to origin. Needed by Instagram/Facebook (video URL). |
 | Queue UI | VERIFIED (source tests) | One group card per clip across accounts; ISO times shown local. |

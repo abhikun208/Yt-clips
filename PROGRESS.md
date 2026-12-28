@@ -1119,3 +1119,8 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - Deleted old facecam finders (facecamdetect.ts, facefind.ts) + their tests; only camrect.ts finds cameras. trimCamBorder/FacecamGuess moved to camtrim.ts. CLI facecam-find uses camrect.
 - Removed CAM_HOLD / pending hold (uncertain cam -> safe layout, clip continues).
 - AUDIT.md added. Suite: 927 pass, EXIT=0.
+
+## r158 (Dec 28)
+- ROOT CAUSE of "route dala par kaam nahi": Sources > Routing matrix was hardcoded to YouTube/Instagram/Facebook; TikTok/X/Pinterest/etc accounts never appeared so their routes could not be made. Matrix now lists every routable platform (real-browser check: TikTok, X, Pinterest routes created).
+- scheduleFor: owner-set posting hours raise the per-day count (old saved cap 3 can no longer cut 6/10 hours). platform_schedule test fixture updated to the new rule.
+- Clip-spec ("moments kya detect hone chahiye") from the owner's old message is NOT in this chat/repo: asked owner to resend.
