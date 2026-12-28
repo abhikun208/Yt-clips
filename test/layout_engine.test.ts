@@ -7,7 +7,6 @@ import { spawnSync } from 'node:child_process';
 import { planLayout, classifyLayout } from '../src/edit/layoutplan.ts';
 import { reframeParts, layoutFor } from '../src/edit/filters.ts';
 import { buildStyledAss } from '../src/edit/captions.ts';
-import { detectFacecam } from '../src/edit/facecamdetect.ts';
 
 const hasFf = spawnSync('ffmpeg', ['-version']).status === 0;
 const W = 540, H = 960;
@@ -84,15 +83,5 @@ test('real render: no-cam gameplay / ordinary video -> whole 16:9 picture centre
     assert.ok(seam(pl.gameY + 20) > seam(pl.gameY - 20) * 1.5, 'picture is sharper than the blurred background');
     assert.ok(pl.captionTop >= pl.gameY + pl.gameH && pl.captionTop - (pl.gameY + pl.gameH) < H * 0.03);
     assert.ok(pl.gameY > H * 0.2 && pl.gameY + pl.gameH < H * 0.8, 'no huge black/empty band: picture sits mid-canvas');
-  } finally { rmSync(dir, { recursive: true, force: true }); }
-});
-test('detector on real rendered frames: cam in each corner found (zone), gameplay-only not found, in-game "face" w/o border not accepted', { skip: !hasFf }, async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'ytc-le-'));
-  try {
-    for (const [z, cam] of Object.entries(CAMS)) { const g = await detectFacecam(makeSource(dir, `d_${z}`, cam), 4); assert.equal(g.zone, z, `${z}: got ${g.zone} ${g.confidence} ${JSON.stringify(g.scores)}`); }
-    const none = await detectFacecam(makeSource(dir, 'd_none'), 4); assert.equal(none.zone, null);
-    // in-game character: a skin-tone blob in the middle of the game, no straight border box in a corner
-    const o = join(dir, 'char.mp4'); const r = spawnSync('ffmpeg', ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=s=1280x720:r=10:d=4', '-vf', 'drawbox=x=560:y=200:w=160:h=240:color=0xcd9678:t=fill,format=yuv420p', o]); assert.equal(r.status, 0);
-    assert.equal((await detectFacecam(o, 4)).zone, null, 'character/cutscene blob is not a facecam');
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });

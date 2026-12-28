@@ -3,8 +3,7 @@ import { writeFileSync, existsSync, readdirSync, mkdirSync, statSync, renameSync
 import { guessLanguage } from '../analysis/transcript.ts';
 import { realHook } from '../seo/hook.ts';
 import { transcribeVideo, sttPrompt } from '../analysis/stt.ts';
-import { type FacecamGuess } from './facecamdetect.ts';
-import { centralBox } from './facefind.ts';
+import { type FacecamGuess, trimCamBorder } from './camtrim.ts';
 import { adviseFraming, type FramingAdvice } from '../framing/advisor.ts';
 import { isInterlaced, hasBurnedSubs, bottomBandBusy } from './sourcecheck.ts';
 import { ensureLocal } from '../storage/cloud.ts';
@@ -242,9 +241,8 @@ export async function renderCandidate(store: Store, cfgIn: Config, candidateId: 
           } else if (wc.status === 'uncertain') g = { zone: null, confidence: wc.confidence, rect: null, scores: { camrect: wc.confidence }, frames: wc.frames, note: `cam-uncertain: ${wc.why}` } as FacecamGuess;
         } catch (e) { warn('scene facecam re-check failed (keeping whole-video guess)', { err: (e as Error).message }); }
       }
-      det = { source: fromCache ? 'cache' : (g.zone ? 'detected' : 'none'), method: String((g as { note?: string }).note ?? (g.scores && 'floating' in g.scores ? 'steady face + edges' : g.scores && 'border' in g.scores ? 'border box' : g.zone ? 'corner edges' : 'none')), zone: g.zone, confidence: g.confidence, rect: g.rect ?? null, layoutClass, scores: g.scores, ai: /ai-vision/.test((g as { note?: string }).note ?? ''), window: wnd ?? undefined, ...(camUncertain ? { uncertain: camUncertain } : {}) };
-      if (g.zone && g.rect && centralBox(g.rect) && !/ai-vision/.test((g as { note?: string }).note ?? '')) { if (det) det = { ...det, centralIgnored: true, zone: null, rect: null }; warn('facecam box ignored: it is in the middle of the picture (player character, not a camera)', { video: c.video_id, rect: g.rect }); g = { ...g, zone: null, rect: null }; }
-      if (g.zone && g.rect) { const { trimCamBorder } = await import('./facefind.ts'); const tr = trimCamBorder(editSrc, c.start_sec + (c.end_sec - c.start_sec) / 2, g.rect); let fr = tr; if (/camera rectangle/.test(String((g as { note?: string }).note ?? ''))) { const dx = tr.w * 0.035, dy = tr.h * 0.035; fr = { x: tr.x + dx, y: tr.y + dy, w: tr.w - 2 * dx, h: tr.h - 2 * dy }; } /* camrect boxes are found a little outside the cam frame (edge dilation): shave the frame so no border strip shows in the top panel */ facecam = { x: fr.x, y: fr.y, w: fr.w, h: fr.h }; if (det) det = { ...det, rect: fr }; reframe = 'facecam_top'; reframeNote = `layout A: auto facecam ${g.zone} (${Math.round(g.confidence * 100)}%)`; }
+      det = { source: fromCache ? 'cache' : (g.zone ? 'detected' : 'none'), method: String((g as { note?: string }).note ?? (g.scores && 'floating' in g.scores ? 'steady face + edges' : g.scores && 'border' in g.scores ? 'border box' : g.zone ? 'corner edges' : 'none')), zone: g.zone, confidence: g.confidence, rect: g.rect ?? null, layoutClass, scores: g.scores, ai: /ai-vision/.test((g as { note?: string }).note ?? ''), window: wnd ?? undefined,  };
+      if (g.zone && g.rect) { const tr = trimCamBorder(editSrc, c.start_sec + (c.end_sec - c.start_sec) / 2, g.rect); let fr = tr; if (/camera rectangle/.test(String((g as { note?: string }).note ?? ''))) { const dx = tr.w * 0.035, dy = tr.h * 0.035; fr = { x: tr.x + dx, y: tr.y + dy, w: tr.w - 2 * dx, h: tr.h - 2 * dy }; } /* camrect boxes are found a little outside the cam frame (edge dilation): shave the frame so no border strip shows in the top panel */ facecam = { x: fr.x, y: fr.y, w: fr.w, h: fr.h }; if (det) det = { ...det, rect: fr }; reframe = 'facecam_top'; reframeNote = `layout A: auto facecam ${g.zone} (${Math.round(g.confidence * 100)}%)`; }
       else reframeNote = `layout ${cl.cls}: ${cl.reason}`;
     } catch (e) { warn('facecam auto-detect failed, normal layout', { err: (e as Error).message }); }
   }
@@ -331,7 +329,7 @@ export async function renderCandidate(store: Store, cfgIn: Config, candidateId: 
   rmSync(assPath ?? '', { force: true });
   const row = prior ? prior.id : store.exec('INSERT INTO clips(candidate_id, output_id, variant) VALUES (?,?,?)', candidateId, outputId, ro.variant ?? 0).lastId;
   store.exec(`UPDATE clips SET raw_path=?, edited_path=?, manifest_path=?, qc_json=?, qc_pass=?, state=? WHERE id=?`, rawPath, finalPath, manifestPath, JSON.stringify({ ...qc, report: qcRep }), qc.pass ? 1 : 0, qc.pass ? 'QC_PASSED' : 'QC_FAILED', row);
-  if (camUncertain) { store.exec(`UPDATE clips SET review='pending', review_note=COALESCE(review_note || ' | ', '') || ? WHERE id=?`, `CAM_HOLD: kuchh camera jaisa box mila par pakka nahi (${camUncertain.slice(0, 120)}). Safe layout me render hua - dekh ke Approve karo.`, row); warn('clip held for manual review: facecam uncertain', { clip: c.id, why: camUncertain }); }
+  if (camUncertain) warn('facecam uncertain: safe layout used, clip NOT held (owner: no pending/hold)', { clip: c.id, why: camUncertain });
   if (doubtfulNote) store.exec(`UPDATE clips SET review_note=COALESCE(review_note || ' | ', '') || ? WHERE id=?`, doubtfulNote, row);
   if (qcRep.status === 'MANUAL_REVIEW' || qcRep.status === 'WARNING') store.exec(`UPDATE clips SET review_note=COALESCE(review_note || ' | ', '') || ? WHERE id=?`, `QC ${qcRep.status}: ${qcRep.reasons.slice(0, 2).join('; ').slice(0, 200)}`, row); // shown in the Review Gallery; does not stop the queue (automation stays hands-off)
   { const { acoustidKey, fingerprint, lookup } = await import('../media/acoustid.ts'); const key = acoustidKey(cfg); // advisory: the finished clip's audio vs AcoustID; a match is shown to the owner in the review note (never auto-rejected)

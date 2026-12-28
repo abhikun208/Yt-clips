@@ -8,7 +8,7 @@ import { llmChain } from '../ai/settings.ts';
 import { info, warn } from '../util/log.ts';
 import type { Store } from '../db.ts';
 import type { Config } from '../config.ts';
-import type { FacecamGuess } from './facecamdetect.ts';
+import type { FacecamGuess } from './camtrim.ts';
 
 /**
  * AI-vision FALLBACK for the facecam box. Only used when every local finder (corner / border / skin) found nothing: a dark or small webcam that the pixel

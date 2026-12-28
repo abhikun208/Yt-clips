@@ -1114,3 +1114,8 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - Owner phone log proved detection was right (camrect bl) but top panel showed only chin/shoulder => box was an INNER part of the cam. Fixes: camrect prefers the outermost valid candidate containing the best box; per-window re-detect never shrinks to an inner part (rectInside). Could NOT reproduce on sandbox reconstruction (renders full face) -> needs phone re-render to confirm.
 - layoutcheck (CLI audit) uses the same finder (old corner/floating finder gone from audits).
 - Schedule save: posts/day = number of posting hours (UI). Older saved perDayCap stays until Save is pressed once.
+
+## r157 (Dec 28)
+- Deleted old facecam finders (facecamdetect.ts, facefind.ts) + their tests; only camrect.ts finds cameras. trimCamBorder/FacecamGuess moved to camtrim.ts. CLI facecam-find uses camrect.
+- Removed CAM_HOLD / pending hold (uncertain cam -> safe layout, clip continues).
+- AUDIT.md added. Suite: 927 pass, EXIT=0.

@@ -7,7 +7,6 @@ import { testConfig, tmpDir, makeFixture } from './helpers.ts';
 import { run } from '../src/util/proc.ts';
 import { sweepSources, channelBusy } from '../src/sources/sequential.ts';
 import { refetchSource } from '../src/sources/refetch.ts';
-import { detectFacecam } from '../src/edit/facecamdetect.ts';
 import { loadConfig } from '../src/config.ts';
 
 const mkv = (s: Store, path: string, kind = 'youtube_video', chan = 0) => {
@@ -51,14 +50,6 @@ test('refetch: a cleaned-up YouTube source is downloaded again to the same path;
     await run('rm', ['-f', join(bin, 'use_bad')]); const r = await refetchSource(s, cfg, vid); assert.ok(existsSync(p)); assert.ok(r.mb > 0); assert.equal(s.get('SELECT 1 FROM kv WHERE k=?', `local:pruned:${vid}`), undefined);
     const l = mkv(s, join(cfg.dirs.sources, 'u.mp4'), 'local_file'); await assert.rejects(refetchSource(s, cfg, l.vid), /upload/); s.close();
   } finally { process.env.PATH = old; }
-});
-
-test('auto facecam: finds a box in a corner (top-right, bottom-left), finds nothing in a plain game', { timeout: 120_000 }, async () => {
-  const d = tmpDir(); const mk = async (name: string, ov: string) => { const args = ['-y', '-v', 'error', '-f', 'lavfi', '-i', 'mandelbrot=s=1280x720:rate=10']; if (ov) args.push('-f', 'lavfi', '-i', 'testsrc2=s=240x300:r=10', '-f', 'lavfi', '-i', 'color=c=0x101010:s=250x310:r=10', '-filter_complex', ov); args.push('-t', '20', '-pix_fmt', 'yuv420p', join(d, name)); const r = await run('ffmpeg', args, { timeoutMs: 90_000 }); assert.equal(r.code, 0, r.stderr); };
-  await mk('tr.mp4', '[0][2]overlay=W-w-4:4[a];[a][1]overlay=W-w-9:9'); await mk('bl.mp4', '[0][2]overlay=4:H-h-4[a];[a][1]overlay=9:H-h-9'); await mk('plain.mp4', '');
-  const tr = await detectFacecam(join(d, 'tr.mp4'), 20); assert.equal(tr.zone, 'tr'); assert.ok(tr.confidence >= 0.7 && tr.rect!.w > 0.1 && tr.rect!.w < 0.3);
-  assert.equal((await detectFacecam(join(d, 'bl.mp4'), 20)).zone, 'bl'); const pl = await detectFacecam(join(d, 'plain.mp4'), 20); assert.equal(pl.zone, null);
-  assert.equal((await detectFacecam(join(d, 'missing.mp4'), 20)).zone, null, 'unreadable file = no facecam, never a crash');
 });
 
 test('parallelism: YT_CLIPS_PARALLEL_JOBS sets the lanes (phone default 1); maxActiveVideosPerChannel lets a channel run 2 videos', () => {
