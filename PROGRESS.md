@@ -1124,3 +1124,8 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - ROOT CAUSE of "route dala par kaam nahi": Sources > Routing matrix was hardcoded to YouTube/Instagram/Facebook; TikTok/X/Pinterest/etc accounts never appeared so their routes could not be made. Matrix now lists every routable platform (real-browser check: TikTok, X, Pinterest routes created).
 - scheduleFor: owner-set posting hours raise the per-day count (old saved cap 3 can no longer cut 6/10 hours). platform_schedule test fixture updated to the new rule.
 - Clip-spec ("moments kya detect hone chahiye") from the owner's old message is NOT in this chat/repo: asked owner to resend.
+
+## r159 (Dec 28)
+- ROOT CAUSE of "Upload quota reached / paused": YouTube's real upload limit was hit because EVERY queued clip was uploaded (unlisted) immediately; the slot was only reserved after the upload. Now the slot is reserved at QC_PASSED and the upload starts only `automation.uploadLeadMin` (default 40) min before it; until then no platform call (blocked key WAIT_SLOT, owner-visible message). The reserved slot is reused after the unlisted step. autoPublic mode (random delay) stays slot-less.
+- Analysis jobs alternate between sources (A,B,A,B) like renders already did (claim() ordering). Test reproduced old order 1,1,1,2,2,2.
+- Tests adjusted for the new rule: autopublic (autoPublic mode is slot-less), multichannel_upload (uploadLeadMin large: it tests tokens, not schedule).
