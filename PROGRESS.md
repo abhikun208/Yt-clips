@@ -1136,3 +1136,8 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - New: GET/POST `/api/storage/auto-delete` + Home button "Ab safai chalao" (shows per-video reason). Home todo groups WAIT_*/NO_SLOT/QUOTA_PAUSED uploads into ONE info line.
 - Tests: test/autocleanup.test.ts (updated to new rule + active-job block), test/r160_autodelete_ui.test.ts.
 - NOT VERIFIED ON PHONE.
+
+## r161 — owner can SEE what is uploaded
+- Every clip in /api/clips now carries `ups` (per platform: done / waiting / failed / cancelled); Clips tab shows "✅ YT upload ho gayi · ⏳ IG queue mein (time)".
+- Home: CANCELLED uploads (MAPPING_REMOVED) no longer shown as warnings; doctor no longer says "file gayab" for sources our auto-delete removed on purpose.
+- Clip spec received (common queue across sources, multi-signal highlight score + window, score threshold, per-platform formats): queue alternation r159 VERIFIED; moments-only + threshold r155 VERIFIED; multi-signal modules src/analysis/*, contentdetect, momenttype exist. NOT VERIFIED ON PHONE.

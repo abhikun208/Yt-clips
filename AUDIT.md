@@ -28,3 +28,5 @@ Labels: VERIFIED = automated test + real ffmpeg render in the sandbox. PHONE = m
 | Home "Aapka kaam abhi" grouping | VERIFIED in sandbox |
 | Upload only to ticked routes (no_route block) | VERIFIED (routing_matrix/source_policy tests) |
 | "Alternative clips" = variants made only by explicit re-render/claim action in review; not automatic | by design |
+
+| r161 per-clip upload truth badges | VERIFIED sandbox (test/r160_autodelete_ui) |

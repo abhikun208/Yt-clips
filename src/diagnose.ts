@@ -21,6 +21,7 @@ export function whyReport(store: Store, cfg: Config, o: { running?: boolean; ytd
   for (const v of vids) {
     const name = v.path.split('/').pop()!.slice(0, 40);
     if (v.state === 'FAILED' || v.error) { add('bad', `Video #${v.id} (${name}) fail: ${(v.error ?? '').slice(0, 140)}`, 'Home → Failed jobs dekho; "reanalyze" try karo.'); continue; }
+    if (!existsSync(v.path) && store.get(`SELECT 1 FROM kv WHERE k=?`, `local:pruned:${v.id}`)) continue; // r160: our own auto-delete removed it on purpose (re-downloads on demand)
     if (!existsSync(v.path)) { add('bad', `Video #${v.id} ki file gayab hai: ${name}`, 'File dobara add karo.'); continue; }
     const c = store.get<{ n: number; r: number }>(`SELECT count(*) n, sum(status='rendered') r FROM candidates WHERE video_id=? AND status<>'superseded'`, v.id) ?? { n: 0, r: 0 };
     if (v.state === 'ANALYZED' && c.n === 0) add('warn', `Video #${v.id} (${name}): analysis ne 0 clip nikale.`, 'Bohot chhota/kam bolchaal wala ya minScore zyada. Setup mein clip.minScore kam karo ya `reanalyze <id> --length 30-60`.');

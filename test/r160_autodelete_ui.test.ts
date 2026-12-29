@@ -18,6 +18,12 @@ test('r160: Home groups waiting uploads into one line; storage auto-delete endpo
     assert.equal(t.items.filter((i) => /intezaar kar rahe/.test(i.text)).length, 1, 'one grouped line');
     assert.equal(t.items.filter((i) => /Upload #\d+ .*WAIT_/.test(i.text)).length, 0, 'no card per waiting upload');
     assert.ok(t.items.some((i) => /token expired/.test(i.text)), 'real problems stay visible');
+    st.exec(`INSERT INTO uploads(clip_id,platform,idempotency_key,state) VALUES (1,'facebook_reels','kp','PUBLISHED')`); st.exec(`INSERT INTO uploads(clip_id,platform,idempotency_key,state,error) VALUES (1,'youtube_shorts','kc','CANCELLED','MAPPING_REMOVED: x')`);
+    assert.ok(!t.items.some((i) => /MAPPING_REMOVED/.test(i.text)), 'cancelled uploads are not a Home warning');
+    const cl = await (await fetch(`${base}/api/clips`, { headers: auth })).json() as { ups: { platform: string; kind: string }[] }[]; const ups = (Array.isArray(cl) ? cl : (cl as any).clips)[0].ups;
+    assert.ok(ups.some((u: any) => u.platform === 'facebook_reels' && u.kind === 'done') && ups.some((u: any) => u.platform === 'instagram_reels' && u.kind === 'waiting'), 'per-platform upload truth on every clip');
+    { const { whyReport } = await import('../src/diagnose.ts'); const { testConfig } = await import('./helpers.ts'); const cfg = testConfig(); const miss = () => whyReport(st, cfg).filter((x) => /file gayab/.test(x.text)).length;
+      assert.equal(miss(), 1, 'a really missing file is still reported'); st.exec(`INSERT INTO kv(k,v) VALUES ('local:pruned:1','x')`); assert.equal(miss(), 0, 'our own auto-delete is not an error'); }
     const g = await (await fetch(`${base}/api/storage/auto-delete`, { headers: auth })).json() as { freeAfterRender: boolean; sources: unknown[] };
     assert.equal(g.freeAfterRender, true); assert.ok(Array.isArray(g.sources));
     const p = await fetch(`${base}/api/storage/auto-delete`, { method: 'POST', headers: auth, body: '{}' }); assert.equal(p.status, 200);
