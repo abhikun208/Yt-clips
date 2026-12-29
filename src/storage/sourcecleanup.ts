@@ -14,7 +14,7 @@ export function cleanupPublishedSources(store: Store, cfg: Config): { deleted: n
   const vids = store.all<{ id: number; path: string }>(`SELECT id, path FROM videos WHERE state IN ('ANALYZED','DONE','PARKED') AND path IS NOT NULL AND path<>''`);
   for (const v of vids) {
     const p = resolve(v.path); if (!p.startsWith(root) || !existsSync(p)) continue;
-    if (store.get(`SELECT 1 FROM jobs WHERE state IN ('PENDING','RETRY','RUNNING') AND (key='analyze:'||? OR key IN (SELECT 'render:'||id FROM candidates WHERE video_id=?))`, v.id, v.id)) continue;
+    if (store.get(`SELECT 1 FROM jobs WHERE state IN ('PENDING','RETRY','RUNNING') AND (key='analyze:'||CAST(? AS INTEGER) OR key IN (SELECT 'render:'||id FROM candidates WHERE video_id=?))`, v.id, v.id)) continue;
     const clips = store.all<{ id: number }>(`SELECT cl.id FROM clips cl JOIN candidates c ON c.id=cl.candidate_id WHERE c.video_id=?`, v.id); if (!clips.length) continue;
     const allDone = clips.every((c) => { const u = store.all<{ state: string }>('SELECT state FROM uploads WHERE clip_id=?', c.id); return u.length > 0 && u.every((x) => DONE.includes(x.state)); });
     if (!allDone) continue;

@@ -502,6 +502,14 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
         updateOwnerConfig(cfg, { storage: patch }); Object.assign(cfg.storage, patch); return json(res, 200, storageStatus(store, cfg));
       }
       if (p === '/api/storage/test' && m === 'POST') return json(res, 200, await testRemote(cfg));
+      if (p === '/api/storage/auto-delete' && m === 'GET') { // r160: owner can SEE why a source is (not) deleted
+        const { statSync, existsSync: ex } = await import('node:fs'); const ACT = `('PENDING','RETRY','RUNNING')`;
+        const vids = store.all<{ id: number; path: string; title: string | null; kind: string }>(`SELECT v.id, v.path, s.title, s.kind FROM videos v JOIN sources s ON s.id=v.source_id WHERE NOT EXISTS (SELECT 1 FROM kv WHERE k='local:pruned:'||v.id) ORDER BY v.id DESC LIMIT 60`);
+        const rows = vids.filter((v) => ex(v.path)).map((v) => { const clips = store.get<{ n: number }>(`SELECT count(*) n FROM clips k JOIN candidates c ON c.id=k.candidate_id WHERE c.video_id=?`, v.id)?.n ?? 0; const jobs = store.get<{ n: number }>(`SELECT count(*) n FROM jobs j WHERE j.state IN ${ACT} AND (j.key='analyze:'||CAST(? AS INTEGER) OR j.key IN (SELECT 'render:'||id FROM candidates WHERE video_id=?))`, v.id, v.id)?.n ?? 0;
+          const why = v.kind !== 'youtube_video' ? 'aapki upload ki hui original - kabhi auto-delete nahi hoti' : jobs ? 'abhi kaam chal raha hai (analyze/render)' : !clips ? 'abhi koi clip nahi bani' : 'ready - agli safai mein hat jaayegi'; return { id: v.id, title: v.title, mb: Math.round(statSync(v.path).size / 1048576), why }; });
+        return json(res, 200, { freeAfterRender: cfg.storage.freeAfterRender !== false, autoCleanup: cfg.storage.autoCleanup ?? 'auto', deletePublishedClips: cfg.storage.deletePublishedClips !== false, sources: rows, totalMb: rows.reduce((a, r) => a + r.mb, 0) });
+      }
+      if (p === '/api/storage/auto-delete' && m === 'POST') { const { sweepSources } = await import('../sources/sequential.ts'); const { pruneUploadedClips } = await import('../ops/selfcare.ts'); const a = sweepSources(store, { ...cfg, storage: { ...cfg.storage, autoCleanup: true } } as typeof cfg); const b = pruneUploadedClips(store, cfg); return json(res, 200, { sources: a, publishedClips: b }); }
       if (p === '/api/storage/run' && m === 'POST') return json(res, 200, await storageTick(store, cfg));
       if (p === '/api/youtube/settings' && m === 'GET') return json(res, 200, cfg.youtube);
       if (p === '/api/youtube/settings' && m === 'POST') {
@@ -746,7 +754,9 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
       if (p === '/api/todo' && m === 'GET') {
         const one = (q: string, ...a: (string | number | null)[]) => (store.get<{ n: number }>(q, ...a)?.n ?? 0);
         const review = one(`SELECT count(*) n FROM clips WHERE review='pending' AND qc_pass=1`);
-        const blocked = store.all<{ id: number; platform: string; state: string; error: string | null }>(`SELECT id, platform, state, error FROM uploads WHERE error IS NOT NULL AND error<>'' AND state NOT IN ('PUBLISHED') ORDER BY id DESC LIMIT 20`);
+        const NORMAL_WAIT = `(error LIKE 'WAIT\\_%' ESCAPE '\\' OR error LIKE 'NO\\_SLOT%' ESCAPE '\\' OR error LIKE 'QUOTA\\_PAUSED%' ESCAPE '\\')`; /* r160: waiting for slot/pause is normal, not a problem: one summary line instead of a card per upload */
+        const waiting = one(`SELECT count(*) n FROM uploads WHERE error IS NOT NULL AND error<>'' AND state NOT IN ('PUBLISHED') AND ${NORMAL_WAIT}`);
+        const blocked = store.all<{ id: number; platform: string; state: string; error: string | null }>(`SELECT id, platform, state, error FROM uploads WHERE error IS NOT NULL AND error<>'' AND state NOT IN ('PUBLISHED') AND NOT ${NORMAL_WAIT} ORDER BY id DESC LIMIT 20`);
         const manualDue = one(`SELECT count(*) n FROM uploads WHERE state='SCHEDULED_OR_APPROVED' AND platform IN (${PLATFORMS.filter((x) => x.kind === 'manual').map((x) => `'${x.id}'`).join(',')}) AND (scheduled_at IS NULL OR scheduled_at <= datetime('now'))`);
         const dead = store.all<{ key: string; last_error: string | null }>(`SELECT key, last_error FROM jobs WHERE state='DEAD' AND COALESCE(last_error,'') NOT LIKE 'live chunk missing:%' ORDER BY id DESC LIMIT 5`); const gone = store.get<{ n: number }>(`SELECT COUNT(*) n FROM jobs WHERE state='DEAD' AND last_error LIKE 'live chunk missing:%'`)?.n ?? 0;
         const items: { level: 'bad' | 'warn' | 'ok' | 'info'; text: string; go?: string }[] = [];
@@ -757,6 +767,7 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
         if (dead.length) items.push({ level: 'bad', text: `${dead.length} job fail hui: ${dead[0]!.key} — ${(dead[0]!.last_error ?? '').slice(0, 90)}`, go: 'home' });
         if (review) items.push({ level: cfg.automation.requireReview ? 'warn' : 'info', text: cfg.automation.requireReview ? `${review} clip aapke review ka wait kar rahi hai` : `${review} clip review me hain (optional: requireReview off hai, ye queue ko rokti nahi)`, go: 'clips' });
         if (manualDue) items.push({ level: 'warn', text: `${manualDue} manual post abhi karni hai (Instagram/TikTok etc.)`, go: 'publish' });
+        if (waiting) items.push({ level: 'info', text: `${waiting} upload apne schedule/slot ka intezaar kar rahe hain (normal - schedule ke time par khud jaayenge)`, go: 'publish' });
         for (const b of blocked.slice(0, 3)) items.push({ level: 'warn', text: `Upload #${b.id} (${b.platform}) ruka hai: ${(b.error ?? '').slice(0, 100)}`, go: 'publish' });
         { const pl = store.get<{ v: string }>(`SELECT v FROM kv WHERE k='poll:last'`); if (pl) { try { const j = JSON.parse(pl.v) as { error?: string; channels?: number; discovered: number }; if (j.error) items.push({ level: 'bad', text: `Channel watching fail: ${j.error}`, go: 'home' }); else if (j.channels && !j.discovered) items.push({ level: 'info', text: 'Channel check hua: koi naya video nahi mila (ya sab pehle se list mein)', go: 'home' }); } catch { /* ignore */ } } }
         const conn = lastResults(store); for (const [k, v] of Object.entries(conn)) if (!v.ok) items.push({ level: 'bad', text: `${k} connect nahi: ${v.detail.slice(0, 260)}`, go: 'settings', ...(/^(llm:[1-6]|stt)$/.test(k) ? { fix: k } : {}) });

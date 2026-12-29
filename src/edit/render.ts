@@ -91,6 +91,7 @@ export async function renderCandidate(store: Store, cfgIn: Config, candidateId: 
   if (prior && prior.edited_path && existsSync(prior.edited_path)) return { clipId: prior.id, outputId: prior.output_id, editedPath: prior.edited_path, qcPass: !!prior.qc_pass, reused: true };
   const v = store.get<{ path: string }>('SELECT path FROM videos WHERE id=?', c.video_id)!;
   await ensureLocal(store, cfg, v.path); // original may live in the cloud archive
+  if (!existsSync(v.path)) { try { const { refetchSource } = await import('../sources/refetch.ts'); await refetchSource(store, cfg, c.video_id); } catch (e) { throw new Error(`source file missing and could not be re-downloaded: ${(e as Error).message}`); } } // r160: cleaned-up YouTube source comes back on demand
   if (freeMb(cfg.dataDir) < cfg.resources.minFreeDiskMb) { const fr = freeUpSpace(store, cfg, cfg.resources.minFreeDiskMb + 200); if (fr.actions.length) warn('low disk: freed space', { freedMb: fr.freedMb, n: fr.actions.length }); }
   checkDisk(cfg.dataDir, cfg.resources.minFreeDiskMb);
 

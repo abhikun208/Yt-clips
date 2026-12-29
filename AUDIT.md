@@ -20,3 +20,11 @@ Labels: VERIFIED = automated test + real ffmpeg render in the sandbox. PHONE = m
 | faster-whisper | BLOCKED | model download refused in sandbox; no Termux wheel. whisper.cpp stays. |
 | Caption "exact reference format" | PENDING (owner) | needs the reference example. |
 | IG/FB comment auto-reply | PENDING | needs Meta permissions. |
+
+## r160
+| Feature | Status |
+|---|---|
+| Source auto-delete after processing | VERIFIED in sandbox (tests); NOT VERIFIED ON PHONE |
+| Home "Aapka kaam abhi" grouping | VERIFIED in sandbox |
+| Upload only to ticked routes (no_route block) | VERIFIED (routing_matrix/source_policy tests) |
+| "Alternative clips" = variants made only by explicit re-render/claim action in review; not automatic | by design |

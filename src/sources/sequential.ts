@@ -17,11 +17,11 @@ export function channelBusy(store: Store, channelSourceId: number, maxActive = 1
   let active = 0; let last: Busy = { busy: false, reason: 'idle' };
   for (const v of vids) {
     const job = store.get<{ kind: string; n: number }>(`SELECT j.kind, COUNT(*) n FROM jobs j WHERE j.state IN ${ACTIVE} AND j.updated_at > datetime('now','-6 hours') AND (
-        j.key = 'analyze:' || ?1
+        j.key = 'analyze:'||CAST(?1 AS INTEGER)
         OR (j.kind='render' AND j.key IN (SELECT 'render:' || id FROM candidates WHERE video_id=?1))
         OR (j.kind IN ('meta','rerender') AND j.key IN (SELECT 'meta:' || k.id FROM clips k JOIN candidates c ON c.id=k.candidate_id WHERE c.video_id=?1)))`, v.id);
     if (job && job.n > 0) { active++; last = { busy: true, reason: `video #${v.id}: ${job.kind} kaam chal raha/baaki hai (${active}/${maxActive})`, videoId: v.id }; continue; }
-    if ((v.state === 'NEW' || v.state === 'ANALYZING') && v.age < 6 && !store.get(`SELECT 1 FROM jobs WHERE key='analyze:'||? AND state IN ('DEAD','DONE','CANCELLED')`, v.id)) { active++; last = { busy: true, reason: `video #${v.id}: analyze shuru hone wala hai (${active}/${maxActive})`, videoId: v.id }; }
+    if ((v.state === 'NEW' || v.state === 'ANALYZING') && v.age < 6 && !store.get(`SELECT 1 FROM jobs WHERE key='analyze:'||CAST(? AS INTEGER) AND state IN ('DEAD','DONE','CANCELLED')`, v.id)) { active++; last = { busy: true, reason: `video #${v.id}: analyze shuru hone wala hai (${active}/${maxActive})`, videoId: v.id }; }
   }
   return active >= Math.max(1, maxActive) ? last : { busy: false, reason: active ? `${active}/${maxActive} active` : 'idle' };
 }
@@ -35,11 +35,12 @@ export const lockOn = (cfg: Config): boolean => cfg.automation.sequentialLock !=
 export function maybeFreeSource(store: Store, cfg: Config, videoId: number): { freed: boolean; mb: number; why: string } {
   if (!cfg.storage.freeAfterRender) return { freed: false, mb: 0, why: 'off' };
   const v = store.get<{ id: number; path: string; state: string }>('SELECT id, path, state FROM videos WHERE id=?', videoId); if (!v) return { freed: false, mb: 0, why: 'unknown video' };
-  const left = store.get<{ n: number }>(`SELECT COUNT(*) n FROM jobs j WHERE j.state IN ${ACTIVE} AND (j.key='analyze:'||?1 OR (j.kind='render' AND j.key IN (SELECT 'render:'||id FROM candidates WHERE video_id=?1)) OR (j.kind IN ('meta','rerender') AND j.key IN (SELECT 'meta:'||k.id FROM clips k JOIN candidates c ON c.id=k.candidate_id WHERE c.video_id=?1)))`, videoId)?.n ?? 1;
+  const left = store.get<{ n: number }>(`SELECT COUNT(*) n FROM jobs j WHERE j.state IN ${ACTIVE} AND (j.key='analyze:'||CAST(?1 AS INTEGER) OR (j.kind='render' AND j.key IN (SELECT 'render:'||id FROM candidates WHERE video_id=?1)) OR (j.kind IN ('meta','rerender') AND j.key IN (SELECT 'meta:'||k.id FROM clips k JOIN candidates c ON c.id=k.candidate_id WHERE c.video_id=?1)))`, videoId)?.n ?? 1;
   if (left) return { freed: false, mb: 0, why: 'jobs baaki' };
   const unrendered = store.get<{ n: number }>(`SELECT COUNT(*) n FROM candidates c WHERE c.video_id=? AND c.status='candidate' AND NOT EXISTS (SELECT 1 FROM clips k WHERE k.candidate_id=c.id)`, videoId)?.n ?? 1;
   const clips = store.get<{ n: number }>(`SELECT COUNT(*) n FROM clips k JOIN candidates c ON c.id=k.candidate_id WHERE c.video_id=?`, videoId)?.n ?? 0;
-  if (unrendered || !clips) return { freed: false, mb: 0, why: unrendered ? 'candidates baaki' : 'koi clip nahi' };
+  const refetchable = store.get<{ k: string }>('SELECT s.kind k FROM videos v JOIN sources s ON s.id=v.source_id WHERE v.id=?', videoId)?.k === 'youtube_video'; /* r160: a YouTube source can be downloaded again on demand (render does it), so leftover moments never keep the file alive */
+  if ((unrendered && !refetchable) || !clips) return { freed: false, mb: 0, why: !clips ? 'koi clip nahi' : 'candidates baaki' };
   if (!resolve(v.path).startsWith(resolve(cfg.dirs.sources) + sep)) return { freed: false, mb: 0, why: 'file hamare sources folder me nahi (owner ka original)' };
   if (!existsSync(v.path)) return { freed: false, mb: 0, why: 'file pehle se nahi' };
   const mb = statSync(v.path).size / 1048576; rmSync(v.path, { force: true });
@@ -58,12 +59,10 @@ export function sweepSources(store: Store, cfg: Config): { freed: number; mb: nu
   for (const v of store.all<{ id: number; path: string }>(`SELECT v.id, v.path FROM videos v JOIN sources s ON s.id=v.source_id WHERE s.kind='youtube_video' AND NOT EXISTS (SELECT 1 FROM kv WHERE k='local:pruned:'||v.id) ORDER BY v.id LIMIT 200`)) {
     try {
       if (!existsSync(v.path) || !resolve(v.path).startsWith(resolve(cfg.dirs.sources) + sep)) continue;
-      if (store.get(`SELECT 1 FROM jobs j WHERE j.state IN ${ACTIVE} AND (j.key='analyze:'||?1 OR (j.kind='render' AND j.key IN (SELECT 'render:'||id FROM candidates WHERE video_id=?1)) OR (j.kind IN ('meta','rerender') AND j.key IN (SELECT 'meta:'||k.id FROM clips k JOIN candidates c ON c.id=k.candidate_id WHERE c.video_id=?1)))`, v.id)) continue;
-      if (store.get(`SELECT 1 FROM candidates c WHERE c.video_id=? AND c.status='candidate' AND NOT EXISTS (SELECT 1 FROM clips k WHERE k.candidate_id=c.id)`, v.id)) continue;
+      if (store.get(`SELECT 1 FROM jobs j WHERE j.state IN ${ACTIVE} AND (j.key='analyze:'||CAST(?1 AS INTEGER) OR (j.kind='render' AND j.key IN (SELECT 'render:'||id FROM candidates WHERE video_id=?1)) OR (j.kind IN ('meta','rerender') AND j.key IN (SELECT 'meta:'||k.id FROM clips k JOIN candidates c ON c.id=k.candidate_id WHERE c.video_id=?1)))`, v.id)) continue;
       const clips = store.all<{ id: number; qc: number | null; pub: number; age: number }>(`SELECT k.id, k.qc_pass AS qc, EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=k.id AND u.state='PUBLISHED') AS pub, (julianday('now') - julianday(k.created_at)) AS age FROM clips k JOIN candidates c ON c.id=k.candidate_id WHERE c.video_id=?`, v.id);
       if (!clips.length) continue;
-      const allDone = clips.every((c) => c.pub || c.qc === 0); const stale = Math.min(...clips.map((c) => c.age)) >= keep; // youngest clip older than keep days
-      if (!allDone && !stale) continue;
+      const allDone = true; /* r160 (owner): processing finished = source deleted; finished shorts do not need it, re-render re-downloads it */
       const mbv = statSync(v.path).size / 1048576; rmSync(v.path, { force: true });
       store.exec(`INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, `local:pruned:${v.id}`, new Date().toISOString());
       info(`Source cleaned up after publish: ${v.path.split(sep).pop()}`, { video: v.id, freedMb: Math.round(mbv), reason: allDone ? 'all clips published/finished' : `no activity for ${keep} days` }); freed++; mb += mbv;

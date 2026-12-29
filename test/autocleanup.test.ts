@@ -25,7 +25,7 @@ test('autoCleanup: source deleted only when every clip is PUBLISHED (or QC-faile
   const cfg = testConfig(); const s = new Store(cfg.dbPath); mkdirSync(cfg.dirs.sources, { recursive: true });
   const f = join(cfg.dirs.sources, 'a.mp4'); await makeFixture(f, 20); const { vid, up } = mkv(s, f);
   assert.deepEqual(sweepSources(s, cfg), { freed: 0, mb: 0 }); assert.ok(existsSync(f), 'autoCleanup off (not a phone): nothing happens');
-  cfg.storage.autoCleanup = true; assert.equal(sweepSources(s, cfg).freed, 0); assert.ok(existsSync(f), 'clip still waiting for publish');
+  cfg.storage.autoCleanup = true; enqueue(s, 'analyze', 'analyze:' + vid); assert.equal(sweepSources(s, cfg).freed, 0); assert.ok(existsSync(f), 'a job is still running for this video'); s.exec(`DELETE FROM jobs`);
   s.exec(`UPDATE uploads SET state='PUBLISHED' WHERE id=?`, up); enqueue(s, 'render', 'render:999'); // unrelated job must not matter
   const r = sweepSources(s, cfg); assert.equal(r.freed, 1); assert.ok(!existsSync(f)); assert.ok(s.get('SELECT 1 FROM kv WHERE k=?', `local:pruned:${vid}`));
   const g = join(cfg.dirs.sources, 'local.mp4'); await makeFixture(g, 20); const l = mkv(s, g, 'local_file'); s.exec(`UPDATE uploads SET state='PUBLISHED'`); sweepSources(s, cfg); assert.ok(existsSync(g), 'uploaded originals are never deleted'); void l;
@@ -33,10 +33,11 @@ test('autoCleanup: source deleted only when every clip is PUBLISHED (or QC-faile
   s.close();
 });
 
-test('autoCleanup: a clip stuck in review for sourceKeepDays no longer holds the source', async () => {
+test('r160 autoCleanup: processing finished (clip rendered) = source deleted, even while the clip waits for its slot and moments are left over', async () => {
   const cfg = testConfig(); cfg.storage.autoCleanup = true; const s = new Store(cfg.dbPath); mkdirSync(cfg.dirs.sources, { recursive: true });
-  const f = join(cfg.dirs.sources, 'r.mp4'); await makeFixture(f, 20); const { clip } = mkv(s, f); assert.equal(sweepSources(s, cfg).freed, 0);
-  s.exec(`UPDATE clips SET created_at=datetime('now','-9 days') WHERE id=?`, clip); assert.equal(sweepSources(s, cfg).freed, 1); assert.ok(!existsSync(f)); s.close();
+  const f = join(cfg.dirs.sources, 'r.mp4'); await makeFixture(f, 20); mkv(s, f);
+  s.exec(`INSERT INTO candidates(video_id, start_sec, end_sec, score, fingerprint, status) VALUES (1,30,50,0.8,'left','candidate')`);
+  assert.equal(sweepSources(s, cfg).freed, 1); assert.ok(!existsSync(f)); s.close();
 });
 
 test('refetch: a cleaned-up YouTube source is downloaded again to the same path; wrong-length file is rejected; uploads cannot be re-fetched', async () => {

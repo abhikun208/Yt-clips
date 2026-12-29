@@ -1129,3 +1129,10 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - ROOT CAUSE of "Upload quota reached / paused": YouTube's real upload limit was hit because EVERY queued clip was uploaded (unlisted) immediately; the slot was only reserved after the upload. Now the slot is reserved at QC_PASSED and the upload starts only `automation.uploadLeadMin` (default 40) min before it; until then no platform call (blocked key WAIT_SLOT, owner-visible message). The reserved slot is reused after the unlisted step. autoPublic mode (random delay) stays slot-less.
 - Analysis jobs alternate between sources (A,B,A,B) like renders already did (claim() ordering). Test reproduced old order 1,1,1,2,2,2.
 - Tests adjusted for the new rule: autopublic (autoPublic mode is slot-less), multichannel_upload (uploadLeadMin large: it tests tokens, not schedule).
+
+## r160 — auto-delete root cause, Home clutter
+- ROOT CAUSE 1: node:sqlite binds JS numbers as REAL, so `'analyze:'||?` produced `analyze:1.0` and the "job still active" check in sweepSources/maybeFreeSource/channelBusy/sourcecleanup never matched (fixed with `CAST(? AS INTEGER)`).
+- ROOT CAUSE 2: leftover unrendered moments + "all clips published or 7 days" kept every YouTube source for days. Now a finished (analysed + rendered, no active job) YouTube source is deleted; render re-downloads it on demand (`refetchSource` in render.ts). Local uploads/owner originals are never deleted.
+- New: GET/POST `/api/storage/auto-delete` + Home button "Ab safai chalao" (shows per-video reason). Home todo groups WAIT_*/NO_SLOT/QUOTA_PAUSED uploads into ONE info line.
+- Tests: test/autocleanup.test.ts (updated to new rule + active-job block), test/r160_autodelete_ui.test.ts.
+- NOT VERIFIED ON PHONE.
