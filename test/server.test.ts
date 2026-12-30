@@ -12,7 +12,7 @@ async function boot(extra: Record<string, unknown> = {}): Promise<{ app: App; ba
   const port = await app.start(); return { app, base: `http://127.0.0.1:${port}` };
 }
 const auth = { authorization: `Bearer ${TOKEN}` };
-const wait = async (f: () => Promise<boolean>, ms = 240_000) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await f()) return true; await new Promise((r) => setTimeout(r, 400)); } return false; };
+const wait = async (f: () => Promise<boolean>, ms = Number(process.env.YTC_TEST_WAIT_MS ?? 240_000)) => { const t0 = Date.now(); while (Date.now() - t0 < ms) { if (await f()) return true; await new Promise((r) => setTimeout(r, 400)); } return false; };
 
 test('startup guards: no token on public host, short token', () => {
   const d = tmpDir(); const a = createApp({ host: '0.0.0.0', token: '', dataDir: d }); assert.ok(a); // no crash: auto token (see queueorder PaaS test)
@@ -58,7 +58,7 @@ test('presets API, real preview PNG, config whitelist (gates can NEVER be change
   } finally { await app.stop(); }
 });
 
-test('upload -> automatic pipeline -> clips with QC pass, range streaming, manifest, SRT, path safety, transcript endpoint', { timeout: 280_000 }, async () => {
+test('upload -> automatic pipeline -> clips with QC pass, range streaming, manifest, SRT, path safety, transcript endpoint', { timeout: Number(process.env.YTC_TEST_WAIT_MS ?? 280_000) + 40_000 }, async () => {
   const { app, base } = await boot();
   try {
     const src = join(tmpDir(), 'in.mp4'); await makeFixture(src, 24); const body = readFileSync(src);

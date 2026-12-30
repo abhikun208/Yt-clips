@@ -37,3 +37,5 @@ Labels: VERIFIED = automated test + real ffmpeg render in the sandbox. PHONE = m
 | r163 removed-source cleanup automatic + Queue cancelled hidden | VERIFIED sandbox |
 | r163 platform-native niche tags / IG caption / no junk suffix | VERIFIED sandbox |
 | Instagram real publish | NOT VERIFIED (needs PUBLIC_URL tunnel; sandbox has no IG API) |
+
+| r164 CTA/metadata self-tuning + polish | VERIFIED sandbox (synthetic views); real evidence needs days of live data |

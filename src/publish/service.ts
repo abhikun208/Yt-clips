@@ -1,4 +1,5 @@
 import { sourceHasRoutes, routeVerdict } from '../accounts/routes.ts';
+import { pickArm, polishPackage } from '../seo/autotune.ts';
 import { nativeMeta, withCrossPromo, withChannelMention } from '../seo/platformmeta.ts';
 import { rotationPick } from './rotation.ts';
 import { targetFull, horizonDays, slotWindowDays } from './horizon.ts';
@@ -59,7 +60,7 @@ export async function factsForClip(store: Store, clipId: number, o: { platform?:
   if (!c.metadata_json) throw new Error('NOT_READY: metadata not generated yet for this clip');
   if (!c.edited_path) throw new Error('NOT_READY: clip not rendered yet');
   const md = JSON.parse(c.metadata_json) as { title: string; description: string; tags?: string[]; language?: string; hashtags?: string[]; keywords?: string[]; thumbnailText?: string };
-  if (o.native && o.platform) { const n = nativeMeta(o.platform, { title: md.title, description: md.description, hashtags: md.hashtags, keywords: md.keywords, language: md.language, transcript: tx, thumbnailText: md.thumbnailText, ...nativeCtx(store, clipId) }); md.title = n.title; md.description = withChannelMention(o.platform, withCrossPromo(o.platform, n.description, o.promo), o.channelName); } // platform-native package (YT/IG/FB/TikTok/Pinterest differ)
+  if (o.native && o.platform) { const n = nativeMeta(o.platform, { title: md.title, description: md.description, hashtags: md.hashtags, keywords: md.keywords, language: md.language, transcript: tx, thumbnailText: md.thumbnailText, ...nativeCtx(store, clipId), ctaArm: pickArm(store, clipId, o.platform) }); const pl = polishPackage(o.platform, { title: n.title, description: n.description }); n.title = pl.pkg.title; n.description = pl.pkg.description; md.title = n.title; md.description = withChannelMention(o.platform, withCrossPromo(o.platform, n.description, o.promo), o.channelName); } // platform-native package (YT/IG/FB/TikTok/Pinterest differ)
   if (!existsSync(c.edited_path)) throw missingClipFile(store, clipId, c.edited_path);
   const m = await probe(c.edited_path); const ed = editorialQc(store, clipId);
   const src = store.get<{ authorized: number | null }>('SELECT s.authorized FROM candidates c JOIN videos v ON v.id=c.video_id LEFT JOIN sources s ON s.id=v.source_id WHERE c.id=?', c.candidate_id);

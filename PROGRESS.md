@@ -1152,3 +1152,7 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - Home warns when an upload was cancelled but a copy still sits scheduled on the platform (it can still go public by itself).
 - SEO: niche tags (#freefire/#gaming/#comedy... only when the video/title says so) lead hashtags + YouTube tags; junk topic words (youtube, level, bhai...) never tags or title suffix ("| youtube" bug); IG caption = hook + story + CTA + 5 niche tags (no YouTube sections, no #Shorts); generic channel name "Main" never mentioned. Tests: test/r162_native_cta.test.ts, r160_autodelete_ui.test.ts.
 - CLI run on empty temp DB only (routes-audit [], doctor). NOT VERIFIED ON PHONE.
+
+## r164 — metadata self-tuning
+- src/seo/autotune.ts: (1) polishPackage runs on every platform package right before upload (junk title suffix, duplicate/junk hashtags, hashtag + title limits, X ≤280); (2) CTA styles full/ask/none rotate per platform (sticky per clip, kv `meta:arm:<clip>:<platform>`); after ≥48 h real views per style are compared (collectObservations); a style becomes default (80% exploit / 20% explore) only when every style has ≥4 measured videos and best ≥1.2× runner-up. Otherwise "NO EVIDENCE YET".
+- Surfaces: GET /api/meta-learning, CLI `meta-learning`, Home info line when a winner exists. test/r164_autotune.test.ts. NOT VERIFIED ON PHONE; needs real analytics (YouTube analytics provider / IG insights) to produce evidence - takes days.

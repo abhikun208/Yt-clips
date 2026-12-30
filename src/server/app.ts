@@ -503,6 +503,7 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
         updateOwnerConfig(cfg, { storage: patch }); Object.assign(cfg.storage, patch); return json(res, 200, storageStatus(store, cfg));
       }
       if (p === '/api/storage/test' && m === 'POST') return json(res, 200, await testRemote(cfg));
+      if (p === '/api/meta-learning' && m === 'GET') { const { tuneReport } = await import('../seo/autotune.ts'); return json(res, 200, { platforms: tuneReport(store) }); } // r164: which CTA style really gets more views (or NO EVIDENCE YET)
       if (p === '/api/storage/auto-delete' && m === 'GET') { // r160: owner can SEE why a source is (not) deleted
         const { statSync, existsSync: ex } = await import('node:fs'); const ACT = `('PENDING','RETRY','RUNNING')`;
         const vids = store.all<{ id: number; path: string; title: string | null; kind: string }>(`SELECT v.id, v.path, s.title, s.kind FROM videos v JOIN sources s ON s.id=v.source_id WHERE NOT EXISTS (SELECT 1 FROM kv WHERE k='local:pruned:'||v.id) ORDER BY v.id DESC LIMIT 60`);
@@ -772,6 +773,7 @@ const publicBase = (req: IncomingMessage) => resolveBase(trustFwd() ? { proto: S
         if (stuckUnl) items.push({ level: 'warn', text: `${stuckUnl} video abhi bhi Unlisted/private hain jabki unka slot nikal chuka - unhe views nahi milenge. Upload tab mein dekho kyun ruke (approve / restriction / platform error).`, go: 'publish' });
         const orphanRemote = one(`SELECT count(*) n FROM uploads WHERE state='CANCELLED' AND COALESCE(remote_id,'')<>'' AND scheduled_at > datetime('now')`); // cancelled here, but a copy still sits on the platform (scheduled/unlisted) and may go public by itself
         if (orphanRemote) items.push({ level: 'warn', text: `${orphanRemote} video queue se cancel hui hain par platform par pehle se scheduled/unlisted padi hain (jaise YouTube Studio mein "Scheduled"). Wo apne time par khud public ho sakti hain - wahan se manually delete karo.`, go: 'publish' });
+        try { const { tuneReport } = await import('../seo/autotune.ts'); for (const t of tuneReport(store).filter((x) => x.winner)) items.push({ level: 'info', text: `Auto-tuning (${t.platform}): ${t.note}`, go: 'publish' }); } catch { /* tuning is advisory */ }
         if (waiting) items.push({ level: 'info', text: `${waiting} upload apne schedule/slot ka intezaar kar rahe hain (normal - schedule ke time par khud jaayenge)`, go: 'publish' });
         for (const b of blocked.slice(0, 3)) items.push({ level: 'warn', text: `Upload #${b.id} (${b.platform}) ruka hai: ${(b.error ?? '').slice(0, 100)}`, go: 'publish' });
         { const pl = store.get<{ v: string }>(`SELECT v FROM kv WHERE k='poll:last'`); if (pl) { try { const j = JSON.parse(pl.v) as { error?: string; channels?: number; discovered: number }; if (j.error) items.push({ level: 'bad', text: `Channel watching fail: ${j.error}`, go: 'home' }); else if (j.channels && !j.discovered) items.push({ level: 'info', text: 'Channel check hua: koi naya video nahi mila (ya sab pehle se list mein)', go: 'home' }); } catch { /* ignore */ } } }
