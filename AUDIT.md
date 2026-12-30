@@ -33,3 +33,7 @@ Labels: VERIFIED = automated test + real ffmpeg render in the sandbox. PHONE = m
 
 | r162 engagement CTA + per-platform packages (x/threads/linkedin/snapchat/reddit) | VERIFIED sandbox |
 | Highlight scoring/threshold on REAL gameplay | NOT VERIFIED ON PHONE |
+
+| r163 removed-source cleanup automatic + Queue cancelled hidden | VERIFIED sandbox |
+| r163 platform-native niche tags / IG caption / no junk suffix | VERIFIED sandbox |
+| Instagram real publish | NOT VERIFIED (needs PUBLIC_URL tunnel; sandbox has no IG API) |

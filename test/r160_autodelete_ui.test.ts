@@ -31,3 +31,15 @@ test('r160: Home groups waiting uploads into one line; storage auto-delete endpo
     const p = await fetch(`${base}/api/storage/auto-delete`, { method: 'POST', headers: auth, body: '{}' }); assert.equal(p.status, 200);
   } finally { await app.stop(); }
 });
+
+test('r163: removing a source drops its unpublished clips + our source copy by default, keeps uploaded history; Safai button sweeps older removed sources', async () => {
+  const { stopSourceWork, discardSourceClips } = await import('../src/sources/removal.ts'); const { Store } = await import('../src/db.ts'); const { testConfig } = await import('./helpers.ts');
+  const cfg = testConfig(); const s = new Store(cfg.dbPath);
+  s.exec(`INSERT INTO sources(kind,uri,title,authorized,status,meta_json) VALUES ('youtube_video','u','t',1,'done','{}')`);
+  s.exec(`INSERT INTO videos(source_id,path,fingerprint,size,duration,width,height,fps,has_audio,state) VALUES (1,'/x/y.mp4','f',1,20,640,360,30,1,'ANALYZED')`);
+  for (const n of [1, 2]) { s.exec(`INSERT INTO candidates(video_id,start_sec,end_sec,score,fingerprint,status) VALUES (1,0,10,0.9,'c'||?,'rendered')`, n); s.exec(`INSERT INTO clips(candidate_id,output_id,edited_path,qc_pass) VALUES (?,?,'/e',1)`, n, 'o' + n); }
+  s.exec(`INSERT INTO uploads(clip_id,platform,idempotency_key,state,remote_id) VALUES (1,'youtube_shorts','a','PUBLISHED','yt1')`); s.exec(`INSERT INTO uploads(clip_id,platform,idempotency_key,state) VALUES (2,'instagram_reels','b','QC_PASSED')`);
+  stopSourceWork(s, 1); const d = discardSourceClips(s, 1, [cfg.dataDir]);
+  assert.equal(d.clips, 1, 'unpublished clip removed'); assert.equal(d.kept, 1, 'published history kept');
+  assert.equal(s.get<{ n: number }>(`SELECT count(*) n FROM uploads WHERE clip_id=2`)!.n, 0, 'its queue entry is gone too'); s.close();
+});

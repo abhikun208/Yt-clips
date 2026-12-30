@@ -43,6 +43,8 @@ import { overrideFactors } from '../analysis/review.ts';
 import { learnSourceBars } from '../analytics/sourcebar.ts';
 import { accountLabel } from '../accounts/label.ts';
 
+/** Category + source title of the clip (evidence for niche tags like #freefire - only when the video itself says so). */
+function nativeCtx(store: Store, clipId: number): { category?: string; sourceTitle?: string } { const r = store.get<{ c: string | null; t: string | null }>('SELECT ca.category c, s.title t FROM clips cl JOIN candidates ca ON ca.id=cl.candidate_id JOIN videos v ON v.id=ca.video_id LEFT JOIN sources s ON s.id=v.source_id WHERE cl.id=?', clipId); return { ...(r?.c ? { category: r.c } : {}), ...(r?.t ? { sourceTitle: r.t } : {}) }; }
 export const secretsFor = (cfg: Config) => SecretStore.forData(cfg.dataDir);
 
 /** Real facts about a rendered clip: dimensions/duration are PROBED from the edited file, metadata from the stored SEO step. Never invents values. */
@@ -57,7 +59,7 @@ export async function factsForClip(store: Store, clipId: number, o: { platform?:
   if (!c.metadata_json) throw new Error('NOT_READY: metadata not generated yet for this clip');
   if (!c.edited_path) throw new Error('NOT_READY: clip not rendered yet');
   const md = JSON.parse(c.metadata_json) as { title: string; description: string; tags?: string[]; language?: string; hashtags?: string[]; keywords?: string[]; thumbnailText?: string };
-  if (o.native && o.platform) { const n = nativeMeta(o.platform, { title: md.title, description: md.description, hashtags: md.hashtags, keywords: md.keywords, language: md.language, transcript: tx, thumbnailText: md.thumbnailText }); md.title = n.title; md.description = withChannelMention(o.platform, withCrossPromo(o.platform, n.description, o.promo), o.channelName); } // platform-native package (YT/IG/FB/TikTok/Pinterest differ)
+  if (o.native && o.platform) { const n = nativeMeta(o.platform, { title: md.title, description: md.description, hashtags: md.hashtags, keywords: md.keywords, language: md.language, transcript: tx, thumbnailText: md.thumbnailText, ...nativeCtx(store, clipId) }); md.title = n.title; md.description = withChannelMention(o.platform, withCrossPromo(o.platform, n.description, o.promo), o.channelName); } // platform-native package (YT/IG/FB/TikTok/Pinterest differ)
   if (!existsSync(c.edited_path)) throw missingClipFile(store, clipId, c.edited_path);
   const m = await probe(c.edited_path); const ed = editorialQc(store, clipId);
   const src = store.get<{ authorized: number | null }>('SELECT s.authorized FROM candidates c JOIN videos v ON v.id=c.video_id LEFT JOIN sources s ON s.id=v.source_id WHERE c.id=?', c.candidate_id);

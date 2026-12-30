@@ -2,7 +2,7 @@
  * Platform-native metadata: one clip -> a DIFFERENT package per platform (each algorithm/reader wants something else). Pure + truthful: only words that are
  * already in the clip's title / description / transcript / hashtags are re-arranged - nothing is invented. Trending-sound / real search-volume data is NOT available here.
  */
-export interface NativeIn { title: string; description: string; hashtags?: string[]; keywords?: string[]; language?: string; transcript?: string; thumbnailText?: string }
+export interface NativeIn { title: string; description: string; hashtags?: string[]; keywords?: string[]; language?: string; transcript?: string; thumbnailText?: string; category?: string; sourceTitle?: string }
 export interface NativeOut { title: string; description: string; hashtags: string[]; altText?: string; coverText?: string }
 const strip = (t: string): string => t.replace(/#[\p{L}\p{N}_]+/gu, '').replace(/\s+/g, ' ').trim();
 const cut = (t: string, n: number): string => (t.length <= n ? t : t.slice(0, n - 1).replace(/\s+\S*$/, '').trim() + '…');
@@ -10,6 +10,7 @@ const tag = (h: string): string => '#' + h.replace(/^#/, '').replace(/[^\p{L}\p{
 const uniq = (a: string[]): string[] => { const s = new Set<string>(); return a.filter((x) => { const k = x.toLowerCase(); if (s.has(k) || x.length < 3) return false; s.add(k); return true; }); };
 const sentences = (t: string): string[] => strip(t).split(/(?<=[.!?।])\s+/).map((x) => x.trim()).filter((x) => x.length > 8);
 const hindi = (l?: string): boolean => !l || /^(hi|hinglish|ur)/i.test(l);
+const GENERIC_NAME = /^(main|default|channel|account|my channel|new channel)$/i;
 const PROMO_LABEL: Record<string, string> = { youtube_shorts: 'YouTube', youtube: 'YouTube', instagram_reels: 'Instagram', facebook_reels: 'Facebook', tiktok: 'TikTok' };
 /** Cross-promotion (owner-configured profile URLs only, https): every platform's description points to the OTHER platforms' profiles. Pinterest/unknown platforms and an empty config: unchanged. */
 export function withCrossPromo(platform: string, description: string, promo?: Record<string, string>): string {
@@ -19,9 +20,23 @@ export function withCrossPromo(platform: string, description: string, promo?: Re
 }
 /** Own-channel mention: one short "Follow <name>" line (name = the account the clip is uploaded to). Not added twice, skipped for an empty name. */
 export function withChannelMention(platform: string, description: string, name?: string): string {
-  const n = (name ?? '').trim().replace(/[\r\n]+/g, ' ').slice(0, 60); if (!n || !PROMO_LABEL[platform] || description.toLowerCase().includes(n.toLowerCase())) return description;
+  const n = (name ?? '').trim().replace(/[\r\n]+/g, ' ').slice(0, 60); if (!n || GENERIC_NAME.test(n) || !PROMO_LABEL[platform] || description.toLowerCase().includes(n.toLowerCase())) return description;
   return `${description.trimEnd()}\n\n${hindi() && platform.startsWith('youtube') ? `Aisi aur clips ke liye ${n} ko follow/subscribe karo` : `Follow ${n} for more`}`;
 }
+/** Words that are NEVER a topic tag / title suffix: platform names, generic words, channel placeholders (owner screenshots: titles ended with "| youtube", captions had "#Youtube"). */
+const JUNK_TOPIC = new Set(['youtube', 'shorts', 'short', 'reels', 'reel', 'viral', 'fyp', 'instagram', 'facebook', 'tiktok', 'video', 'videos', 'clip', 'clips', 'main', 'default', 'channel', 'account', 'follow', 'subscribe', 'like', 'comment', 'share', 'part', 'live', 'stream', 'hindi', 'hinglish', 'level', 'bhai', 'dekho', 'dekh']);
+export const isJunkTopic = (w: string): boolean => { const x = String(w ?? '').replace(/^#/, '').trim().toLowerCase(); return x.length < 4 || JUNK_TOPIC.has(x) || /^\d+$/.test(x); };
+/** Niche hashtags a viewer really searches: a category preset, plus a game / topic name ONLY when it appears in the video's own title or text (never invented). */
+export function nicheTags(category: string | undefined, evidence: string): string[] {
+  const e = (evidence ?? '').toLowerCase(); const out: string[] = [];
+  if (/gam|esport|battle|shoot/i.test(category ?? '') || /free ?fire|bgmi|pubg|minecraft|gta|valorant|cod\b|garena|clutch|headshot/.test(e)) {
+    if (/free ?fire|garena|\bff\b/.test(e)) out.push('#freefire', '#freefiremax', '#garenafreefire'); if (/bgmi|pubg/.test(e)) out.push('#bgmi', '#pubgmobile'); if (/minecraft/.test(e)) out.push('#minecraft'); if (/gta/.test(e)) out.push('#gta5'); if (/valorant/.test(e)) out.push('#valorant');
+    out.push('#gaming', '#gameplay', '#mobilegaming', '#gamingshorts');
+  } else if (/comed|funny|fun\b|meme|prank/i.test(category ?? '') || /comedy|funny|prank/.test(e)) out.push('#comedy', '#funny', '#funnyvideos', '#comedyshorts');
+  return [...new Set(out)];
+}
+/** Topic tags from the clip's own words minus junk. */
+const topicTags = (tags: string[]): string[] => tags.filter((t) => !isJunkTopic(t));
 /** One honest engagement prompt per platform (asks for comment/share/follow; promises nothing, claims nothing). */
 function cta(lang: string | undefined, k: 'yt' | 'ig' | 'tt' | 'x'): string {
   const h = hindi(lang);
@@ -34,16 +49,16 @@ function cta(lang: string | undefined, k: 'yt' | 'ig' | 'tt' | 'x'): string {
 }
 const story0 = (ss: string[], body: string, base: string): string => ss.slice(0, 3).join(' ') || body || base;
 export function nativeMeta(platform: string, i: NativeIn): NativeOut {
-  const base = strip(i.title) || 'Clip'; const tags = uniq([...(i.hashtags ?? []), ...(i.keywords ?? []).map(tag)].map(tag)); const body = strip(i.description); const ss = sentences(i.transcript ?? '');
+  const base = strip(i.title) || 'Clip'; const niche = nicheTags(i.category, `${i.sourceTitle ?? ''} ${i.title} ${(i.keywords ?? []).join(' ')} ${i.transcript ?? ''}`); const tags = uniq([...niche.slice(0, 3), ...topicTags(uniq([...(i.hashtags ?? []), ...(i.keywords ?? []).map(tag)].map(tag))), ...niche.slice(3)]); const body = strip(i.description).split(/📌|🔎|🔥/)[0]!.trim() || strip(i.description); const ss = sentences(i.transcript ?? '');
   const hook = (ss[0] && ss[0].length <= 90 ? ss[0] : '') || cut(base, 90);
   switch (platform) {
     case 'youtube_shorts': case 'youtube': { // search-intent title, summary + timestamps, 3-5 hashtags (#Shorts first)
       const h = uniq(['#Shorts', ...tags]).slice(0, 5); const lines = [cut(body || base, 300), '', '⏱ 0:00 ' + cut(hook, 70), '', cta(i.language, 'yt'), '', h.join(' ')];
-      const kw = (i.keywords ?? []).find((k) => k.length >= 4 && !base.toLowerCase().includes(k.toLowerCase())); return { title: cut(kw && base.length + kw.length + 3 <= 70 ? `${base} | ${kw}` : base, 70), description: lines.join('\n'), hashtags: h };
+      const kw = (i.keywords ?? []).find((k) => !isJunkTopic(k) && !base.toLowerCase().includes(k.toLowerCase())); return { title: cut(kw && base.length + kw.length + 3 <= 70 ? `${base} | ${kw}` : base, 70), description: lines.join('\n'), hashtags: h };
     }
     case 'instagram_reels': { // hook first, emoji break, short body, 3 niche + 2 broad hashtags, alt text
-      const niche = tags.filter((t) => t.length >= 8).slice(0, 3); const broad = uniq(['#reels', '#viral', ...tags.filter((t) => !niche.includes(t))]).slice(0, 2); const h = [...niche, ...broad].slice(0, 5);
-      return { title: cut(hook, 90), description: ['👇', cut(body || base, 160), '', cta(i.language, 'ig'), '', h.join(' ')].join('\n'), hashtags: h, altText: cut(`${base}. ${(i.keywords ?? []).slice(0, 4).join(', ')}`.trim(), 200) };
+      const nic = tags.filter((t) => t.length >= 6).slice(0, 4); const h = uniq([...nic, '#reels', '#explore']).slice(0, 5); const cap = [cut(ss.slice(hook === ss[0] ? 1 : 0, 3).join(' ') || body || base, 220)];
+      return { title: cut(hook, 90), description: [hook, '', ...cap.filter((x) => x && x !== hook), '', cta(i.language, 'ig'), '', h.join(' ')].join('\n').replace(/\n{3,}/g, '\n\n'), hashtags: h, altText: cut(`${base}. ${(i.keywords ?? []).slice(0, 4).join(', ')}`.trim(), 200) };
     }
     case 'facebook_reels': { // engagement question as the title, story description, 1-2 hashtags
       const q = /\?\s*$/.test(base) ? base : hindi(i.language) ? `${base} - kya aapne ye dekha?` : `Have you seen this? ${base}`; const story = ss.slice(0, 3).join(' ') || body || base; const h = tags.slice(0, 2);
