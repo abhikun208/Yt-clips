@@ -22,28 +22,44 @@ export function withChannelMention(platform: string, description: string, name?:
   const n = (name ?? '').trim().replace(/[\r\n]+/g, ' ').slice(0, 60); if (!n || !PROMO_LABEL[platform] || description.toLowerCase().includes(n.toLowerCase())) return description;
   return `${description.trimEnd()}\n\n${hindi() && platform.startsWith('youtube') ? `Aisi aur clips ke liye ${n} ko follow/subscribe karo` : `Follow ${n} for more`}`;
 }
+/** One honest engagement prompt per platform (asks for comment/share/follow; promises nothing, claims nothing). */
+function cta(lang: string | undefined, k: 'yt' | 'ig' | 'tt' | 'x'): string {
+  const h = hindi(lang);
+  switch (k) {
+    case 'yt': return h ? '👍 Like karo · 💬 Comment mein batao aapko kaisa laga · 🔁 Dost ko share karo · 🔔 Subscribe karo' : '👍 Like · 💬 Comment what you think · 🔁 Share with a friend · 🔔 Subscribe';
+    case 'ig': return h ? '💬 Comment karo · 📤 Dost ko bhejo · ➕ Follow karo' : '💬 Comment · 📤 Send to a friend · ➕ Follow';
+    case 'tt': return h ? 'Follow karo + comment karo!' : 'Follow + comment!';
+    default: return h ? 'Share karo, follow karo.' : 'Share & follow.';
+  }
+}
+const story0 = (ss: string[], body: string, base: string): string => ss.slice(0, 3).join(' ') || body || base;
 export function nativeMeta(platform: string, i: NativeIn): NativeOut {
   const base = strip(i.title) || 'Clip'; const tags = uniq([...(i.hashtags ?? []), ...(i.keywords ?? []).map(tag)].map(tag)); const body = strip(i.description); const ss = sentences(i.transcript ?? '');
   const hook = (ss[0] && ss[0].length <= 90 ? ss[0] : '') || cut(base, 90);
   switch (platform) {
     case 'youtube_shorts': case 'youtube': { // search-intent title, summary + timestamps, 3-5 hashtags (#Shorts first)
-      const h = uniq(['#Shorts', ...tags]).slice(0, 5); const lines = [cut(body || base, 300), '', '⏱ 0:00 ' + cut(hook, 70), '', h.join(' ')];
+      const h = uniq(['#Shorts', ...tags]).slice(0, 5); const lines = [cut(body || base, 300), '', '⏱ 0:00 ' + cut(hook, 70), '', cta(i.language, 'yt'), '', h.join(' ')];
       const kw = (i.keywords ?? []).find((k) => k.length >= 4 && !base.toLowerCase().includes(k.toLowerCase())); return { title: cut(kw && base.length + kw.length + 3 <= 70 ? `${base} | ${kw}` : base, 70), description: lines.join('\n'), hashtags: h };
     }
     case 'instagram_reels': { // hook first, emoji break, short body, 3 niche + 2 broad hashtags, alt text
       const niche = tags.filter((t) => t.length >= 8).slice(0, 3); const broad = uniq(['#reels', '#viral', ...tags.filter((t) => !niche.includes(t))]).slice(0, 2); const h = [...niche, ...broad].slice(0, 5);
-      return { title: cut(hook, 90), description: ['👇', cut(body || base, 160), '', h.join(' ')].join('\n'), hashtags: h, altText: cut(`${base}. ${(i.keywords ?? []).slice(0, 4).join(', ')}`.trim(), 200) };
+      return { title: cut(hook, 90), description: ['👇', cut(body || base, 160), '', cta(i.language, 'ig'), '', h.join(' ')].join('\n'), hashtags: h, altText: cut(`${base}. ${(i.keywords ?? []).slice(0, 4).join(', ')}`.trim(), 200) };
     }
     case 'facebook_reels': { // engagement question as the title, story description, 1-2 hashtags
       const q = /\?\s*$/.test(base) ? base : hindi(i.language) ? `${base} - kya aapne ye dekha?` : `Have you seen this? ${base}`; const story = ss.slice(0, 3).join(' ') || body || base; const h = tags.slice(0, 2);
       return { title: cut(q, 100), description: [cut(story, 400), '', hindi(i.language) ? '👇 Aap kya sochte ho? Comment me batao.' : '👇 What do you think? Tell us in the comments.', '', h.join(' ')].join('\n').trim(), hashtags: h };
     }
     case 'tiktok': { // short punchy caption + keyword hashtags
-      const h = uniq([...tags.slice(0, 3), '#fyp']).slice(0, 4); const cap = '🔥 ' + cut(base, 56); return { title: cap, description: [cap, h.join(' ')].join(' '), hashtags: h };
+      const h = uniq([...tags.slice(0, 3), '#fyp']).slice(0, 4); const cap = '🔥 ' + cut(base, 56); return { title: cap, description: [cap, cta(i.language, 'tt'), h.join(' ')].join(' '), hashtags: h };
     }
     case 'pinterest': { // SEO-rich title, keyword description, vertical cover text
       const kw = uniq([...(i.keywords ?? []), ...tags.map((t) => t.slice(1))]).slice(0, 6); return { title: cut(kw.length ? `${base} | ${kw.slice(0, 3).join(', ')}` : base, 100), description: cut(`${body || base} ${kw.join(', ')}`, 480), hashtags: tags.slice(0, 3), coverText: (i.thumbnailText || cut(base, 40)).toUpperCase() };
     }
+    case 'x': { const h = tags.slice(0, 2); const t = cut(`${hook} ${h.join(' ')}`.trim(), 270 - (cta(i.language, 'x').length + 2)); return { title: t, description: `${t}\n${cta(i.language, 'x')}`, hashtags: h }; }
+    case 'threads': { const h = tags.slice(0, 1); return { title: cut(hook, 120), description: [cut(body || base, 360), '', cta(i.language, 'x'), h.join(' ')].join('\n').trim(), hashtags: h }; }
+    case 'linkedin': { const h = tags.slice(0, 3); return { title: cut(base, 100), description: [cut(story0(ss, body, base), 500), '', hindi(i.language) ? 'Aapka kya anubhav raha? Comment mein batayein.' : 'What is your take? Tell us in the comments.', h.join(' ')].join('\n').trim(), hashtags: h }; }
+    case 'snapchat': { const h = tags.slice(0, 3); return { title: cut(hook, 80), description: cut(`${hook} ${h.join(' ')}`, 160), hashtags: h }; }
+    case 'reddit': return { title: cut(/\?\s*$/.test(base) ? base : base, 300), description: cut(body || base, 600), hashtags: [] };
     default: return { title: i.title, description: i.description, hashtags: tags };
   }
 }

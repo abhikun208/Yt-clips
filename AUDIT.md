@@ -30,3 +30,6 @@ Labels: VERIFIED = automated test + real ffmpeg render in the sandbox. PHONE = m
 | "Alternative clips" = variants made only by explicit re-render/claim action in review; not automatic | by design |
 
 | r161 per-clip upload truth badges | VERIFIED sandbox (test/r160_autodelete_ui) |
+
+| r162 engagement CTA + per-platform packages (x/threads/linkedin/snapchat/reddit) | VERIFIED sandbox |
+| Highlight scoring/threshold on REAL gameplay | NOT VERIFIED ON PHONE |

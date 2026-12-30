@@ -1141,3 +1141,8 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - Every clip in /api/clips now carries `ups` (per platform: done / waiting / failed / cancelled); Clips tab shows "✅ YT upload ho gayi · ⏳ IG queue mein (time)".
 - Home: CANCELLED uploads (MAPPING_REMOVED) no longer shown as warnings; doctor no longer says "file gayab" for sources our auto-delete removed on purpose.
 - Clip spec received (common queue across sources, multi-signal highlight score + window, score threshold, per-platform formats): queue alternation r159 VERIFIED; moments-only + threshold r155 VERIFIED; multi-signal modules src/analysis/*, contentdetect, momenttype exist. NOT VERIFIED ON PHONE.
+
+## r162 — SEO/engagement + audit of selection
+- platformmeta.ts: engagement prompt (like/comment/share/subscribe/follow, honest, hinglish/en) on YouTube, Instagram, TikTok, X/Threads; new native packages for x, threads, linkedin, snapchat, reddit (X ≤280). test/r162_native_cta.test.ts.
+- Home warns when a video sits Unlisted/private long after its slot (unlisted = no views).
+- Audit (no code change, existing tests): common queue alternation (r159 test/r159_source_turns), threshold: classic selector `score>=minScore` + moments `mo.score>=minScore` + quality gate (test/analysis flat→0 clips, moment_detector no-arc→REJECTED), signals audio energy+motion+scenes+silence+transcript+external in analyzer.ts. Classic selector and moment engine are NOT duplicates: moments only ADD EXCEPTIONAL/STRONG windows the classic one missed. All VERIFIED on synthetic data only; real gameplay quality NOT VERIFIED ON PHONE. Views cannot be guaranteed by code.

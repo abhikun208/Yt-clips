@@ -24,6 +24,8 @@ test('r160: Home groups waiting uploads into one line; storage auto-delete endpo
     assert.ok(ups.some((u: any) => u.platform === 'facebook_reels' && u.kind === 'done') && ups.some((u: any) => u.platform === 'instagram_reels' && u.kind === 'waiting'), 'per-platform upload truth on every clip');
     { const { whyReport } = await import('../src/diagnose.ts'); const { testConfig } = await import('./helpers.ts'); const cfg = testConfig(); const miss = () => whyReport(st, cfg).filter((x) => /file gayab/.test(x.text)).length;
       assert.equal(miss(), 1, 'a really missing file is still reported'); st.exec(`INSERT INTO kv(k,v) VALUES ('local:pruned:1','x')`); assert.equal(miss(), 0, 'our own auto-delete is not an error'); }
+    st.exec(`INSERT INTO uploads(clip_id,platform,idempotency_key,state,scheduled_at) VALUES (1,'youtube_shorts','ku','UNLISTED_VERIFIED',datetime('now','-5 hours'))`);
+    const t2 = await (await fetch(`${base}/api/todo`, { headers: auth })).json() as { items: { text: string }[] }; assert.ok(t2.items.some((i) => /Unlisted\/private hain/.test(i.text)), 'overdue unlisted video is flagged');
     const g = await (await fetch(`${base}/api/storage/auto-delete`, { headers: auth })).json() as { freeAfterRender: boolean; sources: unknown[] };
     assert.equal(g.freeAfterRender, true); assert.ok(Array.isArray(g.sources));
     const p = await fetch(`${base}/api/storage/auto-delete`, { method: 'POST', headers: auth, body: '{}' }); assert.equal(p.status, 200);
