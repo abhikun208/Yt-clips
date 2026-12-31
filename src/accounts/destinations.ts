@@ -52,14 +52,16 @@ export function syncDestinations(store: Store, cfg: Config): void {
   }
   for (const [id, slugs] of byChan) if (slugs.length > 1) store.exec(`UPDATE destinations SET meta_json=json_set(meta_json,'$.duplicateSlugs',json(?)) WHERE id=?`, JSON.stringify(slugs.slice(1)), id);
   // Meta: every Page (and its Instagram) from any Meta login; per-channel overrides say which channel publishes where
-  const mp = rd<{ pages?: { id: string; name: string; ig_user_id: string | null }[] }>(cfg, 'meta-pages'); const assigned = new Map<string, string>(); const igAssigned = new Map<string, string>();
+  const mp = rd<{ pages?: { id: string; name: string; ig_user_id: string | null; ig_username?: string | null }[] }>(cfg, 'meta-pages'); const assigned = new Map<string, string>(); const igAssigned = new Map<string, string>();
   for (const ch of listChannels(store, true)) { const f = rd<{ page_id?: string }>(cfg, `facebook-${ch.slug}`); if (f?.page_id) assigned.set(f.page_id, ch.slug); const i = rd<{ ig_user_id?: string }>(cfg, `instagram-${ch.slug}`); if (i?.ig_user_id) igAssigned.set(i.ig_user_id, ch.slug); }
   const defFb = rd<{ page_id?: string; page_name?: string; access_token?: string }>(cfg, 'facebook'); const defIg = rd<{ ig_user_id?: string; access_token?: string }>(cfg, 'instagram');
   const pages = [...(mp?.pages ?? [])]; if (defFb?.access_token && defFb.page_id && !pages.some((p) => p.id === defFb.page_id)) pages.push({ id: defFb.page_id, name: defFb.page_name ?? `Page ${defFb.page_id}`, ig_user_id: null });
+  const gone = (id: string) => !!store.get('SELECT 1 FROM kv WHERE k=?', `dest:removed:${id}`);
   for (const p of pages) {
+    if (gone(`fb:${p.id}`) && !assigned.has(p.id)) continue; // explicitly re-assigning the Page to a channel (assignMetaPage) brings it back
     const slug = assigned.get(p.id) ?? (defFb?.page_id === p.id ? MAIN_SLUG : null);
     upsert(store, { id: `fb:${p.id}`, platform: 'facebook', externalId: p.id, name: p.name, channelSlug: slug, secretRef: mp?.pages?.some((x) => x.id === p.id) ? `meta-pages#${p.id}` : 'facebook', status: 'connected' }); mark(`fb:${p.id}`);
-    if (p.ig_user_id) { upsert(store, { id: `ig:${p.ig_user_id}`, platform: 'instagram', externalId: p.ig_user_id, name: `${p.name} (Instagram)`, channelSlug: igAssigned.get(p.ig_user_id) ?? (defIg?.ig_user_id === p.ig_user_id ? MAIN_SLUG : null), secretRef: `meta-pages#${p.id}`, status: 'connected', meta: { pageId: p.id } }); mark(`ig:${p.ig_user_id}`); }
+    if (p.ig_user_id) { upsert(store, { id: `ig:${p.ig_user_id}`, platform: 'instagram', externalId: p.ig_user_id, name: `${p.ig_username ? '@' + p.ig_username : p.name} (Instagram)`, channelSlug: igAssigned.get(p.ig_user_id) ?? (defIg?.ig_user_id === p.ig_user_id ? MAIN_SLUG : null), secretRef: `meta-pages#${p.id}`, status: 'connected', meta: { pageId: p.id } }); mark(`ig:${p.ig_user_id}`); }
   }
   if (defIg?.access_token && defIg.ig_user_id && !seen.has(`ig:${defIg.ig_user_id}`)) { upsert(store, { id: `ig:${defIg.ig_user_id}`, platform: 'instagram', externalId: defIg.ig_user_id, name: `Instagram ${defIg.ig_user_id}`, channelSlug: MAIN_SLUG, secretRef: 'instagram', status: 'connected' }); mark(`ig:${defIg.ig_user_id}`); }
   // TikTok: default secret + every registered tiktok-<openId> secret
@@ -77,7 +79,7 @@ export function syncDestinations(store: Store, cfg: Config): void {
 
 export function listDestinations(store: Store, cfg: Config): Destination[] {
   syncDestinations(store, cfg);
-  return store.all<Row>('SELECT * FROM destinations ORDER BY platform, created_at, id').map((r) => {
+  return store.all<Row>("SELECT * FROM destinations d WHERE NOT EXISTS (SELECT 1 FROM channels c WHERE c.slug=d.channel_slug AND c.archived=1) ORDER BY platform, created_at, id").map((r) => {
     const meta = JSON.parse(r.meta_json || '{}') as { duplicateSlugs?: string[] };
     const last = store.get<{ t: string | null }>(`SELECT MAX(updated_at) AS t FROM uploads WHERE state IN ('PUBLISHED','ANALYTICS_WAIT','ANALYZING','LEARNING','NEXT_CYCLE') AND (destination_id=? OR (destination_id IS NULL AND platform IN (?,?) AND channel_id=(SELECT id FROM channels WHERE slug=?)))`, r.id, ...(r.platform === 'youtube' ? ['youtube_shorts', 'youtube'] : [r.platform === 'facebook' ? 'facebook_reels' : r.platform === 'instagram' ? 'instagram_reels' : 'tiktok', '-']), r.channel_slug ?? '')?.t ?? null;
     return { id: r.id, platform: r.platform as DestPlatform, externalId: r.external_id, name: r.name, thumb: r.thumb, channelSlug: r.channel_slug, secretRef: r.secret_ref.replace(/#.*/, ''), status: r.status as DestStatus, enabled: !!r.enabled, lastUploadAt: last, verifiedAt: (meta as { verifiedAt?: string }).verifiedAt ?? null, createdAt: r.created_at, warnings: meta.duplicateSlugs?.length ? [`Ye YouTube channel ${meta.duplicateSlugs.length + 1} jagah connected hai (${meta.duplicateSlugs.join(', ')}) — ek hi rakho`] : [] };
@@ -128,6 +130,7 @@ export function disconnectDestination(store: Store, cfg: Config, id: string): vo
     else { const ig = (mp?.pages ?? []).find((p) => p.id === pid)?.ig_user_id; if (ig) { for (const ch of listChannels(store, true)) if (rd<{ page_token?: string; ig_user_id?: string }>(cfg, `instagram-${ch.slug}`)?.ig_user_id === ig) sec.delete(`instagram-${ch.slug}`); } }
   }
   store.exec(`UPDATE destinations SET status='disconnected', updated_at=datetime('now') WHERE id=?`, id); store.logState('destination', 0, null, 'disconnected', id);
+  if (r.platform === 'facebook' || r.platform === 'instagram') store.exec(`INSERT INTO kv(k,v) VALUES (?, '1') ON CONFLICT(k) DO NOTHING`, `dest:removed:${id}`); // r165: owner removed it on purpose - a later Meta re-login that lists the same Page must not bring it back by itself
   // this account's routes become inactive (routeVerdict/routeDiagnostics check its status) and resume by themselves on reconnect; every other route is untouched
   syncDestinations(store, cfg);
 }

@@ -65,7 +65,7 @@ export function sweepSources(store: Store, cfg: Config): { freed: number; mb: nu
       const allDone = true; /* r160 (owner): processing finished = source deleted; finished shorts do not need it, re-render re-downloads it */
       const mbv = statSync(v.path).size / 1048576; rmSync(v.path, { force: true });
       store.exec(`INSERT INTO kv(k,v) VALUES(?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v`, `local:pruned:${v.id}`, new Date().toISOString());
-      info(`Source cleaned up after publish: ${v.path.split(sep).pop()}`, { video: v.id, freedMb: Math.round(mbv), reason: allDone ? 'all clips published/finished' : `no activity for ${keep} days` }); freed++; mb += mbv;
+      info(`Source cleaned up after publish: ${v.path.split(sep).pop()}`, { video: v.id, freedMb: Math.round(mbv), reason: 'analysis + render finished - source file no longer needed (it is downloaded again only if a re-render needs it)' }); freed++; mb += mbv;
     } catch (e) { info('source cleanup skipped (disk/file error), retry next cycle', { video: v.id, err: (e as Error).message }); }
   }
   return { freed, mb: Math.round(mb) };

@@ -229,3 +229,5 @@
 - [ ] Phone: confirm Anime Akkio routes after heal; Gemini/Groq key health; Termux profiling.
 - [x] r131: job engine view (7 states, error class, next retry), visual duplicate guard, Sources + log search, token lifecycle test.
 - [ ] Not done: PUBLIC_URL vs OAuth relay split, mobile UI pass, per-source route diagnostics panel, legacy srcMapLoad cleanup (opts undefined).
+
+- [r165] Phone: git pull + restart; check Accounts shows IG @username and Akkio stays gone; Instagram needs PUBLIC_URL/tunnel (NOT VERIFIED); pinned comment must be pinned by owner on YouTube.

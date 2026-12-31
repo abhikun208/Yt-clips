@@ -1156,3 +1156,10 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 ## r164 — metadata self-tuning
 - src/seo/autotune.ts: (1) polishPackage runs on every platform package right before upload (junk title suffix, duplicate/junk hashtags, hashtag + title limits, X ≤280); (2) CTA styles full/ask/none rotate per platform (sticky per clip, kv `meta:arm:<clip>:<platform>`); after ≥48 h real views per style are compared (collectObservations); a style becomes default (80% exploit / 20% explore) only when every style has ≥4 measured videos and best ≥1.2× runner-up. Otherwise "NO EVIDENCE YET".
 - Surfaces: GET /api/meta-learning, CLI `meta-learning`, Home info line when a winner exists. test/r164_autotune.test.ts. NOT VERIFIED ON PHONE; needs real analytics (YouTube analytics provider / IG insights) to produce evidence - takes days.
+
+## r165 (Dec 31)
+- Removed channel stays removed: `healDanglingChannels` switches its routes OFF instead of restoring it; removed FB Pages deny-listed; archived-channel accounts hidden. (VERIFIED sandbox)
+- Instagram accounts show real `@username` (Graph `instagram_business_account{username}`, auto-refresh every 12 h). (VERIFIED sandbox with mock Graph; NOT VERIFIED ON PHONE)
+- Comments: friendly Hinglish/English/emoji comments = praise (auto-reply eligible), feedback only for real suggestions; replies varied, human tone. Auto-post still needs config.json gates (default OFF).
+- Auto-delete: `storage.autoCleanup` now default ON on every device (was Termux-detection only); sweep log reason fixed; `/api/storage/auto-delete` returns folder sizes (MB). Duplicate YouTube source (same video, any URL form) = one source (test).
+- `pinComment()` per-platform first-comment text (YouTube API cannot pin: owner pins manually).

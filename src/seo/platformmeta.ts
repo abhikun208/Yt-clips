@@ -78,3 +78,19 @@ export function nativeMeta(platform: string, i: NativeIn): NativeOut {
     default: return { title: i.title, description: i.description, hashtags: tags };
   }
 }
+
+/** r165: first/pinned-comment text per platform (a friendly question that starts replies; the algorithm rewards comments).
+ *  YouTube's API cannot PIN a comment - we can post it (gated) but pinning stays one tap by the owner. */
+export function pinComment(platform: string, i: { title: string; language?: string }): string {
+  const hi = /^(hi|hinglish)/i.test(i.language ?? 'hi'); const t = strip(i.title).slice(0, 60);
+  const q = hi
+    ? ['Aapko is clip ka sabse mazedaar moment kaunsa laga? 👇', 'Agli clip kis moment ki chahiye? Comment me batao 👇', 'Kya aap bhi aisa karte? Sach batana 😄']
+    : ['Which moment was your favourite? 👇', 'What should the next clip be? Tell me below 👇', 'Would you have done the same? 😄'];
+  const k = (t.length + platform.length) % q.length;
+  switch (platform) {
+    case 'youtube_shorts': case 'youtube': return `📌 ${q[k]}\n${hi ? 'Roz naye clips ke liye Subscribe karo 🔔' : 'Subscribe for a new clip every day 🔔'}`;
+    case 'instagram': case 'facebook': return `${q[k]}\n${hi ? 'Follow karo - roz naya clip 🔥' : 'Follow for daily clips 🔥'}`;
+    case 'tiktok': case 'snapchat': return q[k];
+    default: return q[k];
+  }
+}

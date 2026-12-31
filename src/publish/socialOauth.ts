@@ -103,7 +103,7 @@ export async function checkAppCreds(cfg: Config, app: SocialApp): Promise<{ stat
   } catch (e) { return { status: 'unknown', message: (e as Error).message.slice(0, 120) }; }
 }
 
-interface MetaPage { id: string; name: string; access_token: string; ig_user_id: string | null; ut?: string }
+interface MetaPage { id: string; name: string; access_token: string; ig_user_id: string | null; ig_username?: string | null; ut?: string }
 export async function handleCallback(store: Store, cfg: Config, app: SocialApp, q: { code?: string | null; state?: string | null; error?: string | null }, base: string): Promise<{ connected: string[]; note?: string }> {
   if (q.error) throw new Error(`oauth: ${q.error}`.slice(0, 100)); if (!q.code || !q.state) throw new Error('invalid: missing code/state');
   takeState(store, q.state, app); const c = appCreds(cfg, app)!; const sec = secretsOf(cfg); const ru = redirectUri(base, app);
@@ -119,8 +119,8 @@ export async function handleCallback(store: Store, cfg: Config, app: SocialApp, 
   const t1 = await getJ(`${graph()}/oauth/access_token?${new URLSearchParams({ client_id: c.id, redirect_uri: ru, client_secret: c.secret, code: q.code })}`);
   let user = String(t1.access_token ?? ''); if (!user) throw new Error('oauth: no access_token from Facebook');
   try { const t2 = await getJ(`${graph()}/oauth/access_token?${new URLSearchParams({ grant_type: 'fb_exchange_token', client_id: c.id, client_secret: c.secret, fb_exchange_token: user })}`); if (t2.access_token) user = t2.access_token; } catch { /* keep short-lived token; analytics still works until it expires */ }
-  const pages = await getJ(`${graph()}/me/accounts?${new URLSearchParams({ fields: 'id,name,access_token,instagram_business_account', access_token: user })}`);
-  type PageRow = { id: string; name: string; access_token: string; instagram_business_account?: { id: string } };
+  const pages = await getJ(`${graph()}/me/accounts?${new URLSearchParams({ fields: 'id,name,access_token,instagram_business_account{id,username}', access_token: user })}`);
+  type PageRow = { id: string; name: string; access_token: string; instagram_business_account?: { id: string; username?: string } };
   const list = (pages.data ?? []) as PageRow[];
   // ONE login -> ALL Pages: /me/accounts is paged (25 per page); follow paging.next (same Graph host only) so no asset the person ticked is lost
   for (let nx = (pages.paging as { next?: string } | undefined)?.next, n = 0; nx && n < 8 && nx.startsWith(graph()); n++) { const more = await getJ(nx); for (const pg3 of (more.data ?? []) as PageRow[]) if (!list.some((x) => x.id === pg3.id)) list.push(pg3); nx = (more.paging as { next?: string } | undefined)?.next; }
@@ -130,7 +130,7 @@ export async function handleCallback(store: Store, cfg: Config, app: SocialApp, 
     try {
       const biz = await getJ(`${graph()}/me/businesses?${new URLSearchParams({ fields: 'id', limit: '25', access_token: user })}`);
       for (const b of ((biz.data ?? []) as { id: string }[]).slice(0, 10)) for (const edge of ['owned_pages', 'client_pages']) {
-        try { const r = await getJ(`${graph()}/${encodeURIComponent(b.id)}/${edge}?${new URLSearchParams({ fields: 'id,name,access_token,instagram_business_account', limit: '50', access_token: user })}`); for (const pg2 of (r.data ?? []) as PageRow[]) if (pg2.id && pg2.access_token && !list.some((x) => x.id === pg2.id)) list.push(pg2); } catch { /* this edge is not readable for this business */ }
+        try { const r = await getJ(`${graph()}/${encodeURIComponent(b.id)}/${edge}?${new URLSearchParams({ fields: 'id,name,access_token,instagram_business_account{id,username}', limit: '50', access_token: user })}`); for (const pg2 of (r.data ?? []) as PageRow[]) if (pg2.id && pg2.access_token && !list.some((x) => x.id === pg2.id)) list.push(pg2); } catch { /* this edge is not readable for this business */ }
       }
     } catch { /* no business access: fall through */ }
   }
@@ -139,7 +139,7 @@ export async function handleCallback(store: Store, cfg: Config, app: SocialApp, 
     try {
       const dbg = await getJ(`${graph()}/debug_token?${new URLSearchParams({ input_token: user, access_token: `${c.id}|${c.secret}` })}`);
       const ids = new Set<string>(); for (const g of (dbg?.data?.granular_scopes ?? []) as { scope?: string; target_ids?: string[] }[]) if (/^(pages_|instagram_basic|read_insights)/.test(g.scope ?? '')) for (const t of g.target_ids ?? []) if (/^\d{5,30}$/.test(t)) ids.add(t);
-      tickedIds = ids.size; for (const id of [...ids].slice(0, 25)) { try { const pg1 = await getJ(`${graph()}/${id}?${new URLSearchParams({ fields: 'id,name,access_token,instagram_business_account', access_token: user })}`) as PageRow; if (pg1.id && pg1.access_token) list.push(pg1); } catch { /* an id that is an Instagram account or not readable: skip */ } }
+      tickedIds = ids.size; for (const id of [...ids].slice(0, 25)) { try { const pg1 = await getJ(`${graph()}/${id}?${new URLSearchParams({ fields: 'id,name,access_token,instagram_business_account{id,username}', access_token: user })}`) as PageRow; if (pg1.id && pg1.access_token) list.push(pg1); } catch { /* an id that is an Instagram account or not readable: skip */ } }
     } catch { /* fall through to the clear message below */ }
   }
   if (!list.length) { let granted = 'unknown'; try { const pm = await getJ(`${graph()}/me/permissions?${new URLSearchParams({ access_token: user })}`); granted = ((pm.data ?? []) as { permission: string; status: string }[]).filter((x) => x.status === 'granted').map((x) => x.permission).join(',') || 'none'; } catch { /* keep unknown */ } const diag = await metaDiag(user, c).catch(() => 'diag unavailable'); throw new Error(`oauth: no Facebook Page found for this login (granted permissions: ${granted}; assets ticked in dialog: ${tickedIds < 0 ? 'unknown' : tickedIds}; meta says: ${diag})`); }
@@ -147,7 +147,7 @@ export async function handleCallback(store: Store, cfg: Config, app: SocialApp, 
   const pg = list.find((p) => p.instagram_business_account) ?? list[0]!; const connected = ['facebook'];
   // MERGE, never replace: a second Meta login (another person / another Page set) adds its Pages; Pages seen before stay, refreshed when returned again.
   const prev = (() => { try { return sec.read<{ pages?: MetaPage[] }>('meta-pages'); } catch { return null; } })();
-  const fresh: MetaPage[] = list.map((p) => ({ id: p.id, name: p.name, access_token: p.access_token, ig_user_id: p.instagram_business_account?.id ?? null, ut: user }));
+  const fresh: MetaPage[] = list.map((p) => ({ id: p.id, name: p.name, access_token: p.access_token, ig_user_id: p.instagram_business_account?.id ?? null, ig_username: p.instagram_business_account?.username ?? null, ut: user }));
   const keep = (prev?.pages ?? []).filter((o) => !fresh.some((n) => n.id === o.id));
   sec.write('meta-pages', { pages: [...keep, ...fresh], user_token: user, perms, connected_at: new Date().toISOString() });
   // the default Facebook/Instagram account is only set when none exists, or refreshed when this login returns that same Page; another account is never overwritten
@@ -199,4 +199,13 @@ export function assignMetaPage(cfg: Config, slug: string, pageId: string): { pag
   sec.write(`facebook-${slug}`, { access_token: pg.access_token, page_id: pg.id, page_name: pg.name, perms: d?.perms ?? [], connected_at: new Date().toISOString() });
   if (pg.ig_user_id) sec.write(`instagram-${slug}`, { access_token: pg.ut ?? d?.user_token ?? pg.access_token, page_token: pg.access_token, ig_user_id: pg.ig_user_id, perms: d?.perms ?? [], connected_at: new Date().toISOString() }); else sec.write(`instagram-${slug}`, {});
   return { page: pg.name, instagram: !!pg.ig_user_id };
+}
+
+/** r165: the Instagram account's REAL @username (owner: "mera naam nahi aa raha, Anime Akkio dikha raha hai" - the label used the Facebook Page name). Fills it in for pages connected before; at most once per 12 h, never throws. */
+export async function refreshIgUsernames(cfg: Config): Promise<number> {
+  let n = 0; try {
+    const sec = secretsOf(cfg); const d = sec.read<{ pages?: MetaPage[] }>('meta-pages'); if (!d?.pages?.length) return 0;
+    for (const pg of d.pages) { if (!pg.ig_user_id || pg.ig_username) continue; try { const r = await getJ(`${graph()}/${encodeURIComponent(pg.ig_user_id)}?${new URLSearchParams({ fields: 'username', access_token: pg.access_token })}`) as { username?: string }; if (r?.username) { pg.ig_username = r.username; n++; } } catch { /* token without instagram_basic: keep the page name */ } }
+    if (n) sec.write('meta-pages', d);
+  } catch { /* advisory */ } return n;
 }

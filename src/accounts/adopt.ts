@@ -12,16 +12,16 @@ export interface AdoptRow { pageId: string; pageName: string; accounts: string[]
  * Additive only: never deletes or re-assigns an account that already has a channel; dry-run unless apply.
  */
 /** An account whose saved mapping says channel "anime-akkio" while the DB has no such channel (fresh clone / restored secrets but new DB): recreate that channel under the SAME slug so the saved mapping and the routes work again. Additive; the existing channel rows are untouched. */
-export function healDanglingChannels(store: Store, apply: boolean): { slug: string; name: string; created: boolean }[] {
+export function healDanglingChannels(store: Store, apply: boolean): { slug: string; name: string; created: boolean; disabledRoutes?: number }[] {
   const rows = store.all<{ slug: string; platform: string; name: string }>(`SELECT d.channel_slug slug, d.platform, d.name FROM destinations d WHERE d.platform IN ('facebook','instagram') AND d.enabled=1 AND d.status!='disconnected' AND COALESCE(d.channel_slug,'')<>'' AND NOT EXISTS (SELECT 1 FROM channels c WHERE c.slug=d.channel_slug)`);
   const by = new Map<string, { name: string; plats: Set<string> }>();
   for (const r of rows) { const e = by.get(r.slug) ?? { name: r.name.replace(/ \(Instagram\)$/, ''), plats: new Set<string>() }; e.plats.add(r.platform === 'facebook' ? 'facebook_reels' : 'instagram_reels'); by.set(r.slug, e); }
-  const out: { slug: string; name: string; created: boolean }[] = [];
-  // ARCHIVED channel still referenced by a live route: every router check uses non-archived channels only, so it reported "no channel with that slug exists"
-  // while the row was right there (nothing recreated it either - the slug is taken). Un-archive it (reversible, keeps id/slug/config; no duplicate channel).
-  for (const r of store.all<{ slug: string; name: string }>(`SELECT DISTINCT c.slug, c.name FROM channels c JOIN destinations d ON d.channel_slug=c.slug AND d.enabled=1 AND d.status!='disconnected' JOIN source_routes r ON r.account_id=d.id AND r.enabled=1 WHERE c.archived=1`)) {
-    if (apply) { try { store.exec('UPDATE channels SET archived=0 WHERE slug=? AND archived=1', r.slug); out.push({ slug: r.slug, name: r.name, created: false, unarchived: true } as { slug: string; name: string; created: boolean }); } catch { /* next tick */ } }
-    else out.push({ slug: r.slug, name: r.name, created: false, unarchived: false } as { slug: string; name: string; created: boolean });
+  const out: { slug: string; name: string; created: boolean; disabledRoutes?: number }[] = [];
+  // r165 (owner: "Akkio channel hatane ke baad bhi automatically wapas aa jaata hai"): a channel the owner ARCHIVED stays removed - routes still pointing at it are
+  // switched OFF (nothing deleted, account stays connected). Only a channel row that is MISSING altogether (fresh clone / lost DB) is recreated below.
+  for (const r of store.all<{ id: string; slug: string; name: string; n: number }>(`SELECT d.id, c.slug, c.name, (SELECT count(*) FROM source_routes x WHERE x.account_id=d.id AND x.enabled=1) n FROM channels c JOIN destinations d ON d.channel_slug=c.slug AND d.enabled=1 AND d.status!='disconnected' WHERE c.archived=1 AND EXISTS (SELECT 1 FROM source_routes x WHERE x.account_id=d.id AND x.enabled=1)`)) {
+    if (apply) { try { store.exec('UPDATE source_routes SET enabled=0 WHERE account_id=? AND enabled=1', r.id); } catch { /* next tick */ } }
+    out.push({ slug: r.slug, name: r.name, created: false, disabledRoutes: r.n });
   }
   for (const [slug, e] of by) {
     const name = (e.name.length >= 2 ? e.name : slug).slice(0, 60); let created = false;

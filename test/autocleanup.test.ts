@@ -24,7 +24,8 @@ const mkv = (s: Store, path: string, kind = 'youtube_video', chan = 0) => {
 test('autoCleanup: source deleted only when every clip is PUBLISHED (or QC-failed); review-waiting clips keep it; local uploads and foreign files are never touched', async () => {
   const cfg = testConfig(); const s = new Store(cfg.dbPath); mkdirSync(cfg.dirs.sources, { recursive: true });
   const f = join(cfg.dirs.sources, 'a.mp4'); await makeFixture(f, 20); const { vid, up } = mkv(s, f);
-  assert.deepEqual(sweepSources(s, cfg), { freed: 0, mb: 0 }); assert.ok(existsSync(f), 'autoCleanup off (not a phone): nothing happens');
+  assert.equal(cfg.storage.autoCleanup, true, 'r165: auto-delete is ON by default on every device'); cfg.storage.autoCleanup = false;
+  assert.deepEqual(sweepSources(s, cfg), { freed: 0, mb: 0 }); assert.ok(existsSync(f), 'autoCleanup explicitly off: nothing happens');
   cfg.storage.autoCleanup = true; enqueue(s, 'analyze', 'analyze:' + vid); assert.equal(sweepSources(s, cfg).freed, 0); assert.ok(existsSync(f), 'a job is still running for this video'); s.exec(`DELETE FROM jobs`);
   s.exec(`UPDATE uploads SET state='PUBLISHED' WHERE id=?`, up); enqueue(s, 'render', 'render:999'); // unrelated job must not matter
   const r = sweepSources(s, cfg); assert.equal(r.freed, 1); assert.ok(!existsSync(f)); assert.ok(s.get('SELECT 1 FROM kv WHERE k=?', `local:pruned:${vid}`));
