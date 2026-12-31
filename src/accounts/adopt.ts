@@ -19,9 +19,19 @@ export function healDanglingChannels(store: Store, apply: boolean): { slug: stri
   const out: { slug: string; name: string; created: boolean; disabledRoutes?: number }[] = [];
   // r165 (owner: "Akkio channel hatane ke baad bhi automatically wapas aa jaata hai"): a channel the owner ARCHIVED stays removed - routes still pointing at it are
   // switched OFF (nothing deleted, account stays connected). Only a channel row that is MISSING altogether (fresh clone / lost DB) is recreated below.
-  for (const r of store.all<{ id: string; slug: string; name: string; n: number }>(`SELECT d.id, c.slug, c.name, (SELECT count(*) FROM source_routes x WHERE x.account_id=d.id AND x.enabled=1) n FROM channels c JOIN destinations d ON d.channel_slug=c.slug AND d.enabled=1 AND d.status!='disconnected' WHERE c.archived=1 AND EXISTS (SELECT 1 FROM source_routes x WHERE x.account_id=d.id AND x.enabled=1)`)) {
-    if (apply) { try { store.exec('UPDATE source_routes SET enabled=0 WHERE account_id=? AND enabled=1', r.id); } catch { /* next tick */ } }
-    out.push({ slug: r.slug, name: r.name, created: false, disabledRoutes: r.n });
+  // r166: an archived channel that still has CONNECTED Facebook/Instagram accounts (owner removed the YouTube side) is turned into a hidden "youtube removed" container:
+  // the accounts + their routes keep working (r165 wrongly switched them off). Routes that r165 disabled are re-enabled once (kv marker).
+  for (const r of store.all<{ id: string; slug: string; name: string; cfg: string; cid: number }>(`SELECT DISTINCT c.id cid, c.slug, c.name, c.config_json cfg, d.id FROM channels c JOIN destinations d ON d.channel_slug=c.slug AND d.platform IN ('facebook','instagram') AND d.enabled=1 AND d.status!='disconnected' WHERE c.archived=1`)) {
+    let n = 0;
+    if (apply) {
+      try {
+        const cfg = JSON.parse(r.cfg || '{}') as { ytRemoved?: boolean; platforms?: string[] }; cfg.ytRemoved = true; cfg.platforms = (cfg.platforms ?? []).filter((x) => x !== 'youtube_shorts');
+        store.exec('UPDATE channels SET archived=0, config_json=? WHERE id=?', JSON.stringify(cfg), r.cid);
+        const k = `heal:reenabled:${r.id}`;
+        if (!store.get('SELECT 1 FROM kv WHERE k=?', k)) { n = store.exec(`UPDATE source_routes SET enabled=1 WHERE account_id=? AND enabled=0`, r.id).changes ?? 0; store.exec(`INSERT INTO kv(k,v) VALUES(?,'1') ON CONFLICT(k) DO NOTHING`, k); }
+      } catch { /* next tick */ }
+    }
+    out.push({ slug: r.slug, name: r.name, created: false, disabledRoutes: -n });
   }
   for (const [slug, e] of by) {
     const name = (e.name.length >= 2 ? e.name : slug).slice(0, 60); let created = false;

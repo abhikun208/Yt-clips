@@ -24,7 +24,7 @@ test('r165: a removed Page / archived channel does not come back by itself (re-l
   disconnectDestination(s, cfg, 'fb:P1'); sec.write('meta-pages', pages); // owner removed it; Meta login later returns the same Pages
   syncDestinations(s, cfg); assert.ok(!listDestinations(s, cfg).some((d) => d.id === 'fb:P1' && d.status === 'connected'), 'removed Page stays removed after re-login'); assert.ok(listDestinations(s, cfg).some((d) => d.id === 'fb:P2' && d.status === 'connected'), 'other Pages unaffected');
   s.exec(`INSERT INTO channels(slug,name,profile,config_json,archived) VALUES ('keep','Keep','general','{}',1)`); sec.write('facebook-keep', { page_id: 'P2', access_token: 't2', page_name: 'Keep Me' });
-  assert.ok(!listDestinations(s, cfg).some((d) => d.id === 'fb:P2'), 'accounts of an archived channel are not listed'); s.close();
+  assert.ok(listDestinations(s, cfg).some((d) => d.id === 'fb:P2'), 'r166: accounts are never hidden because a channel was removed'); s.close();
 });
 
 test('r165: friendly human comments are PRAISE (auto-replyable), only real suggestions are feedback; replies are varied, human and mirror the commenter', async () => {

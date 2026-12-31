@@ -57,7 +57,7 @@ export function nativeMeta(platform: string, i: NativeIn): NativeOut {
       const kw = (i.keywords ?? []).find((k) => !isJunkTopic(k) && !base.toLowerCase().includes(k.toLowerCase())); return { title: cut(kw && base.length + kw.length + 3 <= 70 ? `${base} | ${kw}` : base, 70), description: lines.join('\n'), hashtags: h };
     }
     case 'instagram_reels': { // hook first, emoji break, short body, 3 niche + 2 broad hashtags, alt text
-      const nic = tags.filter((t) => t.length >= 6).slice(0, 4); const h = uniq([...nic, '#reels', '#explore']).slice(0, 5); const cap = [cut(ss.slice(hook === ss[0] ? 1 : 0, 3).join(' ') || body || base, 220)];
+      const nic = tags.filter((t) => t.length >= 4).slice(0, 4); const h = uniq([...nic, '#reels', '#explore']).slice(0, 5); const cap = [cut(ss.slice(hook === ss[0] ? 1 : 0, 3).join(' ') || body || base, 220)];
       return { title: cut(hook, 90), description: [hook, '', ...cap.filter((x) => x && x !== hook), '', cta(i.language, 'ig', i.ctaArm), '', h.join(' ')].join('\n').replace(/\n{3,}/g, '\n\n'), hashtags: h, altText: cut(`${base}. ${(i.keywords ?? []).slice(0, 4).join(', ')}`.trim(), 200) };
     }
     case 'facebook_reels': { // engagement question as the title, story description, 1-2 hashtags

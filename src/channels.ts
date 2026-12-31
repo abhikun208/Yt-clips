@@ -12,6 +12,8 @@ export interface ChannelConfig {
   /** channel automation: preferred clip length bucket, clips per video (0 = unlimited), how often to look for new uploads, and the 0-100 viral score an auto-queued clip needs */ clipLength?: 'u30' | '30-60' | '60-90' | '90-180'; maxClips?: number; checkEveryHours?: 6 | 12 | 24 | 168; minViral?: number;
   facecam?: { x: number; y: number; w: number; h: number }; killfeed?: true | { x: number; y: number; w: number; h: number }; translateTo?: 'en' | 'hi' | 'hinglish' | 'auto' | 'original'; /** English speech -> natural Hindi voice-over (neural TTS) on the finished clip: auto (default) | off | hi */ dubTo?: 'auto' | 'off' | 'hi'; dubVoice?: string; cta?: string; disclaimer?: string; narration?: boolean; vocabulary?: string[]; effects?: 'clean' | 'full'; layout?: 'auto' | 'gamer_stack' | 'facecam_top' | 'split_gameplay';
   contentProfile?: ContentProfile;
+  /** r166: the owner removed the YouTube side of this channel but its Facebook/Instagram accounts are still connected - the row stays (they need a channel to schedule under) but is hidden from the Channels cards */
+  ytRemoved?: boolean;
 }
 export interface Channel { id: number; slug: string; name: string; profile: 'general' | 'gaming'; config: ChannelConfig; archived: boolean }
 export const MAIN_SLUG = 'main';
@@ -100,6 +102,7 @@ export function updateChannel(store: Store, id: number, v: { name?: string; prof
     if (!others) throw new Error('invalid: pehle dusra channel banao - akela channel hata nahi sakte');
     if (used) throw new Error(`invalid: is channel par ${used} source chal rahe hain - pehle unhe dusre channel par karo ya hata do`);
   }
+  if (v.archived && cur.slug !== MAIN_SLUG && softRemoveIfAccounts(store, cur.slug, cfg)) { store.exec('UPDATE channels SET config_json=? WHERE id=?', JSON.stringify(cfg), id); store.logState('channel', id, null, 'youtube-removed', name); return getChannel(store, id); }
   store.exec('UPDATE channels SET name=?, profile=?, config_json=?, archived=? WHERE id=?', name, profile, JSON.stringify(cfg), v.archived === undefined ? (cur.archived ? 1 : 0) : v.archived ? 1 : 0, id);
   store.logState('channel', id, null, 'updated', name); return getChannel(store, id);
 }
@@ -117,3 +120,13 @@ export function channelOfClip(store: Store, clipId: number): Channel {
 export const scheduleFor = (cfg: Config, ch: Channel, platform?: string): SchedConfig => { const { platforms, ...own } = ch.config.schedule ?? {}; const m = { ...cfg.schedule, ...own, ...(platform ? (platforms?.[platform] ?? {}) : {}) }; const ownerHours = (platform ? (platforms?.[platform] as { baselineHours?: number[] } | undefined)?.baselineHours : undefined) ?? (own as { baselineHours?: number[] }).baselineHours; /* r158 (owner): the posting hours the owner set ARE the posts per day - an old saved 'max 3' can only raise, never cut them */ return Array.isArray(ownerHours) ? { ...m, perDayCap: Math.max(m.perDayCap, ownerHours.length) } : m; };
 /** Secret-store name for a channel's YouTube token. `main` keeps the legacy name `youtube` (existing connections keep working). */
 export const ytSecretName = (ch: Pick<Channel, 'slug'>) => (ch.slug === MAIN_SLUG ? 'youtube' : `youtube-${ch.slug}`);
+
+/** r166 (owner Dec 31: "YouTube channel hataya to Facebook/Instagram bhi hat gaye"): removing a channel never takes its connected Facebook/Instagram accounts with it.
+ *  If any are still connected the channel is NOT archived: YouTube is switched off for it (platform + routes), the card is hidden, the other accounts keep posting. Returns true when it did that. */
+export function softRemoveIfAccounts(store: Store, slug: string, cfg: ChannelConfig): boolean {
+  const live = store.get<{ n: number }>(`SELECT COUNT(*) n FROM destinations WHERE channel_slug=? AND platform IN ('facebook','instagram') AND enabled=1 AND status!='disconnected'`, slug)?.n ?? 0;
+  if (!live) return false;
+  cfg.ytRemoved = true; cfg.platforms = (cfg.platforms ?? []).filter((x) => x !== 'youtube_shorts');
+  try { store.exec(`UPDATE source_routes SET enabled=0 WHERE platform='youtube_shorts' AND account_id IN (SELECT id FROM destinations WHERE channel_slug=?)`, slug); } catch { /* routes table optional in old DBs */ }
+  return true;
+}

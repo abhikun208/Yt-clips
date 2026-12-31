@@ -41,3 +41,5 @@ Labels: VERIFIED = automated test + real ffmpeg render in the sandbox. PHONE = m
 | r164 CTA/metadata self-tuning + polish | VERIFIED sandbox (synthetic views); real evidence needs days of live data |
 
 | r165 | Removed channel not restored; IG @username; friendly comments; autoCleanup default ON; duplicate source guard | sandbox VERIFIED, phone NOT VERIFIED |
+
+| r166 | Render stall (guard valve), soft mode (whisper threads, cool-down), FB/IG kept when YT channel removed, IG short tags, pin comment text | sandbox VERIFIED (unit), phone NOT VERIFIED |

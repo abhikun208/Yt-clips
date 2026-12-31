@@ -1,3 +1,4 @@
+import { liteMode } from '../config.ts';
 import { warn } from '../util/log.ts';
 import { existsSync, readFileSync, readdirSync, rmSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -83,11 +84,13 @@ export function parseWhisperCppJson(txt: string): { cues: Cue[]; language?: stri
 }
 
 /** Run one local engine on a 16 kHz mono wav. Returns cues or throws. VoiceStudio is handled by the caller (needs the video for chunking). */
+/** r166: whisper.cpp defaults to 4 threads = the main source of the "CPU overloaded (23 on 4 cores)" warning on a phone. Low-RAM / Termux: 2 threads (slower STT, but the phone and the other jobs stay responsive). YT_CLIPS_STT_THREADS overrides. */
+export function sttThreads(cfg: Config): number { const e = Number(process.env.YT_CLIPS_STT_THREADS); if (Number.isInteger(e) && e >= 1 && e <= 16) return e; return liteMode() ? 2 : Math.max(2, Math.min(4, cfg.resources.ffmpegThreads * 2)); }
 export async function runLocalCli(cfg: Config, id: LocalEngineId, wav: string, lang: string, prompt?: string): Promise<{ cues: Cue[]; language?: string }> {
   const l = lang && lang !== 'auto' ? lang : 'auto';
   if (id === 'whisper-cpp') {
     const bin = await cppBin(); if (!bin) throw new Error('whisper.cpp binary nahi mila'); const prefix = wav.replace(/\.wav$/, '');
-    const base = ['-m', cppModelPath(cfg), '-f', wav, '-oj', '-of', prefix, '-l', l, '-np', ...(prompt ? ['--prompt', prompt.slice(0, 400)] : [])];
+    const base = ['-m', cppModelPath(cfg), '-f', wav, '-oj', '-of', prefix, '-l', l, '-np', '-t', String(sttThreads(cfg)), ...(prompt ? ['--prompt', prompt.slice(0, 400)] : [])];
     // Phone/Termux: greedy decoding (-bs 1 -bo 1) instead of whisper.cpp's default beam search = clearly faster for a small accuracy cost. Off with YT_CLIPS_STT_BEAM=1.
     const fast = isTermux() && process.env.YT_CLIPS_STT_BEAM !== '1' ? ['-bs', '1', '-bo', '1'] : [];
     let r = await run(bin, [...base, ...fast, '-ml', '1', '-sow'], { timeoutMs: sttTimeoutMs() }); // word times; older builds without these flags: retry plain

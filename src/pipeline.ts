@@ -1,3 +1,4 @@
+import { liteMode } from './config.ts';
 import { existsSync } from 'node:fs';
 import { maybeFreeSource } from './sources/sequential.ts';
 import { join } from 'node:path';
@@ -101,7 +102,13 @@ function noteOutcome(store: Store, cfg: Config, ok: boolean): boolean {
 }
 
 /** Process jobs until the queue is empty (or `maxJobs`). Crash-safe: leases expire and jobs are re-claimed. */
-let heavySince = 0; // when the device first looked overloaded (CPU only); after 10 min one job is let through
+/** r166 soft mode: after a HEAVY job (analyze/render) on a weak device, breathe until the 1-min load average is back under ~2 per core (max 20 s) - ffmpeg/whisper never run back to back at 100 % so the phone, the UI and Termux itself stay responsive. Off in tests; YT_CLIPS_COOLDOWN=0 disables. */
+async function coolDown(sample: typeof sampleResources, dir: string): Promise<void> {
+  if (process.env.NODE_TEST_CONTEXT || process.env.YT_CLIPS_COOLDOWN === '0' || !liteMode()) return;
+  for (let waited = 0; waited < 20_000; waited += 2_000) { const s = sample(dir); if (s.load1 / s.cpus <= 2) return; await new Promise((r) => setTimeout(r, 2_000)); }
+}
+const HEAVY_VALVE_MS = Number(process.env.YTC_HEAVY_VALVE_MS ?? 45_000); // r166: was 10 min - phone load is inflated by our OWN ffmpeg/whisper, so waiting 10 min per clip meant 0 clips/day
+let heavySince = 0; // when the device first looked overloaded (CPU only); after 45 s one job is let through
 export async function work(store: Store, cfg: Config, o: { maxJobs?: number; shouldStop?: () => boolean; sample?: typeof sampleResources } = {}): Promise<{ done: number; failed: number; dead: number }> {
   let done = 0, failed = 0, dead = 0, started = 0, halt = false;
   const paused = queuePaused(store); // breaker open: heavy jobs wait, but light metadata jobs still run (uploads must not sit on 'metadata not generated' because of an unrelated render failure)
@@ -112,13 +119,13 @@ export async function work(store: Store, cfg: Config, o: { maxJobs?: number; sho
     const me = laneNo++;
     while (!halt && started < max) {
       let lightOnly = false; // resource guard says no heavy work: only LIGHT jobs (meta = API calls, no ffmpeg) may still run - otherwise titles/captions never get made under high CPU load and nothing is ever uploaded
-      { const smp = (o.sample ?? sampleResources)(cfg.dirs.tmp); const g = guard.check(smp); if (g.changed) info('resource guard level', { level: g.level, allowHeavy: g.allowHeavy, memFreeMB: smp.memFreeMB, memTotalMB: smp.memTotalMB, load1: smp.load1, cpus: smp.cpus, rssMB: smp.rssMB, diskFreeMB: smp.diskFreeMB, reasons: g.reasons }); const onlyLoad = !g.allowHeavy && g.reasons.every((r) => /CPU overloaded/.test(r)); if (onlyLoad) { heavySince ||= Date.now(); if (Date.now() - heavySince > 600_000) { heavySince = Date.now(); g.allowHeavy = true; g.maxLanes = 1; } } else heavySince = 0; if (!g.allowHeavy || me >= g.maxLanes) { if (Date.now() - lastGuard > 60_000) { lastGuard = Date.now(); warn('resource guard: heavy work paused, jobs stay queued (nothing is lost)', { level: g.level, reasons: g.reasons, lane: me, memFreeMB: smp.memFreeMB, load1: smp.load1, diskFreeMB: smp.diskFreeMB }); } lightOnly = true; } } // backpressure: critical = start nothing; warn = one lane only
+      { const smp = (o.sample ?? sampleResources)(cfg.dirs.tmp); const g = guard.check(smp); if (g.changed) info('resource guard level', { level: g.level, allowHeavy: g.allowHeavy, memFreeMB: smp.memFreeMB, memTotalMB: smp.memTotalMB, load1: smp.load1, cpus: smp.cpus, rssMB: smp.rssMB, diskFreeMB: smp.diskFreeMB, reasons: g.reasons }); const onlyLoad = !g.allowHeavy && g.reasons.every((r) => /CPU overloaded/.test(r)); if (onlyLoad) { heavySince ||= Date.now(); if (Date.now() - heavySince > HEAVY_VALVE_MS) { heavySince = Date.now(); g.allowHeavy = true; g.maxLanes = 1; } } else heavySince = 0; if (!g.allowHeavy || me >= g.maxLanes) { if (Date.now() - lastGuard > 60_000) { lastGuard = Date.now(); warn('resource guard: heavy work paused, jobs stay queued (nothing is lost)', { level: g.level, reasons: g.reasons, lane: me, memFreeMB: smp.memFreeMB, load1: smp.load1, diskFreeMB: smp.diskFreeMB }); } lightOnly = true; } } // backpressure: critical = start nothing; warn = one lane only
       if (o.shouldStop?.()) break; // graceful shutdown between jobs; in-flight leases expire and are re-claimed after restart
       const job = paused || lightOnly ? claim(store, undefined, undefined, ['meta']) : claim(store);
       if (!job) break;
       started++; info('job start', { kind: job.kind, key: job.key });
       const hb = setInterval(() => { try { extendLease(store, job.id); } catch { /* db closing */ } }, 60_000); hb.unref?.();
-      try { try { await handle(store, cfg, job); } finally { clearInterval(hb); } completeJob(store, job.id); done++; info('job done', { kind: job.kind, key: job.key }); noteOutcome(store, cfg, true); }
+      try { try { await handle(store, cfg, job); } finally { clearInterval(hb); } completeJob(store, job.id); done++; info('job done', { kind: job.kind, key: job.key }); noteOutcome(store, cfg, true); if (job.kind !== 'meta') await coolDown(o.sample ?? sampleResources, cfg.dirs.tmp); }
       catch (e) {
         const permanent = /^live chunk missing:/.test((e as Error).message); // retrying a render whose source chunk was removed can never succeed - and must not trip the circuit breaker for everyone else
         const st = failJob(store, job, (e as Error).message, cfg.resources.jobMaxAttempts, Date.now(), Math.random, permanent);

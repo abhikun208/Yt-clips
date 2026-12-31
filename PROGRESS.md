@@ -1163,3 +1163,8 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - Comments: friendly Hinglish/English/emoji comments = praise (auto-reply eligible), feedback only for real suggestions; replies varied, human tone. Auto-post still needs config.json gates (default OFF).
 - Auto-delete: `storage.autoCleanup` now default ON on every device (was Termux-detection only); sweep log reason fixed; `/api/storage/auto-delete` returns folder sizes (MB). Duplicate YouTube source (same video, any URL form) = one source (test).
 - `pinComment()` per-platform first-comment text (YouTube API cannot pin: owner pins manually).
+
+## r166 (Dec 31, after owner recordings 13:59 / 14:11)
+- Root cause "0 clips, 20-48 renders PENDING": resource guard treated phone load (23 on 4 cores, inflated by our own whisper/ffmpeg) as overload and let ONE heavy job through only every 10 min. Now: valve 45 s (YTC_HEAVY_VALVE_MS) + real load reduction (soft mode): whisper.cpp `-t 2` on weak devices (YT_CLIPS_STT_THREADS), cool-down after each heavy job until load <2/core (max 20 s, YT_CLIPS_COOLDOWN=0 off), ffmpeg already 1 thread + nice 10 + 1 lane in lite mode (<=3 GB RAM or Android). NOT VERIFIED ON PHONE.
+- r165 mistake fixed: removing a YouTube channel no longer hides/disables its connected Facebook/Instagram accounts. Channel with live FB/IG = soft-removed (`config.ytRemoved`, hidden card, YouTube platform+routes off); old archived ones are healed automatically and routes r165 disabled are re-enabled once.
+- IG hashtags: short niche tags (#bgmi) no longer dropped. Pinned first-comment text per clip in Clips UI (YT copy / IG-FB copy buttons; YouTube cannot pin via API).

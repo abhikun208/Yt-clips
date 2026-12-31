@@ -79,7 +79,7 @@ export function syncDestinations(store: Store, cfg: Config): void {
 
 export function listDestinations(store: Store, cfg: Config): Destination[] {
   syncDestinations(store, cfg);
-  return store.all<Row>("SELECT * FROM destinations d WHERE NOT EXISTS (SELECT 1 FROM channels c WHERE c.slug=d.channel_slug AND c.archived=1) ORDER BY platform, created_at, id").map((r) => {
+  return store.all<Row>("SELECT * FROM destinations d ORDER BY platform, created_at, id").map((r) => {
     const meta = JSON.parse(r.meta_json || '{}') as { duplicateSlugs?: string[] };
     const last = store.get<{ t: string | null }>(`SELECT MAX(updated_at) AS t FROM uploads WHERE state IN ('PUBLISHED','ANALYTICS_WAIT','ANALYZING','LEARNING','NEXT_CYCLE') AND (destination_id=? OR (destination_id IS NULL AND platform IN (?,?) AND channel_id=(SELECT id FROM channels WHERE slug=?)))`, r.id, ...(r.platform === 'youtube' ? ['youtube_shorts', 'youtube'] : [r.platform === 'facebook' ? 'facebook_reels' : r.platform === 'instagram' ? 'instagram_reels' : 'tiktok', '-']), r.channel_slug ?? '')?.t ?? null;
     return { id: r.id, platform: r.platform as DestPlatform, externalId: r.external_id, name: r.name, thumb: r.thumb, channelSlug: r.channel_slug, secretRef: r.secret_ref.replace(/#.*/, ''), status: r.status as DestStatus, enabled: !!r.enabled, lastUploadAt: last, verifiedAt: (meta as { verifiedAt?: string }).verifiedAt ?? null, createdAt: r.created_at, warnings: meta.duplicateSlugs?.length ? [`Ye YouTube channel ${meta.duplicateSlugs.length + 1} jagah connected hai (${meta.duplicateSlugs.join(', ')}) — ek hi rakho`] : [] };
