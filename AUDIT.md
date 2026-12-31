@@ -43,3 +43,4 @@ Labels: VERIFIED = automated test + real ffmpeg render in the sandbox. PHONE = m
 | r165 | Removed channel not restored; IG @username; friendly comments; autoCleanup default ON; duplicate source guard | sandbox VERIFIED, phone NOT VERIFIED |
 
 | r166 | Render stall (guard valve), soft mode (whisper threads, cool-down), FB/IG kept when YT channel removed, IG short tags, pin comment text | sandbox VERIFIED (unit), phone NOT VERIFIED |
+| r167 | Layout cam-top/game-centre; owner-picked schedule hours exact; junk keywords removed; PUBLIC_URL guidance | sandbox VERIFIED, phone NOT VERIFIED |

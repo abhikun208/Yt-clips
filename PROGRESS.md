@@ -1168,3 +1168,9 @@ Still NOT verified on the phone: that the meta job itself succeeds with his Groq
 - Root cause "0 clips, 20-48 renders PENDING": resource guard treated phone load (23 on 4 cores, inflated by our own whisper/ffmpeg) as overload and let ONE heavy job through only every 10 min. Now: valve 45 s (YTC_HEAVY_VALVE_MS) + real load reduction (soft mode): whisper.cpp `-t 2` on weak devices (YT_CLIPS_STT_THREADS), cool-down after each heavy job until load <2/core (max 20 s, YT_CLIPS_COOLDOWN=0 off), ffmpeg already 1 thread + nice 10 + 1 lane in lite mode (<=3 GB RAM or Android). NOT VERIFIED ON PHONE.
 - r165 mistake fixed: removing a YouTube channel no longer hides/disables its connected Facebook/Instagram accounts. Channel with live FB/IG = soft-removed (`config.ytRemoved`, hidden card, YouTube platform+routes off); old archived ones are healed automatically and routes r165 disabled are re-enabled once.
 - IG hashtags: short niche tags (#bgmi) no longer dropped. Pinned first-comment text per clip in Clips UI (YT copy / IG-FB copy buttons; YouTube cannot pin via API).
+
+## r167 (Dec 31 evening, after owner clip + InShot recording)
+- Layout: cam now starts at the very top (no empty strip), cam 37 % (was 44 %), game lands near screen centre (~0.55 of height) so platform buttons don't cover it; caption right under game. Test updated. NOT VERIFIED ON PHONE (needs re-render).
+- Schedule bug root cause: hours the owner tapped in Accounts were overridden by "measured" analytics hours and auto-filled extra hours (preview showed 10:51 am / 02:14 pm which were NOT selected). Now owner-picked hours are used exactly (`ownerPicked`). Test added.
+- Description junk: image-AI words (headset, femalecharacters, narrativegame ...) removed from "Search karo"/"Related topics"/tags; block omitted if nothing real is left.
+- PUBLIC_URL: github.io / 127.0.0.1 can never work for Instagram; audit text now says remove them + `pkg install cloudflared` (tunnel is automatic).

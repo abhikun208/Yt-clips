@@ -29,12 +29,12 @@ function frame(vid: string, dir: string, n: string): Uint8Array { const f = join
 const px = (b: Uint8Array, x: number, y: number) => [b[(y * W + x) * 3]!, b[(y * W + x) * 3 + 1]!, b[(y * W + x) * 3 + 2]!];
 const isSkin = (p: number[]) => Math.abs(p[0]! - 205) < 25 && Math.abs(p[1]! - 150) < 25 && Math.abs(p[2]! - 120) < 25;
 
-test('planner: cam on top, game centre, captions directly under game, block centred (no huge empty area), aspect kept', () => {
+test('planner: cam on top, game centre, captions directly under game, cam at top, game near centre, aspect kept', () => {
   const p = planLayout({ kind: 'cam_stack', outW: 1080, outH: 1920, fgAspect: 16 / 9, camAspect: 1.33 });
   assert.equal(p.kind, 'cam_stack'); assert.ok(p.camY! < p.gameY && p.gameY + p.gameH <= p.captionTop);
   assert.ok(Math.abs(p.gameH - 607) <= 2, `game 16:9 at full width: ${p.gameH}`); assert.ok(p.captionTop - (p.gameY + p.gameH) < 60, 'caption starts right under the game');
-  assert.ok(p.camW! >= 1060 && p.camH! >= 700, `cam spans the full width like the owner's reference: ${p.camW}x${p.camH}`);
-  const top = p.camY!, bottom = 1920 - (p.captionTop + p.captionZoneH); assert.ok(top < 260 && bottom < 260 && Math.abs(top - bottom) < 120, `balanced margins ${top}/${bottom}`);
+  assert.ok(p.camW! >= 1060 && p.camH! >= 690, `cam spans the full width like the owner's reference: ${p.camW}x${p.camH}`);
+  assert.ok(p.camY! <= 24, `r167: cam starts at the very top, no empty strip: ${p.camY}`); const gc = (p.gameY + p.gameH / 2) / 1920; assert.ok(gc > 0.45 && gc < 0.62, `r167: game sits near the screen centre: ${gc.toFixed(2)}`);
   const f = planLayout({ kind: 'fit', outW: 1080, outH: 1920, fgAspect: 16 / 9 }); assert.equal(f.gameH, 608); assert.ok(f.captionTop - (f.gameY + f.gameH) < 60); assert.ok(f.gameY > 400 && f.gameY < 760, 'centred-ish');
   const t = planLayout({ kind: 'fit', outW: 1080, outH: 1920, fgAspect: 16 / 9, reserve: 250 }); assert.ok(t.gameY >= 250, 'title strip respected');
 });

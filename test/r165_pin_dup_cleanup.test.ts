@@ -39,3 +39,13 @@ test('r166 soft mode: whisper threads capped on weak devices; short niche hashta
   const o = nativeMeta('instagram_reels', { title: 'Last zone me 1v4 clutch', description: 'Insane clutch in the final zone.', hashtags: ['#bgmi'], keywords: ['bgmi clutch'], language: 'hinglish', category: 'gaming' } as never);
   assert.ok(o.hashtags.includes('#bgmi'), o.hashtags.join(' '));
 });
+
+test('r167 schedule: hours the owner tapped are used EXACTLY (measured analytics + auto-filled hours never override them)', async () => {
+  const { planSlots, preferredHours } = await import('../src/schedule/scheduler.ts');
+  const cfg = { perDayCap: 4, minGapMinutes: 60, quietHours: [0, 6] as [number, number], baselineHours: [7, 12, 19, 22], jitterMinutes: 10, ownerPicked: true };
+  const stats = [{ hour: 10, views: 9000, samples: 20 }, { hour: 14, views: 8000, samples: 20 }];
+  assert.deepEqual(preferredHours(stats, cfg).hours, [7, 12, 19, 22]);
+  assert.notDeepEqual(preferredHours(stats, { ...cfg, ownerPicked: false }).hours, [7, 12, 19, 22], 'without owner hours the measured ones still win');
+  const slots = planSlots(8, { from: new Date('2026-12-31T00:00:00Z'), tz: 'Asia/Kolkata', cfg, stats, asap: false });
+  assert.ok(slots.length >= 4 && slots.every((x) => [7, 12, 19, 22].includes(Math.floor(((x.at.getTime() + 19800000 + 1800000) / 3600000) % 24))), slots.map((x) => x.at.toISOString()).join(','));
+});

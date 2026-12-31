@@ -19,11 +19,11 @@ export function planLayout(o: { kind: 'fit' | 'cam_stack'; outW: number; outH: n
   const capZ = ev(H * 0.1), sb = Math.round(H * 0.97);
   const b = 4, ca = Math.max(0.4, o.camAspect ?? 4 / 3);
   // owner's reference: the cam spans the FULL width and takes all the height left over (cover-cropped), not a small centred box
-  let camH = ev(H * 0.44); void ca; /* owner's good references: the cam panel is always the big top block (~44 % of the height, cover-cropped), whatever the shape of the cam box in the source */ const fixed = gameH + gap * 2 + capZ + 2 * b; const top0 = Math.max(reserve, ev(H * 0.035)); const room = sb - top0; /* a small top margin even when the cam is big, so the block stays visually centred */
+  let camH = ev(H * 0.37); /* r167 (owner Dec 31): 44 % pushed the game too low (hidden behind platform buttons) - cam 37 % at the very top, game lands near the screen centre */ void ca; /* owner's good references: the cam panel is always the big top block (~44 % of the height, cover-cropped), whatever the shape of the cam box in the source */ const fixed = gameH + gap * 2 + capZ + 2 * b; const top0 = Math.max(reserve, ev(H * 0.006)); const room = sb - top0; /* a small top margin even when the cam is big, so the block stays visually centred */
   if (camH + fixed > room) camH = ev(Math.max(H * 0.15, room - fixed));
   if (camH + fixed > room) { gameH = ev(Math.max(H * 0.2, room - camH - gap * 2 - capZ - 2 * b)); }
   const camW = ev(W - 2 * b); const total = camH + 2 * b + gap + gameH + gap + capZ;
-  const y0 = Math.max(top0, Math.min(ev((H - total) / 2), sb - total)); const gameY = y0 + camH + 2 * b + gap;
+  const y0 = top0; /* r167: block starts at the top - no empty strip above the cam */ const gameY = y0 + camH + 2 * b + gap;
   return { kind: 'cam_stack', camY: y0, camH, camW, camBox: b, gameY, gameH, captionTop: gameY + gameH + gap, captionZoneH: capZ, usedH: total };
 }
 

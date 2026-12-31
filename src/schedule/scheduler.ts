@@ -1,4 +1,4 @@
-export interface SchedConfig { perDayCap: number; minGapMinutes: number; quietHours: [number, number]; baselineHours: number[]; jitterMinutes: number; staggerMinutes?: number; /** IANA zone for THIS account's posting hours/quiet hours (falls back to the global timezone) */ timezone?: string }
+export interface SchedConfig { /** r167: the owner tapped these hours in Accounts -> they are used EXACTLY (no measured-hours override, no auto-added extra hours) */ ownerPicked?: boolean; perDayCap: number; minGapMinutes: number; quietHours: [number, number]; baselineHours: number[]; jitterMinutes: number; staggerMinutes?: number; /** IANA zone for THIS account's posting hours/quiet hours (falls back to the global timezone) */ timezone?: string }
 export interface HourStat { hour: number; views: number; samples: number }
 
 const fmtCache = new Map<string, Intl.DateTimeFormat>();
@@ -28,6 +28,7 @@ export function fillHours(hours: number[], cfg: SchedConfig): number[] {
 }
 export function preferredHours(stats: HourStat[], cfg: SchedConfig, minSamples = 8): { hours: number[]; basis: 'measured' | 'baseline' } {
   const total = stats.reduce((a, s) => a + s.samples, 0);
+  if (cfg.ownerPicked) { const mine = [...new Set(cfg.baselineHours)].filter((h) => !inQuiet(h, cfg.quietHours)).sort((a, b) => a - b); if (mine.length) return { hours: mine, basis: 'baseline' }; }
   if (total < minSamples) return { hours: fillHours(cfg.baselineHours, cfg), basis: 'baseline' };
   const ranked = stats.filter((s) => s.samples > 0 && !inQuiet(s.hour, cfg.quietHours)).sort((a, b) => b.views / b.samples - a.views / a.samples).slice(0, Math.max(cfg.perDayCap, 3)).map((s) => s.hour);
   return ranked.length ? { hours: fillHours(ranked.sort((a, b) => a - b), cfg), basis: 'measured' } : { hours: fillHours(cfg.baselineHours, cfg), basis: 'baseline' };

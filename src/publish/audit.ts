@@ -31,7 +31,7 @@ const HINTS: [RegExp, string, string][] = [
   [/editorial QC/i, 'Editorial QC hold (kamzor/adhura moment)', 'Clips tab me clip dekho; theek lage to Approve karo.'],
   [/WAIT_SCHEDULE/, 'Schedule ke time ka intezaar', 'Time aate hi apne aap jayega.'],
   [/NEEDS_APPROVAL|manual/i, 'Is platform par manual post flow hai (API permission nahi)', 'Clip file download karke khud post karo, ya API permission/connect poora karo.'],
-  [/PUBLIC_URL_REQUIRED/, 'Instagram: public HTTPS video URL chahiye', '`.env` me PUBLIC_URL=https://your-server set karo, ya `YT_CLIPS_TUNNEL=1 npm start` (cloudflared/openssh install karo). Bina iske Instagram upload nahi hoga.'],
+  [/PUBLIC_URL_REQUIRED/, 'Instagram: public HTTPS video URL chahiye', 'github.io ya 127.0.0.1 PUBLIC_URL kaam NAHI karta (Instagram video wahan se download nahi kar sakta). `.env` se PUBLIC_URL wali lines hata do, Termux me `pkg install cloudflared` karo aur restart - tunnel apne aap banta hai. Ya `.env` me PUBLIC_URL=https://your-server set karo, ya `YT_CLIPS_TUNNEL=1 npm start` (cloudflared/openssh install karo). Bina iske Instagram upload nahi hoga.'],
   [/INVALID_PUBLISH/, 'Instagram: media_publish fail hua', 'Video URL Meta se accessible hona chahiye. PUBLIC_URL check karo, container expire na ho.'],
   [/QUOTA_EXCEEDED: Meta rate limit/, 'Meta rate limit (30/day Page, 100/day IG)', 'Midnight PT tak intezaar. Yeh YouTube quota nahi hai. Retry abhi safe nahi.'],
   [/QUOTA_EXCEEDED: UPLOAD_LIMIT/, 'YouTube upload limit (quota exceeded)', 'Pacific midnight PT tak intezaar. Retry abhi safe nahi.'],
