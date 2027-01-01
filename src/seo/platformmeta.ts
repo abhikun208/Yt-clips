@@ -48,13 +48,18 @@ function cta(lang: string | undefined, k: 'yt' | 'ig' | 'tt' | 'x', arm: 'full' 
   }
 }
 const story0 = (ss: string[], body: string, base: string): string => ss.slice(0, 3).join(' ') || body || base;
+const inEvidence = (k: string, text: string): boolean => { const t = text.toLowerCase(); return k.toLowerCase().split(/\s+/).filter(Boolean).every((w) => t.includes(w)); };
+const DEVA = /[\u0900-\u097F]/;
+const GENERIC_KW = /^(gaming|gameplay|games?|gamers?|gaming (video|clip|moment)s?|video|clip|shorts?|viral|trending|reaction|funny|moment|moments|live|stream|highlights?)$/i;
+/** r168: a game/topic name spoken ONCE in a transcript is not evidence (a #gta5 tag landed on a Free Fire clip) - only words said at least twice count. */
+function repeated(t?: string): string { const c = new Map<string, number>(); for (const w of String(t ?? '').toLowerCase().match(/[a-z0-9]{3,}/g) ?? []) c.set(w, (c.get(w) ?? 0) + 1); return [...c].filter(([, n]) => n >= 2).map(([w]) => w).join(' '); }
 export function nativeMeta(platform: string, i: NativeIn): NativeOut {
-  const base = strip(i.title) || 'Clip'; const niche = nicheTags(i.category, `${i.sourceTitle ?? ''} ${i.title} ${(i.keywords ?? []).join(' ')} ${i.transcript ?? ''}`); const tags = uniq([...niche.slice(0, 3), ...topicTags(uniq([...(i.hashtags ?? []), ...(i.keywords ?? []).map(tag)].map(tag))), ...niche.slice(3)]); const body = strip(i.description).split(/📌|🔎|🔥/)[0]!.trim() || strip(i.description); const ss = sentences(i.transcript ?? '');
+  const base = strip(i.title) || 'Clip'; const niche = nicheTags(i.category, `${i.sourceTitle ?? ''} ${i.title} ${(i.keywords ?? []).join(' ')} ${repeated(i.transcript)}`); const tags = uniq([...niche.slice(0, 3), ...topicTags(uniq([...(i.hashtags ?? []), ...(i.keywords ?? []).map(tag)].map(tag))), ...niche.slice(3)]); const latinOnly = !DEVA.test(base); const noDeva = (x: string): string => latinOnly ? x.split(/(?<=[.!?।])\s+/).filter((y) => !DEVA.test(y)).join(' ') : x; /* r168: Latin (Hinglish) title + Devanagari body = mixed-script caption that reads broken */ const body = noDeva(strip(i.description).split(/📌|🔎|🔥/)[0]!.trim() || strip(i.description)); const ss = sentences(i.transcript ?? '').filter((x) => !latinOnly || !DEVA.test(x));
   const hook = (ss[0] && ss[0].length <= 90 ? ss[0] : '') || cut(base, 90);
   switch (platform) {
     case 'youtube_shorts': case 'youtube': { // search-intent title, summary + timestamps, 3-5 hashtags (#Shorts first)
       const h = uniq(['#Shorts', ...tags]).slice(0, 5); const lines = [cut(body || base, 300), '', '⏱ 0:00 ' + cut(hook, 70), '', cta(i.language, 'yt', i.ctaArm), '', h.join(' ')].filter((x, j, a) => x !== '' || a[j - 1] !== '');
-      const kw = (i.keywords ?? []).find((k) => !isJunkTopic(k) && !base.toLowerCase().includes(k.toLowerCase())); return { title: cut(kw && base.length + kw.length + 3 <= 70 ? `${base} | ${kw}` : base, 70), description: lines.join('\n'), hashtags: h };
+      const kw = (i.keywords ?? []).find((k) => !isJunkTopic(k) && !GENERIC_KW.test(k.trim()) && inEvidence(k, `${i.title} ${i.description} ${i.transcript ?? ''} ${i.sourceTitle ?? ''}`) && !base.toLowerCase().includes(k.toLowerCase())); return { title: cut(kw && base.length + kw.length + 3 <= 70 ? `${base} | ${kw}` : base, 70), description: lines.join('\n'), hashtags: h };
     }
     case 'instagram_reels': { // hook first, emoji break, short body, 3 niche + 2 broad hashtags, alt text
       const nic = tags.filter((t) => t.length >= 4).slice(0, 4); const h = uniq([...nic, '#reels', '#explore']).slice(0, 5); const cap = [cut(ss.slice(hook === ss[0] ? 1 : 0, 3).join(' ') || body || base, 220)];

@@ -26,12 +26,18 @@ export function extractKeywords(text: string, n = 8): string[] {
 /** Words that must never become a tag/hashtag/keyword even if the (often mis-heard) transcript contains them: self-harm slang is a policy risk on a Short. */
 const UNSAFE = new Set(['kys', 'kms']);
 const scrubUnsafe = (m: Metadata): Metadata => { const ok = (x: string) => typeof x !== 'string' || (!UNSAFE.has(x.replace(/^#/, '').trim().toLowerCase()) && (x === '#Shorts' || !isJunkPhrase(x.replace(/^#/, '').trim()))); return { ...m, tags: m.tags.filter(ok), hashtags: m.hashtags.filter(ok), keywords: m.keywords.filter(ok) }; };
+const GENERIC_TAGS = new Set(['shorts', 'youtubeshorts', 'viral', 'viralshorts', 'trending', 'gaming', 'gameplay', 'gamer', 'gamers', 'gamingshorts', 'gamingvideos', 'gamingclips', 'highlights', 'funny', 'funnymoments', 'reaction', 'clutch', 'india', 'indiangamer', 'hindi', 'hinglish', 'mobilegaming', 'battleroyale', 'esports', 'livestream', 'bestmoments', 'comedy', 'entertainment', 'fyp', 'reels', 'facebookreels', 'instagramreels']);
+function repeatedWords(t?: string): string { const c = new Map<string, number>(); for (const w of String(t ?? '').toLowerCase().match(/[a-z0-9]{3,}/g) ?? []) c.set(w, (c.get(w) ?? 0) + 1); return [...c].filter(([, n]) => n >= 2).map(([w]) => w).join(' '); }
 export function buildMetadata(i: MetaInput): Metadata {
   const m = scrubUnsafe(buildMetadataRaw(i)); if (m.generic) return m;
   // r163: searchable niche tags (game / genre, only when the video itself says so) lead the YouTube tags + hashtags; junk topic words (platform names, 'level', 'bhai'...) never become tags
-  const niche = nicheTags(i.category, `${i.sourceTitle ?? ''} ${i.transcript}`); if (!niche.length) return { ...m, tags: m.tags.filter((t) => !isJunkTopic(t)), hashtags: m.hashtags.filter((h) => h === '#Shorts' || !isJunkTopic(h)) };
-  const tags = [...new Set([...niche.map((t) => t.slice(1)), ...m.tags.filter((t) => !isJunkTopic(t))])].slice(0, 15); const old = m.hashtags.join(' ');
-  const hashtags = [...new Set(['#Shorts', ...niche.slice(0, 2), ...m.hashtags.filter((h) => h === '#Shorts' || !isJunkTopic(h))])].slice(0, 5);
+  const niche = nicheTags(i.category, `${i.sourceTitle ?? ''} ${i.hook ?? ''} ${repeatedWords(i.transcript)}`);
+  // r168: a tag must be something viewers search AND this clip is about: a curated generic list, or a word the clip's own title/description/transcript uses. Words an image-describing AI invents (microphone, topdownview, redoutfit...) or compound "gaming<x>" fillers never survive.
+  const evid = new Set(`${m.title} ${m.description} ${i.transcript} ${i.sourceTitle ?? ''}`.toLowerCase().match(/[a-z0-9]{3,}/g) ?? []);
+  const tagOk = (t0: string): boolean => { const t = String(t0 ?? ""); const x = t.replace(/^#/, '').toLowerCase().replace(/\s+/g, ''); if (isJunkTopic(x)) return false; if (GENERIC_TAGS.has(x) || niche.some((n) => n.slice(1) === x)) return true; const parts = t.replace(/^#/, '').toLowerCase().split(/\s+/); return parts.every((w) => evid.has(w)) && !/^(gaming|game)(?!play|r$|rs$|shorts$|videos$|clips$)\w{3,}$/.test(x); };
+  if (!niche.length) return { ...m, tags: m.tags.filter(tagOk), hashtags: m.hashtags.filter((h) => h === '#Shorts' || tagOk(h)) };
+  const tags = [...new Set([...niche.map((t) => t.slice(1)), ...m.tags.filter(tagOk)])].slice(0, 15); const old = m.hashtags.join(' ');
+  const hashtags = [...new Set(['#Shorts', ...niche.slice(0, 2), ...m.hashtags.filter((h) => h === '#Shorts' || tagOk(h))])].slice(0, 5);
   return { ...m, tags, hashtags, description: old && typeof m.description === 'string' && m.description.includes(old) ? m.description.replace(old, hashtags.join(' ')) : m.description };
 }
 function buildMetadataRaw(i: MetaInput): Metadata {

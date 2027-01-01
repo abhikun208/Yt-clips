@@ -107,6 +107,15 @@ async function coolDown(sample: typeof sampleResources, dir: string): Promise<vo
   if (process.env.NODE_TEST_CONTEXT || process.env.YT_CLIPS_COOLDOWN === '0' || !liteMode()) return;
   for (let waited = 0; waited < 20_000; waited += 2_000) { const s = sample(dir); if (s.load1 / s.cpus <= 2) return; await new Promise((r) => setTimeout(r, 2_000)); }
 }
+/** r168 render runway: clips that are rendered but not yet on every platform. While enough are waiting for their upload slots, no NEW analysis/render starts - the phone rests instead of
+ *  rendering 40 clips that will only be posted days later (and their sources can be deleted earlier). Jobs stay PENDING, nothing is lost; as soon as uploads go out the work resumes.
+ *  Default 10 on weak devices (lite), 30 otherwise; cfg.resources.renderRunway / YT_CLIPS_RUNWAY override, 0 = unlimited. */
+export function runwayFull(store: Store, cfg: Config): boolean {
+  const e = Number(process.env.YT_CLIPS_RUNWAY); const cap = Number.isFinite(e) && process.env.YT_CLIPS_RUNWAY ? e : (cfg.resources.renderRunway ?? (liteMode() ? 10 : 30));
+  if (!(cap > 0)) return false;
+  const n = store.get<{ n: number }>(`SELECT COUNT(*) n FROM clips c WHERE c.state!='REJECTED' AND (NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id) OR EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND u.state NOT IN ('PUBLISHED','CANCELLED','FAILED','DELETED')))`)?.n ?? 0;
+  return n >= cap;
+}
 const HEAVY_VALVE_MS = Number(process.env.YTC_HEAVY_VALVE_MS ?? 45_000); // r166: was 10 min - phone load is inflated by our OWN ffmpeg/whisper, so waiting 10 min per clip meant 0 clips/day
 let heavySince = 0; // when the device first looked overloaded (CPU only); after 45 s one job is let through
 export async function work(store: Store, cfg: Config, o: { maxJobs?: number; shouldStop?: () => boolean; sample?: typeof sampleResources } = {}): Promise<{ done: number; failed: number; dead: number }> {
@@ -121,7 +130,7 @@ export async function work(store: Store, cfg: Config, o: { maxJobs?: number; sho
       let lightOnly = false; // resource guard says no heavy work: only LIGHT jobs (meta = API calls, no ffmpeg) may still run - otherwise titles/captions never get made under high CPU load and nothing is ever uploaded
       { const smp = (o.sample ?? sampleResources)(cfg.dirs.tmp); const g = guard.check(smp); if (g.changed) info('resource guard level', { level: g.level, allowHeavy: g.allowHeavy, memFreeMB: smp.memFreeMB, memTotalMB: smp.memTotalMB, load1: smp.load1, cpus: smp.cpus, rssMB: smp.rssMB, diskFreeMB: smp.diskFreeMB, reasons: g.reasons }); const onlyLoad = !g.allowHeavy && g.reasons.every((r) => /CPU overloaded/.test(r)); if (onlyLoad) { heavySince ||= Date.now(); if (Date.now() - heavySince > HEAVY_VALVE_MS) { heavySince = Date.now(); g.allowHeavy = true; g.maxLanes = 1; } } else heavySince = 0; if (!g.allowHeavy || me >= g.maxLanes) { if (Date.now() - lastGuard > 60_000) { lastGuard = Date.now(); warn('resource guard: heavy work paused, jobs stay queued (nothing is lost)', { level: g.level, reasons: g.reasons, lane: me, memFreeMB: smp.memFreeMB, load1: smp.load1, diskFreeMB: smp.diskFreeMB }); } lightOnly = true; } } // backpressure: critical = start nothing; warn = one lane only
       if (o.shouldStop?.()) break; // graceful shutdown between jobs; in-flight leases expire and are re-claimed after restart
-      const job = paused || lightOnly ? claim(store, undefined, undefined, ['meta']) : claim(store);
+      const job = paused || lightOnly || runwayFull(store, cfg) ? claim(store, undefined, undefined, ['meta']) : claim(store);
       if (!job) break;
       started++; info('job start', { kind: job.kind, key: job.key });
       const hb = setInterval(() => { try { extendLease(store, job.id); } catch { /* db closing */ } }, 60_000); hb.unref?.();

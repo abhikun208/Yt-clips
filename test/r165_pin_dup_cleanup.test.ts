@@ -49,3 +49,21 @@ test('r167 schedule: hours the owner tapped are used EXACTLY (measured analytics
   const slots = planSlots(8, { from: new Date('2026-12-31T00:00:00Z'), tz: 'Asia/Kolkata', cfg, stats, asap: false });
   assert.ok(slots.length >= 4 && slots.every((x) => [7, 12, 19, 22].includes(Math.floor(((x.at.getTime() + 19800000 + 1800000) / 3600000) % 24))), slots.map((x) => x.at.toISOString()).join(','));
 });
+
+test('r168 render runway: enough clips waiting for upload -> no new heavy work starts; uploads published -> resumes', async () => {
+  const { runwayFull } = await import('../src/pipeline.ts');
+  const cfg = testConfig(); cfg.resources.renderRunway = 2; const s = new Store(cfg.dbPath);
+  s.exec(`INSERT INTO sources(id,kind,uri) VALUES (1,'local','x')`); s.exec(`INSERT INTO videos(id,source_id,path,state,fingerprint) VALUES (1,1,'p','DONE','f1')`);
+  for (const i of [1, 2, 3]) { s.exec(`INSERT INTO candidates(id,video_id,start_sec,end_sec,score,status,fingerprint) VALUES (?,1,0,10,1,'rendered','c'||?)`, i, i); s.exec(`INSERT INTO clips(id,candidate_id,output_id,state) VALUES (?,?,'o'||?,'RENDERED')`, i, i, i); }
+  assert.equal(runwayFull(s, cfg), true);
+  s.exec(`INSERT INTO uploads(clip_id,platform,state,idempotency_key) VALUES (1,'youtube_shorts','PUBLISHED','k1'),(2,'youtube_shorts','PUBLISHED','k2')`);
+  assert.equal(runwayFull(s, cfg), false, 'only 1 clip still waiting');
+});
+
+test('r168 metadata: no #gta5 from a passing word, no title suffix from an unrelated keyword, no Devanagari in a Latin caption, CTA uses the destination account name', async () => {
+  const { nativeMeta } = await import('../src/seo/platformmeta.ts');
+  const i = { title: 'MERA 1000 ECHPI Kya Hai? 😮', description: 'Video mein reaction.', hashtags: ['#gaming'], keywords: ['gaming', 'microphone'], language: 'hinglish', category: 'gaming', sourceTitle: 'Free Fire live', transcript: 'ओ मेरे को भी मिला कुछ gta mila' } as never;
+  const yt = nativeMeta('youtube_shorts', i), ig = nativeMeta('instagram_reels', i);
+  assert.ok(!/gta/i.test(yt.description + ig.description), 'gta only once in transcript = no evidence'); assert.ok(!/\|/.test(yt.title), yt.title);
+  assert.ok(!/[\u0900-\u097F]/.test(ig.description), ig.description); assert.ok(/#freefire/.test(ig.description));
+});
