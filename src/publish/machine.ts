@@ -171,12 +171,14 @@ export async function advanceUpload(store: Store, cfg: Config, adapter: Adapter,
         }
         const sandbox = channelOfClip(store, u.clip_id).config.sandbox === true; const r = await adapter.upload({ filePath: uploadPath, title: sandbox && !title.startsWith('[TEST]') ? `[TEST] ${title}`.slice(0, 100) : title, description: o.facts.description, tags, visibility: 'unlisted', idempotencyKey: u.idempotency_key, categoryId: o.facts.categoryId, language: o.facts.language });
         if (adapter.thumbnail && o.facts.thumbnailPath) { try { await adapter.thumbnail(r.remoteId, o.facts.thumbnailPath); } catch { /* thumbnails are optional */ } }
+        store.exec('INSERT INTO kv(k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', `uptitle:${u.id}`, title); // r169: verify against the title that was REALLY sent (metadata can be regenerated afterwards - that made #232 fail 3/3 with "title differs")
         setState(store, u.id, from, 'UPLOAD_VERIFYING', { remote: r.remoteId, vis: 'unlisted' }); return 'UPLOAD_VERIFYING';
       }
       case 'UPLOAD_VERIFYING': {
         if (!adapter.local) assertPublishAllowed(cfg, 'unlisted');
         const sbx = channelOfClip(store, u.clip_id).config.sandbox === true; let v: Awaited<ReturnType<Adapter['verify']>>;
-        try { v = await adapter.verify(u.remote_id!, { title: sbx && !o.facts.title.startsWith('[TEST]') ? `[TEST] ${o.facts.title}`.slice(0, 100) : o.facts.title, visibility: 'unlisted' }); }
+        const sentRow = store.get<{ v: string }>('SELECT v FROM kv WHERE k=?', `uptitle:${u.id}`); const sentTitle = sentRow?.v ?? o.facts.title;
+        try { v = await adapter.verify(u.remote_id!, { title: sbx && !sentTitle.startsWith('[TEST]') ? `[TEST] ${sentTitle}`.slice(0, 100) : sentTitle, visibility: 'unlisted' }); }
         catch (e) { // the platform deleted/never kept the video (rejected while processing): upload it again, at most twice, instead of failing for good
           if (/^remote video .* not found/.test((e as Error).message)) { const k = `reup:${u.id}`; const n = Number(store.get<{ v: string }>('SELECT v FROM kv WHERE k=?', k)?.v ?? 0);
             if (n < 2) { store.exec('INSERT INTO kv(k,v) VALUES (?,?) ON CONFLICT(k) DO UPDATE SET v=excluded.v', k, String(n + 1)); store.exec('DELETE FROM upload_sessions WHERE key=?', u.idempotency_key); store.exec(`UPDATE uploads SET remote_id=NULL WHERE id=?`, u.id); setState(store, u.id, from, 'UPLOAD_PENDING', { err: `remote video vanished on the platform: uploading again (${n + 1}/2)` }); return 'UPLOAD_PENDING'; }
@@ -186,7 +188,7 @@ export async function advanceUpload(store: Store, cfg: Config, adapter: Adapter,
           if (v.titleMatches === false) store.logState('upload', u.id, from, 'PUBLISHED', `already public; remote title differs: ${String(v.remoteTitle).slice(0, 80)}`);
           setState(store, u.id, from, 'PUBLISHED', { vis: 'public' }); return 'PUBLISHED';
         }
-        if (!v.processed || !v.metadataMatches) throw new Error(`remote verify failed: ${v.titleMatches === false ? `title differs (remote "${String(v.remoteTitle).slice(0, 80)}")` : 'not processed'} ${JSON.stringify({ processed: v.processed, visibility: v.visibility })}`);
+        if (!v.processed || (!v.metadataMatches && !(!sentRow && v.titleMatches === false))) throw new Error(`remote verify failed: ${v.titleMatches === false ? `title differs (remote "${String(v.remoteTitle).slice(0, 80)}")` : 'not processed'} ${JSON.stringify({ processed: v.processed, visibility: v.visibility })}`);
         setState(store, u.id, from, 'UNLISTED_VERIFIED'); return 'UNLISTED_VERIFIED';
       }
       case 'UNLISTED_VERIFIED': {

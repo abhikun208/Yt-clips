@@ -237,3 +237,5 @@
 - [r167] Phone: remove both PUBLIC_URL lines from .env, `pkg install cloudflared`, restart; re-render a clip and check cam top / game centre; re-save schedule hours in Accounts and check "Agle 7 slots" shows only your hours.
 
 - [r168] Phone: pull+restart; Home should show fewer 'render' jobs running and lower load; check a new YouTube post's tags/title and that IG caption says 'Follow <that IG account>'.
+
+- [ ] r169 on phone: git pull + restart; IG upload retry; check temp pause message in logs; Queue compact card.

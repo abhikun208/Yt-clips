@@ -67,3 +67,28 @@ test('r168 metadata: no #gta5 from a passing word, no title suffix from an unrel
   assert.ok(!/gta/i.test(yt.description + ig.description), 'gta only once in transcript = no evidence'); assert.ok(!/\|/.test(yt.title), yt.title);
   assert.ok(!/[\u0900-\u097F]/.test(ig.description), ig.description); assert.ok(/#freefire/.test(ig.description));
 });
+
+test('r169 owner hours 12,13,14 with a 180-min channel gap still give 3 slots a day; oversize Instagram file is flagged', async () => {
+  const { scheduleFor } = await import('../src/channels.ts'); const c0 = testConfig(); const sc = scheduleFor(c0, { config: { schedule: { baselineHours: [12, 13, 14], minGapMinutes: 180 } } } as never);
+  assert.equal(sc.ownerPicked, true); assert.ok(sc.minGapMinutes <= 50, String(sc.minGapMinutes));
+  const { checkMedia, DEFAULT_LIMITS } = await import('../src/publish/mediaCheck.ts');
+  assert.equal(DEFAULT_LIMITS.instagram_reels!.maxLong, 1920); assert.equal(DEFAULT_LIMITS.facebook_reels!.h264Only, true);
+  const r = await checkMedia('/nonexistent.mp4', 'instagram_reels'); assert.equal(r.ok, false);
+});
+
+test('r169 thermal throttle: pauses at the limit, resumes 3 degrees below, unknown temperature never pauses', async () => {
+  const th = await import('../src/util/thermal.ts'); const prev = process.env.NODE_TEST_CONTEXT; delete process.env.NODE_TEST_CONTEXT;
+  try { th.noteTemp(43); assert.equal(th.tooHot(), true); th.noteTemp(40); assert.equal(th.tooHot(), true, 'hysteresis'); th.noteTemp(37.5); assert.equal(th.tooHot(), false); th.noteTemp(45); th.noteTemp(null); assert.equal(th.tooHot(), false); }
+  finally { if (prev !== undefined) process.env.NODE_TEST_CONTEXT = prev; }
+});
+
+test('r169: every known + unknown platform gets a native package; YouTube uses the source link when known', async () => {
+  const { nativeMeta } = await import('../src/seo/platformmeta.ts');
+  const i = { title: 'Triple Kill Reveal', description: 'Last zone me triple kill.', hashtags: ['#freefire'], keywords: ['free fire'], language: 'hinglish', transcript: 'free fire zone free fire clutch' };
+  for (const p of ['youtube_shorts', 'instagram_reels', 'facebook_reels', 'tiktok', 'x', 'threads', 'linkedin', 'snapchat', 'reddit', 'pinterest', 'telegram', 'bluesky', 'mastodon', 'kick', 'some_new_platform']) {
+    const o = nativeMeta(p, i); assert.ok(o.title.length > 0 && o.description.length > 0, p);
+  }
+  assert.ok(nativeMeta('bluesky', i).description.length <= 300);
+  assert.match(nativeMeta('youtube_shorts', { ...i, sourceUrl: 'https://www.youtube.com/watch?v=abc' }).description, /Full video: https:\/\/www\.youtube\.com\/watch\?v=abc/);
+  assert.match(nativeMeta('instagram_reels', i).description, /#reels/);
+});

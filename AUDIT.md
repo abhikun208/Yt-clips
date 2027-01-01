@@ -45,3 +45,6 @@ Labels: VERIFIED = automated test + real ffmpeg render in the sandbox. PHONE = m
 | r166 | Render stall (guard valve), soft mode (whisper threads, cool-down), FB/IG kept when YT channel removed, IG short tags, pin comment text | sandbox VERIFIED (unit), phone NOT VERIFIED |
 | r167 | Layout cam-top/game-centre; owner-picked schedule hours exact; junk keywords removed; PUBLIC_URL guidance | sandbox VERIFIED, phone NOT VERIFIED |
 | r168 | render runway, lite 1080p, tag/title/CTA/script fixes from real posts | sandbox VERIFIED, phone NOT VERIFIED |
+
+## r169 (Jan 1)
+VERIFIED in sandbox: tests in test/r165_pin_dup_cleanup.test.ts. NOT VERIFIED ON PHONE: IG 2207077 fix, heat reduction, Queue UI.

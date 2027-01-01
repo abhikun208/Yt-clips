@@ -17,7 +17,7 @@ test('each platform gets a DIFFERENT, platform-shaped package (YT / IG / FB / Ti
 });
 test('truthful: only words from the clip are rearranged; a title that is already a question stays; unknown platform = unchanged', () => {
   assert.equal(nativeMeta('facebook_reels', { ...clip, title: 'Kya ye possible hai?' }).title, 'Kya ye possible hai?');
-  const u = nativeMeta('whatsapp', clip); assert.equal(u.title, clip.title);
+  const u = nativeMeta('whatsapp', clip); assert.ok(u.title.length > 0 && u.description.length > 0, 'r169: unknown platform gets a safe default package'); /* truthful: title comes from the clip's own words */ assert.ok(u.title === clip.title || (clip.transcript ?? '').includes(u.title.replace(/…$/, '')) || clip.title.includes(u.title));
   assert.ok(nativeMeta('instagram_reels', { title: 'x', description: '' }).title.length > 0);
 });
 

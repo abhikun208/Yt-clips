@@ -2,7 +2,7 @@
  * Platform-native metadata: one clip -> a DIFFERENT package per platform (each algorithm/reader wants something else). Pure + truthful: only words that are
  * already in the clip's title / description / transcript / hashtags are re-arranged - nothing is invented. Trending-sound / real search-volume data is NOT available here.
  */
-export interface NativeIn { title: string; description: string; hashtags?: string[]; keywords?: string[]; language?: string; transcript?: string; thumbnailText?: string; category?: string; sourceTitle?: string; ctaArm?: 'full' | 'ask' | 'none' }
+export interface NativeIn { title: string; description: string; hashtags?: string[]; keywords?: string[]; language?: string; transcript?: string; thumbnailText?: string; category?: string; sourceTitle?: string; ctaArm?: 'full' | 'ask' | 'none'; sourceUrl?: string }
 export interface NativeOut { title: string; description: string; hashtags: string[]; altText?: string; coverText?: string }
 const strip = (t: string): string => t.replace(/#[\p{L}\p{N}_]+/gu, '').replace(/\s+/g, ' ').trim();
 const cut = (t: string, n: number): string => (t.length <= n ? t : t.slice(0, n - 1).replace(/\s+\S*$/, '').trim() + '…');
@@ -58,7 +58,7 @@ export function nativeMeta(platform: string, i: NativeIn): NativeOut {
   const hook = (ss[0] && ss[0].length <= 90 ? ss[0] : '') || cut(base, 90);
   switch (platform) {
     case 'youtube_shorts': case 'youtube': { // search-intent title, summary + timestamps, 3-5 hashtags (#Shorts first)
-      const h = uniq(['#Shorts', ...tags]).slice(0, 5); const lines = [cut(body || base, 300), '', '⏱ 0:00 ' + cut(hook, 70), '', cta(i.language, 'yt', i.ctaArm), '', h.join(' ')].filter((x, j, a) => x !== '' || a[j - 1] !== '');
+      const h = uniq(['#Shorts', ...tags]).slice(0, 5); const lines = [cut(body || base, 300), '', ...(i.sourceUrl ? ['▶ Full video: ' + i.sourceUrl] : ['⏱ 0:00 ' + cut(hook, 70)]), '', cta(i.language, 'yt', i.ctaArm), '', h.join(' ')].filter((x, j, a) => x !== '' || a[j - 1] !== '');
       const kw = (i.keywords ?? []).find((k) => !isJunkTopic(k) && !GENERIC_KW.test(k.trim()) && inEvidence(k, `${i.title} ${i.description} ${i.transcript ?? ''} ${i.sourceTitle ?? ''}`) && !base.toLowerCase().includes(k.toLowerCase())); return { title: cut(kw && base.length + kw.length + 3 <= 70 ? `${base} | ${kw}` : base, 70), description: lines.join('\n'), hashtags: h };
     }
     case 'instagram_reels': { // hook first, emoji break, short body, 3 niche + 2 broad hashtags, alt text
@@ -80,7 +80,10 @@ export function nativeMeta(platform: string, i: NativeIn): NativeOut {
     case 'linkedin': { const h = tags.slice(0, 3); return { title: cut(base, 100), description: [cut(story0(ss, body, base), 500), '', hindi(i.language) ? 'Aapka kya anubhav raha? Comment mein batayein.' : 'What is your take? Tell us in the comments.', h.join(' ')].join('\n').trim(), hashtags: h }; }
     case 'snapchat': { const h = tags.slice(0, 3); return { title: cut(hook, 80), description: cut(`${hook} ${h.join(' ')}`, 160), hashtags: h }; }
     case 'reddit': return { title: cut(/\?\s*$/.test(base) ? base : base, 300), description: cut(body || base, 600), hashtags: [] };
-    default: return { title: i.title, description: i.description, hashtags: tags };
+    default: { // r169: any new/unknown platform gets a safe native-style package automatically (short hook title, story, CTA, a few hashtags; limit by family)
+      const max = /bluesky/.test(platform) ? 290 : /mastodon/.test(platform) ? 480 : /telegram|discord|kick|twitch/.test(platform) ? 900 : 400; const h = tags.slice(0, /bluesky|mastodon|telegram/.test(platform) ? 3 : 4); const tail = `${cta(i.language, 'x', i.ctaArm)} ${h.join(' ')}`.trim();
+      return { title: cut(hook || base, 100), description: `${cut(body || story0(ss, body, base), Math.max(60, max - tail.length - 2))}\n${tail}`.trim(), hashtags: h };
+    }
   }
 }
 

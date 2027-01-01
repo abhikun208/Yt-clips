@@ -45,7 +45,7 @@ import { learnSourceBars } from '../analytics/sourcebar.ts';
 import { accountLabel } from '../accounts/label.ts';
 
 /** Category + source title of the clip (evidence for niche tags like #freefire - only when the video itself says so). */
-function nativeCtx(store: Store, clipId: number): { category?: string; sourceTitle?: string } { const r = store.get<{ c: string | null; t: string | null }>('SELECT ca.category c, s.title t FROM clips cl JOIN candidates ca ON ca.id=cl.candidate_id JOIN videos v ON v.id=ca.video_id LEFT JOIN sources s ON s.id=v.source_id WHERE cl.id=?', clipId); return { ...(r?.c ? { category: r.c } : {}), ...(r?.t ? { sourceTitle: r.t } : {}) }; }
+function nativeCtx(store: Store, clipId: number): { category?: string; sourceTitle?: string; sourceUrl?: string } { const r = store.get<{ c: string | null; t: string | null; u: string | null }>('SELECT ca.category c, s.title t, s.uri u FROM clips cl JOIN candidates ca ON ca.id=cl.candidate_id JOIN videos v ON v.id=ca.video_id LEFT JOIN sources s ON s.id=v.source_id WHERE cl.id=?', clipId); return { ...(r?.c ? { category: r.c } : {}), ...(r?.t ? { sourceTitle: r.t } : {}), ...(r?.u && /^https:\/\/(www\.)?(youtube\.com|youtu\.be)\//i.test(r.u) && !/\/(channel|@|c\/|user\/)/.test(r.u) && /[?&]v=|youtu\.be\/|\/live\//.test(r.u) ? { sourceUrl: r.u } : {}) }; }
 export const secretsFor = (cfg: Config) => SecretStore.forData(cfg.dataDir);
 
 /** Real facts about a rendered clip: dimensions/duration are PROBED from the edited file, metadata from the stored SEO step. Never invents values. */
