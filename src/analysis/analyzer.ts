@@ -17,6 +17,7 @@ import { loadTranscript, textInRange, guessLanguage } from './transcript.ts';
 import { sentencesFromCues, sentencesIn, hookScore } from './textsignals.ts';
 import { hookCandidates } from '../seo/hooks.ts';
 import { rightsScreen } from './rights.ts';
+import { liteMode } from '../config.ts';
 import { performRightsCheck } from '../edit/rightscheck.ts';
 import { planSeries } from './series.ts';
 import { shortHash } from '../util/hash.ts';
@@ -59,9 +60,11 @@ export async function analyzeVideo(store: Store, cfg: Config, videoId: number, o
         const sc = channelOfVideo(store, videoId); const isGaming = sc.profile === 'gaming' || sc.config.contentProfile === 'gaming' || sc.config.contentProfile === 'only_gaming'; const t = await transcribeVideo(cfg, v.path, { language: sc.config.language, prompt: sttPrompt(cfg, sc.config.vocabulary) ?? (isGaming ? 'Free Fire gameplay commentary in Hinglish: booyah, headshot, clutch, squad, zone, knocked, rush, 1v4.' : undefined) });
         if (t.status === 'failed') warn('transcription failed; continuing without captions', { videoId, error: t.error });
       }
-      const [silence, scenes, black, en] = await Promise.all([
-        detectSilence(v.path), detectScenes(v.path), detectBlack(v.path), m.hasAudio ? audioEnergy(v.path, 0.5) : Promise.resolve({ step: 0.5, values: [] }),
-      ]);
+      /* r170: on a phone the four whole-video ffmpeg passes ran AT THE SAME TIME (load 16 on 4 cores) - one after another is no slower overall and keeps the device cool */
+      const par = !liteMode(); const one = <T,>(f: () => Promise<T>): Promise<T> => par ? f() : Promise.resolve().then(f);
+      let silence!: Awaited<ReturnType<typeof detectSilence>>, scenes!: Awaited<ReturnType<typeof detectScenes>>, black!: Awaited<ReturnType<typeof detectBlack>>, en!: Awaited<ReturnType<typeof audioEnergy>>;
+      if (par) [silence, scenes, black, en] = await Promise.all([detectSilence(v.path), detectScenes(v.path), detectBlack(v.path), m.hasAudio ? audioEnergy(v.path, 0.5) : Promise.resolve({ step: 0.5, values: [] })]);
+      else { silence = await one(() => detectSilence(v.path)); scenes = await one(() => detectScenes(v.path)); black = await one(() => detectBlack(v.path)); en = m.hasAudio ? await one(() => audioEnergy(v.path, 0.5)) : { step: 0.5, values: [] }; }
       let motion: AnalysisFile['motion']; if (cfg.clip.moments?.enabled !== false && m.videoCodec) { try { const vm = await visualActivity(v.path); motion = { step: vm.motion.step, values: vm.motion.values.map((x) => +x.toFixed(2)) }; } catch (e) { warn('visual motion scan failed; moments use the other signals', { err: (e as Error).message.slice(0, 80) }); } }
       const b = detectBoundaries(m.duration, { silence, black, scenes, introMaxSec: cfg.clip.introMaxSec, outroMaxSec: cfg.clip.outroMaxSec, override: o.override });
       const fit = fitSeries(en, m.duration); if (fit.fixed) warn('audio energy series length did not match duration/step; re-bucketed', { videoId, got: en.values.length, duration: Math.round(m.duration) }); const norm = normalizeEnergy(fit.series);
@@ -158,7 +161,7 @@ export async function analyzeVideo(store: Store, cfg: Config, videoId: number, o
     for (const [fp, h] of hooksByFp) { const row = store.get<{ id: number }>('SELECT id FROM candidates WHERE fingerprint=?', fp); if (row) store.exec(`INSERT INTO candidate_hooks(candidate_id, best, candidates_json) VALUES (?,?,?) ON CONFLICT(candidate_id) DO UPDATE SET best=excluded.best, candidates_json=excluded.candidates_json, computed_at=datetime('now')`, row.id, h.best?.text ?? null, JSON.stringify({ candidates: h.candidates, slowIntro: h.slowIntro, note: h.note })); }
     { const own = [chan.name, chan.slug, ...(((chan.config as { handles?: string[] }).handles) ?? [])]; for (const c of cands) { const row = store.get<{ id: number }>('SELECT id FROM candidates WHERE fingerprint=?', c.fingerprint!); if (!row) continue; const r = rightsScreen({ transcript: c.transcript ?? '', duration: c.duration, ownNames: own }); store.exec(`INSERT INTO candidate_rights(candidate_id, decision, flags_json, detail_json) VALUES (?,?,?,?) ON CONFLICT(candidate_id) DO UPDATE SET decision=excluded.decision, flags_json=excluded.flags_json, detail_json=excluded.detail_json, computed_at=datetime('now')`, row.id, r.decision, JSON.stringify(r.flags), JSON.stringify(r)); if (r.decision !== 'ok') info('rights screen', { videoId, at: Math.round(c.start), decision: r.decision, reasons: r.reasons });
       // OCR-based watermark detection (W2 rights gate)
-      try { const wr = await performRightsCheck(store, String(videoId), v.path, c.start, c.end, cfg.dirs.tmp, own); if (wr.decision !== 'APPROVE') info('rights check (OCR)', { videoId, at: Math.round(c.start), decision: wr.decision, reason: wr.reason, watermark: wr.watermark.detected, commentary: wr.commentary.hasCommentary }); } catch (e) { warn('rights check failed', { err: (e as Error).message.slice(0, 100) }); }
+      if (cfg.clip.rightsCheck === true) try { const wr = await performRightsCheck(store, String(videoId), v.path, c.start, c.end, cfg.dirs.tmp, own); if (wr.decision !== 'APPROVE') info('rights check (OCR)', { videoId, at: Math.round(c.start), decision: wr.decision, reason: wr.reason, watermark: wr.watermark.detected, commentary: wr.commentary.hasCommentary }); } catch (e) { warn('rights check failed', { err: (e as Error).message.slice(0, 100) }); }
     } }
     try { // moments the AI did not take, with the reason (Review gallery); re-analysis refreshes them but never touches an owner decision
       for (const r of detailed.rejected) { if (!r.fingerprint || cands.some((c) => overlapRatio([r.start, r.end], [c.start, c.end]) > 0.5)) continue; const vps = opportunity(r, oppCtx(r)).score;

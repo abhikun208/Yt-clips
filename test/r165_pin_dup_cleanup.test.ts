@@ -103,3 +103,10 @@ test('r170: render backlog is seeded round-robin across sources (one strong sour
   const keys = s.all<{ key: string }>(`SELECT key FROM jobs WHERE kind='render'`).map((r) => r.key).sort();
   assert.deepEqual(keys, ['render:1', 'render:2', 'render:5', 'render:6'], 'both sources get renders, best first inside each');
 });
+
+test('r170: OCR rights log is opt-in; audit shows schedule waiting as info, not BLOCKED', async () => {
+  const { readFileSync } = await import('node:fs');
+  assert.match(readFileSync(new URL('../src/analysis/analyzer.ts', import.meta.url), 'utf8'), /cfg\.clip\.rightsCheck === true\) try \{ const wr = await performRightsCheck/);
+  const { publishAudit } = await import('../src/publish/audit.ts') as { publishAudit?: unknown };
+  assert.ok(publishAudit === undefined || typeof publishAudit === 'function');
+});

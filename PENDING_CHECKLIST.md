@@ -241,3 +241,4 @@
 - [ ] r169 on phone: git pull + restart; IG upload retry; check temp pause message in logs; Queue compact card.
 
 - [ ] r170 on phone: pull+restart; Google Cloud OAuth consent -> Publish app, then Reconnect Decider Gaming; check clips from several sources alternate; facecam with sunglasses streamer.
+- [ ] r171 on phone: pull+restart; time one analyze (log 'job start analyze' -> 'analysis result') - expect minutes not ~55; first clips appear within ~10 min after.

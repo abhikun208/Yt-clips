@@ -88,7 +88,7 @@ export function publishAudit(store: Store, cfg: Config, now = new Date()): Publi
     const sample = stuck.find((s) => s.why === w);
     const retryNote = sample?.retrySafe === false ? ' (retry abhi safe nahi)' : '';
     const ageNote = sample?.historical ? ' [historical, 24h+ old]' : ' [current]';
-    add('bad', `${n} upload(s) atke: ${w}${retryNote}${ageNote}`, sample?.fix);
+    add(/intezaar|intezar|wait/i.test(w) ? 'info' : 'bad', `${n} upload(s) ${/intezaar|intezar|wait/i.test(w) ? 'apne schedule ka wait kar rahe hain (normal)' : 'atke'}: ${w}${retryNote}${ageNote}`, sample?.fix);
   }
 
   const ready = store.all<{ id: number; review: string | null; meta: number }>(`SELECT c.id, c.review, (c.metadata_json IS NOT NULL) AS meta FROM clips c WHERE c.qc_pass=1 AND c.edited_path IS NOT NULL AND COALESCE(c.review,'')<>'rejected' AND NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id)`);
