@@ -109,13 +109,13 @@ function noteOutcome(store: Store, cfg: Config, ok: boolean): boolean {
 /** r166 soft mode: after a HEAVY job (analyze/render) on a weak device, breathe until the 1-min load average is back under ~1.5 per core (max 60 s) - ffmpeg/whisper never run back to back at 100 % so the phone, the UI and Termux itself stay responsive. Off in tests; YT_CLIPS_COOLDOWN=0 disables. */
 async function coolDown(sample: typeof sampleResources, dir: string): Promise<void> {
   if (process.env.NODE_TEST_CONTEXT || process.env.YT_CLIPS_COOLDOWN === '0' || !liteMode()) return;
-  for (let waited = 0; waited < 60_000; waited += 2_000) { const s = sample(dir); if (s.load1 / s.cpus <= 1.5) return; await new Promise((r) => setTimeout(r, 2_000)); }
+  for (let waited = 0; waited < 20_000; waited += 2_000) { const s = sample(dir); if (s.load1 / s.cpus <= 2.5) return; /* r172: owner wants speed - short breather only */ await new Promise((r) => setTimeout(r, 2_000)); }
 }
 /** r168 render runway: clips that are rendered but not yet on every platform. While enough are waiting for their upload slots, no NEW analysis/render starts - the phone rests instead of
  *  rendering 40 clips that will only be posted days later (and their sources can be deleted earlier). Jobs stay PENDING, nothing is lost; as soon as uploads go out the work resumes.
- *  Default 6 on weak devices (lite), 30 otherwise; cfg.resources.renderRunway / YT_CLIPS_RUNWAY override, 0 = unlimited. */
+ *  Default 12 on weak devices (lite), 30 otherwise; cfg.resources.renderRunway / YT_CLIPS_RUNWAY override, 0 = unlimited. */
 export function runwayFull(store: Store, cfg: Config): boolean {
-  const e = Number(process.env.YT_CLIPS_RUNWAY); const cap = Number.isFinite(e) && process.env.YT_CLIPS_RUNWAY ? e : (cfg.resources.renderRunway ?? (liteMode() ? 6 : 30));
+  const e = Number(process.env.YT_CLIPS_RUNWAY); const cap = Number.isFinite(e) && process.env.YT_CLIPS_RUNWAY ? e : (cfg.resources.renderRunway ?? (liteMode() ? 12 : 30));
   if (!(cap > 0)) return false;
   const n = store.get<{ n: number }>(`SELECT COUNT(*) n FROM clips c WHERE c.state!='REJECTED' AND (NOT EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id) OR EXISTS (SELECT 1 FROM uploads u WHERE u.clip_id=c.id AND u.state NOT IN ('PUBLISHED','CANCELLED','FAILED','DELETED')))`)?.n ?? 0;
   return n >= cap;

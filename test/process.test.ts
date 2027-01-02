@@ -5,7 +5,7 @@ import { tmpDir } from './helpers.ts';
 
 const MAIN = 'src/server/main.ts';
 function start(env: Record<string, string>) {
-  const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', MAIN], { env: { ...process.env, AUTO_RUN: '0', ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const child = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', MAIN], { env: { ...process.env, AUTO_RUN: '0', YT_CLIPS_VAULT: tmpDir(), ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
   let out = ''; let err = ''; child.stdout.on('data', (d) => (out += d)); child.stderr.on('data', (d) => (err += d));
   const exited = new Promise<number | null>((r) => child.on('close', (c) => r(c)));
   return { child, exited, get out() { return out; }, get err() { return err; } };
@@ -23,6 +23,5 @@ test('real process: boots from env, serves /healthz, exits 0 on SIGTERM (gracefu
 
 test('real process: public host without a token makes an auto token (no crash) and it is guarded', { timeout: 30_000 }, async () => {
   const p = start({ HOST: '0.0.0.0', PORT: '0', YT_CLIPS_DATA_DIR: tmpDir(), YT_CLIPS_TOKEN: '' });
-  await new Promise((r) => setTimeout(r, 4000));
-  assert.match(p.out, /LOGIN TOKEN/); p.child.kill('SIGTERM'); assert.equal(await p.exited, 0);
+  try { await until(() => /LOGIN TOKEN/.test(p.out)); assert.match(p.out, /LOGIN TOKEN/); } finally { p.child.kill('SIGTERM'); } assert.equal(await p.exited, 0);
 });

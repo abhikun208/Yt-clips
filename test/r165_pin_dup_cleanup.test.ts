@@ -110,3 +110,20 @@ test('r170: OCR rights log is opt-in; audit shows schedule waiting as info, not 
   const { publishAudit } = await import('../src/publish/audit.ts') as { publishAudit?: unknown };
   assert.ok(publishAudit === undefined || typeof publishAudit === 'function');
 });
+
+test('r172: sources take strict turns (A,B,C) and a source with nothing queued is analysed before another source\'s render backlog', async () => {
+  const { claim, completeJob } = await import('../src/db.ts'); const { tmpDir } = await import('./helpers.ts');
+  const s = new Store(testConfig(tmpDir()).dbPath);
+  s.exec(`INSERT INTO sources(id, kind, uri) VALUES (1,'youtube','a'),(2,'youtube','b'),(3,'youtube','c')`);
+  s.exec(`INSERT INTO videos(id, source_id, path, fingerprint, duration) VALUES (1,1,'a','fa',100),(2,2,'b','fb',100),(3,3,'c','fc',100)`);
+  let n = 0; for (const [vid, k] of [[1, 6], [2, 3], [3, 3]] as const) for (let i = 0; i < k; i++) { n++; s.exec(`INSERT INTO candidates(id, video_id, start_sec, end_sec, score, category, fingerprint, status) VALUES (?,?,0,30,1,'x',?,'candidate')`, n, vid, 'c' + n); s.exec(`INSERT INTO jobs(kind,key) VALUES ('render',?)`, 'render:' + n); }
+  const order: number[] = []; for (let i = 0; i < 9; i++) { const j = claim(s); if (!j) break; const vid = s.get<{ video_id: number }>('SELECT video_id FROM candidates WHERE id=?', Number(j.key.split(':')[1]))!.video_id; order.push(vid); s.exec(`UPDATE jobs SET state='DONE', updated_at=datetime('now', ?) WHERE id=?`, `+${i} seconds`, j.id); }
+  for (let i = 0; i < 3; i++) assert.equal(new Set(order.slice(i * 3, i * 3 + 3)).size, 3, 'each round serves every source once: ' + order.join(','));
+  // starving source gets its analysis first
+  const s2 = new Store(testConfig(tmpDir()).dbPath);
+  s2.exec(`INSERT INTO sources(id, kind, uri) VALUES (1,'youtube','a'),(2,'youtube','b')`); s2.exec(`INSERT INTO videos(id, source_id, path, fingerprint, duration) VALUES (1,1,'a','fa',100),(2,2,'b','fb',100)`);
+  for (let i = 1; i <= 5; i++) { s2.exec(`INSERT INTO candidates(id, video_id, start_sec, end_sec, score, category, fingerprint, status) VALUES (?,1,0,30,1,'x',?,'candidate')`, i, 'q' + i); s2.exec(`INSERT INTO jobs(kind,key) VALUES ('render',?)`, 'render:' + i); }
+  s2.exec(`INSERT INTO jobs(kind,key) VALUES ('analyze','analyze:2')`);
+  assert.equal(claim(s2)!.key, 'analyze:2');
+  void completeJob;
+});

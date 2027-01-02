@@ -242,3 +242,4 @@
 
 - [ ] r170 on phone: pull+restart; Google Cloud OAuth consent -> Publish app, then Reconnect Decider Gaming; check clips from several sources alternate; facecam with sunglasses streamer.
 - [ ] r171 on phone: pull+restart; time one analyze (log 'job start analyze' -> 'analysis result') - expect minutes not ~55; first clips appear within ~10 min after.
+- [ ] r172 on phone: with 3+ sources, clips in Queue should alternate A,B,C; Sources tab done videos collapsed.
