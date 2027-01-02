@@ -15,6 +15,7 @@ function executableName(cmd: string): string {
 
 /** Run a command (no shell) with timeout. Never throws on non-zero exit; throws only if spawn fails. */
 export function run(cmd: string, args: string[], opts: { timeoutMs?: number; input?: string; maxBuffer?: number } = {}): Promise<RunResult> {
+  if (executableName(cmd) === 'ffmpeg' && !args.includes('-threads') && process.env.YT_CLIPS_FFMPEG_THREADS_INPUT !== '0' && (process.env.YT_CLIPS_LITE === '1' || process.env.TERMUX_VERSION)) args = ['-threads', '1', '-filter_threads', '1', ...args]; /* r170: weak phone - decode/filter threads default to ALL cores for every analysis ffmpeg (load 15 on 4 cores) */
   const timeoutMs = opts.timeoutMs ?? 10 * 60_000;
   const maxBuffer = opts.maxBuffer ?? 64 * 1024 * 1024;
   return new Promise((resolve, reject) => {

@@ -97,6 +97,12 @@ export function rectIou(a: CamRect, b: CamRect): number {
   return i / (a.w * a.h + b.w * b.h - i || 1);
 }
 /** Is there still a person (skin) inside this box on these frames? Used to drop a camera panel in a scene where the streamer's cam is gone (no fake / empty cam box). */
+/** r170: mean frame-to-frame change inside the box (0-255). A live camera (even sunglasses / dark skin / hoodie) moves; a vanished/static panel does not. */
+export function rectMotion(rgb: Uint8Array[], r: CamRect): number {
+  if (rgb.length < 2) return 0; const x0 = Math.floor(r.x * CW), x1 = Math.min(CW, Math.ceil((r.x + r.w) * CW)), y0 = Math.floor(r.y * CH), y1 = Math.min(CH, Math.ceil((r.y + r.h) * CH)); let d = 0, n = 0;
+  for (let k = 1; k < rgb.length; k++) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * CW + x) * 3; d += Math.abs(rgb[k]![i]! - rgb[k - 1]![i]!) + Math.abs(rgb[k]![i + 1]! - rgb[k - 1]![i + 1]!) + Math.abs(rgb[k]![i + 2]! - rgb[k - 1]![i + 2]!); n += 3; }
+  return n ? d / n : 0;
+}
 export function rectSkin(rgb: Uint8Array[], r: CamRect): number {
   if (!rgb.length) return 0; const x0 = Math.floor(r.x * CW), x1 = Math.min(CW, Math.ceil((r.x + r.w) * CW)), y0 = Math.floor(r.y * CH), y1 = Math.min(CH, Math.ceil((r.y + r.h) * CH)); let n = 0, tot = 0;
   for (const f of rgb) for (let y = y0; y < y1; y++) for (let x = x0; x < x1; x++) { const i = (y * CW + x) * 3; tot++; if (isSkin(f[i]!, f[i + 1]!, f[i + 2]!)) n++; }

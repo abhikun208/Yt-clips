@@ -32,7 +32,10 @@ export function seedJobs(store: Store, cfg: Config): number {
   for (const v of store.all<{ id: number }>(`SELECT id FROM videos WHERE state IN ('NEW','ANALYZING')`)) n += wake('analyze', `analyze:${v.id}`);
   // Render backlog cap: only the best-scoring candidates get a render job while fewer than renderBacklogMax are waiting (hundreds of weak moments used to bury the good ones and every render waited behind them). Candidates stay 'candidate' and are queued later, best first.
   const cap = cfg.resources.renderBacklogMax ?? 60; let room = cap > 0 ? Math.max(0, cap - (store.get<{ n: number }>(`SELECT COUNT(*) n FROM jobs WHERE kind='render' AND state IN ('PENDING','RETRY','RUNNING')`)?.n ?? 0)) : Infinity;
-  for (const c of store.all<{ id: number }>(`SELECT id FROM candidates WHERE status='candidate' ORDER BY score DESC`)) { if (room <= 0) break; const w = wake('render', `render:${c.id}`); n += w; room -= w; }
+  /* r170: round-robin ACROSS SOURCES (best score first inside each source) - plain global score order let one source with many strong moments fill the whole render backlog, so clips kept coming from a single source. */
+  const byS = new Map<number, { id: number }[]>(); for (const c of store.all<{ id: number; sid: number }>(`SELECT ca.id id, COALESCE(v.source_id,0) sid FROM candidates ca JOIN videos v ON v.id=ca.video_id WHERE ca.status='candidate' ORDER BY ca.score DESC`)) { const a = byS.get(c.sid) ?? []; a.push({ id: c.id }); byS.set(c.sid, a); }
+  const rr: { id: number }[] = []; for (let i = 0, more = true; more; i++) { more = false; for (const a of byS.values()) if (a[i]) { rr.push(a[i]!); more = true; } }
+  for (const c of rr) { if (room <= 0) break; const w = wake('render', `render:${c.id}`); n += w; room -= w; }
   for (const c of store.all<{ id: number }>(`SELECT id FROM clips WHERE metadata_json IS NULL AND edited_path IS NOT NULL`)) n += enqueue(store, 'meta', `meta:${c.id}`) ? 1 : 0;
   void cfg;
   return n;

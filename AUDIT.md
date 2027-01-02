@@ -48,3 +48,7 @@ Labels: VERIFIED = automated test + real ffmpeg render in the sandbox. PHONE = m
 
 ## r169 (Jan 1)
 VERIFIED in sandbox: tests in test/r165_pin_dup_cleanup.test.ts. NOT VERIFIED ON PHONE: IG 2207077 fix, heat reduction, Queue UI.
+
+
+## r170 (Jan 2)
+Sandbox: tests in test/r165_pin_dup_cleanup.test.ts. Phone: unverified.

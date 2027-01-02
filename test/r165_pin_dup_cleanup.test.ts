@@ -92,3 +92,14 @@ test('r169: every known + unknown platform gets a native package; YouTube uses t
   assert.match(nativeMeta('youtube_shorts', { ...i, sourceUrl: 'https://www.youtube.com/watch?v=abc' }).description, /Full video: https:\/\/www\.youtube\.com\/watch\?v=abc/);
   assert.match(nativeMeta('instagram_reels', i).description, /#reels/);
 });
+
+test('r170: render backlog is seeded round-robin across sources (one strong source cannot fill it)', async () => {
+  const { seedJobs } = await import('../src/pipeline.ts'); const { tmpDir } = await import('./helpers.ts');
+  const cfg = testConfig(tmpDir()); cfg.resources.renderBacklogMax = 4; const s = new Store(cfg.dbPath);
+  s.exec(`INSERT INTO sources(id, kind, uri) VALUES (1,'local','a'),(2,'local','b')`);
+  s.exec(`INSERT INTO videos(id, source_id, path, fingerprint) VALUES (1,1,'a','fa'),(2,2,'b','fb')`);
+  let n = 0; for (const [vid, score] of [[1, 9], [1, 8.9], [1, 8.8], [1, 8.7], [2, 2], [2, 1]] as const) { n++; s.exec(`INSERT INTO candidates(id, video_id, start_sec, end_sec, score, category, fingerprint, status) VALUES (?,?,0,30,?,'x',?,'candidate')`, n, vid, score, 'c' + n); }
+  seedJobs(s, cfg);
+  const keys = s.all<{ key: string }>(`SELECT key FROM jobs WHERE kind='render'`).map((r) => r.key).sort();
+  assert.deepEqual(keys, ['render:1', 'render:2', 'render:5', 'render:6'], 'both sources get renders, best first inside each');
+});
